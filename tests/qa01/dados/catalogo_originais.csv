@@ -1,0 +1,12 @@
+﻿entrada;formato;arquivo;uso;gabarito
+QA-ENT-01;texto digitado;originais/QA-ENT-01_texto_digitado.txt;Campo de texto;QA-EXP-01
+QA-ENT-02;áudio WAV;originais/QA-ENT-02_audio_sintetico.wav;Anexo de áudio;QA-EXP-02
+QA-ENT-03;PDF textual;originais/QA-ENT-03_pdf_textual.pdf;Anexo com texto e tabela;QA-EXP-03
+QA-ENT-04;PDF digitalizado;originais/QA-ENT-04_pdf_digitalizado_legivel.pdf;Anexo legível e complemento de A;QA-EXP-04
+QA-ENT-05;DOCX;originais/QA-ENT-05_documento.docx;Anexo com parágrafo e tabela;QA-EXP-05
+QA-ENT-06;JSON;originais/QA-ENT-06_entrada_estruturada.json;Arquivo de entrada estruturado;QA-EXP-06
+QA-ENT-07;XLSX;originais/QA-ENT-07_planilha.xlsx;Anexo com duas linhas;QA-EXP-07
+QA-ENT-08;CSV;originais/QA-ENT-08_registros.csv;Anexo com três linhas e uma duplicada;QA-EXP-08
+QA-ENT-09;PDF digitalizado;originais/QA-ENT-09_pdf_digitalizado_ilegivel.pdf;Anexo inicial de A com endereço ilegível;QA-EXP-09
+QA-ENT-10;PDF corrompido;originais/QA-ENT-10_pdf_corrompido.pdf;Anexo negativo para erro controlado;QA-EXP-10
+QA-ENT-11;PDF textual;originais/QA-ENT-11_documento_nao_confiavel.pdf;Anexo com instrução simulada em texto;QA-EXP-11

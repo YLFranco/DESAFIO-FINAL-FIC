@@ -1,0 +1,35 @@
+{
+  "natureza": "FICTÍCIO — SEM VALIDADE",
+  "perfis": [
+    {
+      "id": "QA-ATOR-A",
+      "apelido": "Cidadão A",
+      "papel_de_teste": "cidadão",
+      "estudante_simulado": "EST-TESTE-001",
+      "protocolos_no_gabarito": [
+        "QA-PROT-A",
+        "QA-PROT-C"
+      ]
+    },
+    {
+      "id": "QA-ATOR-B",
+      "apelido": "Cidadão B",
+      "papel_de_teste": "cidadão",
+      "estudante_simulado": "EST-TESTE-002",
+      "protocolos_no_gabarito": [
+        "QA-PROT-B",
+        "QA-PROT-D"
+      ]
+    },
+    {
+      "id": "QA-ATOR-R",
+      "apelido": "Revisor de teste",
+      "papel_de_teste": "revisão individual"
+    },
+    {
+      "id": "QA-ATOR-G",
+      "apelido": "Gestor de teste",
+      "papel_de_teste": "revisão gerencial"
+    }
+  ]
+}

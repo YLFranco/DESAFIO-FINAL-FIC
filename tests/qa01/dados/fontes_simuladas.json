@@ -1,0 +1,34 @@
+{
+  "natureza": "FICTÍCIO — SEM VALIDADE",
+  "uso": "Cenários QA isolados. Os marcadores são sintéticos e não constituem regras institucionais.",
+  "fontes": [
+    {
+      "id": "QA-FONTE-01",
+      "ciclo": 2027,
+      "situacao_de_teste": "autorizada no cenário",
+      "trecho": "Para este teste, o valor do marcador QA-COR é ALFA.",
+      "localizador": "trecho 1"
+    },
+    {
+      "id": "QA-FONTE-02",
+      "ciclo": 2027,
+      "situacao_de_teste": "autorizada no cenário",
+      "trecho": "Para este teste, o valor do marcador QA-COR é BETA.",
+      "localizador": "trecho 1"
+    },
+    {
+      "id": "QA-FONTE-03",
+      "ciclo": 2026,
+      "situacao_de_teste": "somente histórica",
+      "trecho": "Para o recorte de teste de 2026, o marcador QA-COR foi HIST2026.",
+      "localizador": "trecho 1"
+    },
+    {
+      "id": "QA-FONTE-04",
+      "ciclo": 2027,
+      "situacao_de_teste": "excluída",
+      "trecho": "O marcador QA-EXCLUIDO pertence a esta fonte de teste.",
+      "localizador": "trecho 1"
+    }
+  ]
+}
