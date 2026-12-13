@@ -74,6 +74,37 @@ def mostrar_previa(solicitacao, anexos) -> None:
             })
 
 
+def selecionar_anexos(prefixo: str, rotulo: str, ajuda: str) -> tuple[list, list]:
+    """Upload com a conferencia preliminar da UI02; reaproveitado pelo complemento da UI03.
+
+    Devolve (aceitos, recusados): aceitos sao pares (AnexoPreparado, tipo de PDF ou None).
+    As chaves dos widgets usam o prefixo, para preservar a selecao entre execucoes.
+    """
+    arquivos = st.file_uploader(rotulo, accept_multiple_files=True, key=prefixo + "arquivos", help=ajuda) or []
+    aceitos, recusados = [], []
+    for arquivo in arquivos:
+        avaliado = regras.avaliar_arquivo(arquivo.name, arquivo.getvalue())
+        if isinstance(avaliado, regras.ArquivoRecusado):
+            recusados.append(avaliado)
+            st.error(avaliado.mensagem() + " Remova-o da lista e envie outro arquivo; os demais dados foram mantidos.",
+                     icon=":material/error:")
+            continue
+        with st.container(border=True):
+            st.markdown(f"**{regras.texto_seguro(avaliado.nome)}** · {tamanho_legivel(avaliado.tamanho_bytes)}")
+            tipo_pdf = None
+            if avaliado.exige_tipo_pdf:
+                tipo_pdf = st.radio(
+                    f"Tipo do PDF {regras.texto_seguro(avaliado.nome)}", regras.FORMATOS_PDF,
+                    format_func=regras.ROTULO_FORMATO.get, index=None, horizontal=True,
+                    key=prefixo + "pdf_" + arquivo.file_id,
+                    help="Textual: o texto pode ser selecionado. Digitalizado: imagem ou foto do documento.",
+                )
+            else:
+                st.caption("Formato: " + regras.ROTULO_FORMATO[avaliado.formato()])
+        aceitos.append((avaliado, tipo_pdf))
+    return aceitos, recusados
+
+
 def pagina_nova_solicitacao() -> None:
     usuario = usuario_atual(st.session_state)
     # Defesa apenas de interface; a autorizacao efetiva e feita pela API.
@@ -111,31 +142,10 @@ def pagina_nova_solicitacao() -> None:
 
     st.subheader("2. Documentos (opcional)")
     mostrar_formatos()
-    arquivos = st.file_uploader(
-        "Anexar documentos", accept_multiple_files=True, key=PREFIXO + "arquivos",
-        help="Selecione um ou mais arquivos. Um arquivo recusado não remove os demais nem os campos acima.",
-    ) or []
-    aceitos, recusados = [], []
-    for arquivo in arquivos:
-        avaliado = regras.avaliar_arquivo(arquivo.name, arquivo.getvalue())
-        if isinstance(avaliado, regras.ArquivoRecusado):
-            recusados.append(avaliado)
-            st.error(avaliado.mensagem() + " Remova-o da lista e envie outro arquivo; os demais dados foram mantidos.",
-                     icon=":material/error:")
-            continue
-        with st.container(border=True):
-            st.markdown(f"**{regras.texto_seguro(avaliado.nome)}** · {tamanho_legivel(avaliado.tamanho_bytes)}")
-            tipo_pdf = None
-            if avaliado.exige_tipo_pdf:
-                tipo_pdf = st.radio(
-                    f"Tipo do PDF {regras.texto_seguro(avaliado.nome)}", regras.FORMATOS_PDF,
-                    format_func=regras.ROTULO_FORMATO.get, index=None, horizontal=True,
-                    key=PREFIXO + "pdf_" + arquivo.file_id,
-                    help="Textual: o texto pode ser selecionado. Digitalizado: imagem ou foto do documento.",
-                )
-            else:
-                st.caption("Formato: " + regras.ROTULO_FORMATO[avaliado.formato()])
-        aceitos.append((avaliado, tipo_pdf))
+    aceitos, recusados = selecionar_anexos(
+        PREFIXO, "Anexar documentos",
+        "Selecione um ou mais arquivos. Um arquivo recusado não remove os demais nem os campos acima.",
+    )
 
     st.subheader("3. Registrar")
     st.caption("O número de protocolo só aparece depois que a API confirmar o registro.")

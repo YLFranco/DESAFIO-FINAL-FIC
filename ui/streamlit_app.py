@@ -20,6 +20,7 @@ from ui.estilo import CABECALHO, CSS  # noqa: E402
 from ui.sessao import (  # noqa: E402
     PERFIS_DEMO, LoginIndisponivel, Usuario, entrar_api, entrar_demo, sair, usuario_atual,
 )
+from ui.tela_acompanhamento import pagina_minhas_solicitacoes  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
 
 
@@ -131,7 +132,7 @@ def pagina_cidadao() -> None:
         "cidadao",
         [
             ("Nova solicitação", "Descreva o pedido e envie documentos para conferência preliminar.", "nova_solicitacao"),
-            ("Minhas solicitações", "Consulte a situação e as pendências dos seus protocolos.", "UI03 #20"),
+            ("Minhas solicitações", "Consulte a situação e as pendências dos seus protocolos e envie complementos.", "minhas_solicitacoes"),
             ("Assistente virtual", "Orientação geral com fontes identificadas.", "UI04 #21"),
         ],
     )
@@ -174,6 +175,7 @@ PAGINAS_AREA = {
     "cidadao": [
         ("inicio", "Área do cidadão", pagina_cidadao, ":material/home:"),
         ("nova_solicitacao", "Nova solicitação", pagina_nova_solicitacao, ":material/edit_document:"),
+        ("minhas_solicitacoes", "Minhas solicitações", pagina_minhas_solicitacoes, ":material/folder_open:"),
     ],
     "revisor": [("inicio", "Área do revisor", pagina_revisor, ":material/fact_check:")],
     "gestor": [("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:")],
