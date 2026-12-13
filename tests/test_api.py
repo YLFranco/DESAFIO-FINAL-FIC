@@ -30,6 +30,7 @@ class ApiHTTPTests(unittest.TestCase):
         env = os.environ.copy()
         env["EDUORIENTA_APP_ENV"] = "homologacao"
         env["EDUORIENTA_APP_NAME"] = "API01 - teste ficticio"
+        env["EDUORIENTA_APP_COMMIT"] = "a" * 40
         cls.process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
             cwd=ROOT,
@@ -82,6 +83,7 @@ class ApiHTTPTests(unittest.TestCase):
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["servico"], "API01 - teste ficticio")
         self.assertEqual(body["ambiente"], "homologacao")
+        self.assertEqual(body["commit"], "a" * 40)
         self.assertEqual(body["versao_contratos"], CONTRACT_VERSION)
         UUID(headers["X-Correlation-ID"])
 

@@ -1,0 +1,94 @@
+name: CD VPS
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    name: Publicar na VPS
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    env:
+      DEPLOY_COMMIT: ${{ inputs.commit }}
+      DEPLOY_ENV: ${{ inputs.environment }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+      API_PORT: ${{ vars.API_PORT }}
+      SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Obter versao validada pelo CI
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Validar destino e configuracao
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_COMMIT" =~ ^[0-9a-f]{40}$ && "$DEPLOY_COMMIT" == "$GITHUB_SHA" ]]
+          case "$GITHUB_REF:$DEPLOY_ENV" in
+            refs/heads/release:homologacao|refs/heads/main:producao) ;;
+            *) echo 'Branch e ambiente incompativeis'; exit 1 ;;
+          esac
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$VPS_PORT" =~ ^[0-9]{1,5}$ && "$API_PORT" =~ ^[0-9]{1,5}$ ]]
+          (( 10#$VPS_PORT >= 1 && 10#$VPS_PORT <= 65535 ))
+          (( 10#$API_PORT >= 1024 && 10#$API_PORT <= 65535 ))
+          [[ -n "$SSH_PRIVATE_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+      - name: Conferir se a versao ainda e a atual da branch
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')
+          if [[ "$latest" == "$DEPLOY_COMMIT" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+            echo 'Publicacao ignorada: existe um commit mais recente na branch.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Transferir e publicar versao
+        if: steps.version.outputs.current == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/eduorienta-key.XXXXXX")
+          hosts=$(mktemp "$RUNNER_TEMP/eduorienta-hosts.XXXXXX")
+          archive=$(mktemp "$RUNNER_TEMP/eduorienta-release.XXXXXX.tar")
+          trap 'rm -f -- "$key" "$hosts" "$archive"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          options=(-i "$key" -o "UserKnownHostsFile=$hosts" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          destination="$VPS_USER@$VPS_HOST"
+          root="/srv/eduorienta-$DEPLOY_ENV"
+          remote_archive="$root/incoming/$DEPLOY_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar"
+          git archive --format=tar "$DEPLOY_COMMIT" > "$archive"
+          archive_sha=$(sha256sum "$archive" | cut -d ' ' -f 1)
+          ssh "${options[@]}" -p "$VPS_PORT" "$destination" "umask 077; mkdir -p '$root/incoming'"
+          scp "${options[@]}" -P "$VPS_PORT" "$archive" "$destination:$remote_archive"
+          ssh "${options[@]}" -p "$VPS_PORT" "$destination" \
+            "python3 - --root '$root' --commit '$DEPLOY_COMMIT' --environment '$DEPLOY_ENV' --port '$API_PORT' --archive '$remote_archive' --archive-sha '$archive_sha'" \
+            < scripts/receive_release.py
+          printf 'Ambiente: %s\nCommit: %s\nVerificacao: /health na VPS aprovada\n' "$DEPLOY_ENV" "$DEPLOY_COMMIT" >> "$GITHUB_STEP_SUMMARY"

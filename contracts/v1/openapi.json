@@ -456,6 +456,10 @@
             "title": "Ambiente",
             "type": "string"
           },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
           "servico": {
             "title": "Servico",
             "type": "string"
@@ -479,7 +483,8 @@
           "servico",
           "versao_api",
           "versao_contratos",
-          "ambiente"
+          "ambiente",
+          "commit"
         ],
         "title": "HealthCheck",
         "type": "object"

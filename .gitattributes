@@ -1,0 +1,7 @@
+*.py text eol=lf
+*.yml text eol=lf
+Dockerfile text eol=lf
+*.pdf binary
+*.wav binary
+*.docx binary
+*.xlsx binary
