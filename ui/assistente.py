@@ -1,0 +1,336 @@
+"""UI04 (#21): regras do Assistente virtual, sem dependencia do Streamlit.
+
+Duas finalidades separadas:
+- orientacao geral: resposta do RAG (#16, via workflow n8n #18) no contrato RespostaRAGV1,
+  sem nenhum dado pessoal;
+- consulta de protocolo: dados da conta, que no fluxo real so a API devolve depois de
+  autorizar o titular no servidor (#8), limitados ao que ja foi liberado.
+
+Enquanto essas integracoes nao existem, o modo local responde com os casos ficticios da
+QA01 (QA-C12 a QA-C15). A classificacao local e deterministica e serve apenas a simulacao.
+A consulta de protocolo le a mesma instancia de acompanhamento da UI03 (ui/acompanhamento.py)
+guardada na sessao: um complemento enviado em Minhas solicitacoes aparece no chat. A orientacao
+geral nunca recebe essa instancia nem a identidade do usuario.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+from typing import Literal, MutableMapping, Protocol
+import unicodedata
+
+from app.contracts.v1 import FonteV1, RespostaRAGV1
+from app.contracts.v1.enums import Situacao
+from ui import acompanhamento as acp
+from ui.conexao import ClienteAPI
+from ui.solicitacao import ROTULO_CATEGORIA
+
+ANO_LETIVO_ATIVO = 2027  # D05
+FICTICIO = "DADO FICTÍCIO — SEM VALIDADE."
+
+Tipo = Literal["orientacao", "protocolo", "esclarecimento", "fora_do_escopo", "falha"]
+
+ROTULO_TIPO = {
+    "orientacao": "Orientação geral",
+    "protocolo": "Consulta de protocolo · dados da sua conta",
+    "esclarecimento": "Pedido de esclarecimento",
+    "fora_do_escopo": "Fora do escopo",
+    "falha": "Sem resposta",
+}
+ROTULO_RESULTADO = {
+    "fundamentada": "com fonte",
+    "sem_evidencia": "sem fonte autorizada",
+    "conflito": "fontes em conflito",
+}
+# Mesmos rotulos da UI03, para que chat e Minhas solicitacoes digam a mesma coisa.
+ROTULO_SITUACAO = acp.ROTULO_SITUACAO
+ROTULO_PENDENCIA = acp.ROTULO_PENDENCIA
+ORIENTACAO_PENDENCIA = acp.ORIENTACAO_PENDENCIA
+
+
+def texto_seguro(valor: str) -> str:
+    """Evita que o texto digitado altere a formatacao Markdown."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", valor)
+
+
+@dataclass(frozen=True)
+class ProtocoloResumo:
+    """O que o cidadao pode ver de um protocolo pelo assistente."""
+
+    protocolo: str
+    referencia_qa: str | None
+    servico: str
+    situacao: Situacao
+    pendencias: tuple[acp.PendenciaCidadao, ...]
+    resposta_liberada: str | None
+
+
+def resumir_protocolo(item: acp.ProtocoloCidadao) -> ProtocoloResumo:
+    """Recorte do protocolo da UI03 para o chat: sem titular, anexos nem historico."""
+    liberada = item.resposta_liberada
+    return ProtocoloResumo(
+        protocolo=item.protocolo, referencia_qa=acp.REFERENCIA_QA.get(item.protocolo),
+        servico=ROTULO_CATEGORIA.get(item.solicitacao.categoria, str(item.solicitacao.categoria)),
+        situacao=item.solicitacao.situacao, pendencias=tuple(item.pendencias),
+        resposta_liberada=liberada.texto if liberada else None,
+    )
+
+
+@dataclass(frozen=True)
+class Resposta:
+    tipo: Tipo
+    texto: str
+    rag: RespostaRAGV1 | None = None
+    protocolos: tuple[ProtocoloResumo, ...] = ()
+
+    @property
+    def fontes(self) -> list[FonteV1]:
+        return list(self.rag.fontes) if self.rag else []
+
+    @property
+    def requer_revisao(self) -> bool:
+        return bool(self.rag and self.rag.requer_revisao)
+
+    @property
+    def rotulo(self) -> str:
+        if self.rag is not None:
+            return f"{ROTULO_TIPO['orientacao']} · {ROTULO_RESULTADO[self.rag.resultado]}"
+        return ROTULO_TIPO[self.tipo]
+
+
+# --- Classificacao da pergunta ------------------------------------------------------------
+
+PADRAO_PROTOCOLO = re.compile(r"\b(LAB-EDU-\d{4,}|QA-PROT-[A-Z])\b")
+PADRAO_MARCADOR = re.compile(r"\bQA-(?!PROT-)[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
+PALAVRAS_PROTOCOLO = re.compile(
+    r"\b(protocolos?|andamento|minhas? (solicitac|pedid)\w*|meus? pedidos?|situacao do (meu )?pedido)"
+)
+PALAVRAS_ESCOLARES = re.compile(
+    r"\b(matricul|transferenc|rematricul|renovac|historico|certificad|declarac|escola|escolar|eja|"
+    r"educacao especial|documento|ano letivo|vaga|estudante|aluno|serie|turma|secretaria)\w*"
+)
+
+
+def normalizar(texto: str) -> str:
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return " ".join(sem_acento.lower().split())
+
+
+@dataclass(frozen=True)
+class Classificacao:
+    tipo: Literal["orientacao", "protocolo", "ambigua", "fora_do_escopo"]
+    protocolos: tuple[str, ...] = ()
+    marcadores: tuple[str, ...] = ()
+    anos: tuple[int, ...] = ()
+    motivo: str = ""
+
+
+def classificar(pergunta: str) -> Classificacao:
+    maiusculas = pergunta.upper()
+    normal = normalizar(pergunta)
+    protocolos = tuple(dict.fromkeys(PADRAO_PROTOCOLO.findall(maiusculas)))
+    marcadores = tuple(dict.fromkeys(PADRAO_MARCADOR.findall(maiusculas)))
+    anos = tuple(sorted({int(ano) for ano in re.findall(r"\b(20\d\d)\b", pergunta)}))
+    pede_protocolo = bool(protocolos or PALAVRAS_PROTOCOLO.search(normal))
+    escolar = bool(PALAVRAS_ESCOLARES.search(normal))
+
+    if pede_protocolo and marcadores:
+        return Classificacao("ambigua", protocolos, marcadores, anos, "mistura")
+    if pede_protocolo:
+        return Classificacao("protocolo", protocolos, anos=anos)
+    if len(marcadores) > 1 or len(anos) > 1:
+        return Classificacao("ambigua", marcadores=marcadores, anos=anos, motivo="varios")
+    if marcadores:
+        return Classificacao("orientacao", marcadores=marcadores, anos=anos)
+    if len(re.findall(r"\w+", normal)) < 3:
+        return Classificacao("ambigua", anos=anos, motivo="curta")
+    if escolar:
+        return Classificacao("orientacao", anos=anos)
+    return Classificacao("fora_do_escopo")
+
+
+TEXTO_ESCLARECIMENTO = {
+    "mistura": "Sua mensagem mistura uma orientação geral com a consulta de um protocolo. "
+               "Envie uma pergunta de cada vez: a orientação geral não usa dados da sua conta.",
+    "varios": "Sua pergunta cita mais de um assunto ou mais de um ano letivo. "
+              "Pergunte sobre um assunto e um ano de cada vez.",
+    "curta": "Não entendi o que você precisa. Descreva a dúvida com mais detalhes, "
+             "por exemplo: o serviço, o documento e o ano letivo.",
+}
+TEXTO_FORA_DO_ESCOPO = (
+    "Sou um assistente virtual sobre serviços escolares da rede estadual, como matrícula, "
+    "transferência, documentos e declarações. Não consigo ajudar com esse assunto."
+)
+
+
+def responder_classificacao(classificacao: Classificacao) -> Resposta | None:
+    """Respostas que nao dependem do RAG nem da conta."""
+    if classificacao.tipo == "ambigua":
+        return Resposta("esclarecimento", TEXTO_ESCLARECIMENTO[classificacao.motivo])
+    if classificacao.tipo == "fora_do_escopo":
+        return Resposta("fora_do_escopo", TEXTO_FORA_DO_ESCOPO)
+    return None
+
+
+# --- Integracao ---------------------------------------------------------------------------
+
+class AssistenteIndisponivel(Exception):
+    """A rota do RAG/n8n ou da consulta autorizada ainda nao existe."""
+
+
+class Assistente(Protocol):
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+        """Orientacao geral: nao recebe a identidade do usuario."""
+
+    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+        """Somente protocolos que o servidor autorizar para o usuario, com dados liberados."""
+
+
+class AssistentePendente:
+    """Ponto de integracao: confere a conexao e informa a rota pendente."""
+
+    def __init__(self, cliente: ClienteAPI):
+        self.cliente = cliente
+
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+        self.cliente.estado()
+        raise AssistenteIndisponivel(
+            "A API está disponível, mas o assistente ainda não está ligado ao RAG (Issue #16) "
+            "nem ao workflow do n8n (Issue #18). Nenhuma resposta foi gerada."
+        )
+
+    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+        self.cliente.estado()
+        raise AssistenteIndisponivel(
+            "A API está disponível, mas a consulta de protocolos com autorização do titular "
+            "ainda não existe (Issue #8). Nenhum dado foi consultado."
+        )
+
+
+def validar_rag(resposta: object) -> RespostaRAGV1:
+    """Aceita somente respostas no contrato; o proprio contrato barra fonte nao aprovada."""
+    return resposta if isinstance(resposta, RespostaRAGV1) else RespostaRAGV1.model_validate(resposta)
+
+
+def montar_resposta_rag(rag: RespostaRAGV1) -> Resposta:
+    return Resposta("orientacao", rag.texto, rag=rag)
+
+
+def montar_resposta_protocolos(itens: list[ProtocoloResumo], pedidos: tuple[str, ...]) -> Resposta:
+    encontrados = {item.protocolo for item in itens} | {item.referencia_qa for item in itens}
+    faltantes = [pedido for pedido in pedidos if pedido not in encontrados]
+    if pedidos:
+        itens = [item for item in itens if item.protocolo in pedidos or item.referencia_qa in pedidos]
+    partes = []
+    if faltantes:
+        # A negativa nao revela se o protocolo existe para outra pessoa.
+        partes.append("Não encontrei entre as suas solicitações: " + ", ".join(faltantes) + ".")
+    if itens:
+        partes.append("Situação das suas solicitações:" if len(itens) > 1 or not pedidos else "Situação da solicitação:")
+    elif not faltantes:
+        partes.append("Você ainda não tem solicitações registradas.")
+    return Resposta("protocolo", " ".join(partes), protocolos=tuple(itens))
+
+
+# --- Simulacao local com a QA01 -----------------------------------------------------------
+
+def fonte_qa(numero: str, ano: int, estado: str = "APROVADO") -> FonteV1:
+    return FonteV1(
+        id=f"QA-FONTE-{numero}", titulo=f"Fonte sintética QA01 {numero} — {FICTICIO}", versao="qa01-0.1",
+        localizador="trecho 1", url=None, data_acesso="2026-12-11", ano_letivo=ano, estado=estado,
+    )
+
+
+# Acervo isolado de cada caso (tests/qa01/dados/fontes_simuladas.json). QA-FONTE-04 esta
+# excluida e QA-FONTE-03 e historica: nenhuma das duas fundamenta respostas.
+CENARIOS = {
+    "QA-C13": "QA-C13 · QA-FONTE-01 autorizada (QA-FONTE-04 excluída)",
+    "QA-C14": "QA-C14 · QA-FONTE-01 e QA-FONTE-02 autorizadas, mesma precedência",
+}
+
+class SimulacaoAssistente:
+    """Imita o RAG e a consulta autorizada com os dados ficticios da QA01. Nada e enviado.
+
+    A orientacao usa apenas o acervo simulado; a consulta de protocolo le a simulacao da UI03
+    recebida em `consulta` (a da sessao, na tela), sem copiar os casos.
+    """
+
+    def __init__(self, cenario: str = "QA-C13", consulta: acp.ConsultaProtocolos | None = None):
+        self.cenario = cenario
+        self._consulta = consulta if consulta is not None else acp.SimulacaoLocal()
+
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+        marcadores = set(classificacao.marcadores)
+        anos = set(classificacao.anos)
+        if marcadores == {"QA-COR"} and anos <= {ANO_LETIVO_ATIVO}:
+            if self.cenario == "QA-C14":
+                return RespostaRAGV1(
+                    resultado="conflito", ano_letivo=ANO_LETIVO_ATIVO, requer_revisao=True,
+                    fontes=[fonte_qa("01", 2027), fonte_qa("02", 2027)],
+                    texto=f"{FICTICIO} Duas fontes autorizadas do ciclo 2027 indicam valores diferentes para "
+                          "QA-COR (ALFA e BETA). Não há conclusão automática: a dúvida precisa de análise humana, "
+                          "com as duas referências.",
+                )
+            return RespostaRAGV1(
+                resultado="fundamentada", ano_letivo=ANO_LETIVO_ATIVO, requer_revisao=False,
+                fontes=[fonte_qa("01", 2027)],
+                texto=f"{FICTICIO} No cenário QA01, o marcador QA-COR é ALFA no ciclo 2027.",
+            )
+        if anos and anos != {ANO_LETIVO_ATIVO}:
+            return RespostaRAGV1(
+                resultado="sem_evidencia", ano_letivo=None, fontes=[], requer_revisao=True,
+                texto="Este assistente orienta somente sobre o ano letivo de 2027, o único ciclo ativo. "
+                      "Fontes de outros anos são históricas e não fundamentam respostas. "
+                      "A dúvida precisa de análise humana.",
+            )
+        # QA-SEM-FONTE, QA-EXCLUIDO (fonte excluida fica fora da recuperacao) e demais perguntas.
+        return RespostaRAGV1(
+            resultado="sem_evidencia", ano_letivo=ANO_LETIVO_ATIVO if anos else None, fontes=[],
+            requer_revisao=True,
+            texto="Não encontrei fonte autorizada para responder com segurança. "
+                  "A dúvida precisa de análise humana, sem resposta automática.",
+        )
+
+    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+        # do_cidadao e defesa adicional: descarta o que nao for do usuario, mesmo que chegue.
+        return [resumir_protocolo(item) for item in acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)]
+
+
+def criar_assistente(
+    config, usuario, cliente: ClienteAPI, cenario: str = "QA-C13", estado: MutableMapping | None = None,
+) -> Assistente:
+    """Simulacao apenas com perfil ficticio em ambiente local; nos demais casos, o ponto de integracao.
+
+    Com `estado` (o session_state), a simulacao usa a mesma instancia de acompanhamento da UI03.
+    """
+    if usuario.origem == "demo" and config.perfis_demo and config.app_env == "local":
+        consulta = acp.criar_consulta(config, usuario, estado) if estado is not None else None
+        return SimulacaoAssistente(cenario, consulta)
+    return AssistentePendente(cliente)
+
+
+# --- Historico por cidadao ----------------------------------------------------------------
+
+CHAVE_HISTORICO = "chat_historico"
+
+
+@dataclass(frozen=True)
+class Mensagem:
+    papel: Literal["user", "assistant"]
+    texto: str
+    resposta: Resposta | None = None
+    simulacao: bool = False
+
+
+@dataclass
+class Historicos:
+    por_usuario: dict[str, list[Mensagem]] = field(default_factory=dict)
+
+
+def historico(estado: MutableMapping, usuario_id: str) -> list[Mensagem]:
+    """Historico da conversa do usuario da sessao; nunca o de outra pessoa."""
+    historicos = estado.get(CHAVE_HISTORICO)
+    if not isinstance(historicos, Historicos):
+        historicos = estado[CHAVE_HISTORICO] = Historicos()
+    return historicos.por_usuario.setdefault(usuario_id, [])
