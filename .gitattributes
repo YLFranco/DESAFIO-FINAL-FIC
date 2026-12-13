@@ -1,5 +1,6 @@
 *.py text eol=lf
 *.yml text eol=lf
+*.sql text eol=lf
 Dockerfile text eol=lf
 *.pdf binary
 *.wav binary

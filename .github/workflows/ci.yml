@@ -77,9 +77,28 @@ jobs:
           python scripts/deploy_vps.py --root "$root" --release "$root/releases/$APP_COMMIT" --commit "$APP_COMMIT" --environment homologacao --port "$API_PORT"
           sudo chown 10001:10001 "$SHARED_DIR/data" "$SHARED_DIR/logs"
           docker compose --project-name eduorienta-homologacao -f deploy/compose.yml exec -T api python -c "from pathlib import Path; Path('/app/data/ci-marker').write_text('fixture')"
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml exec -T api python - <<'PY'
+          from pathlib import Path
+          from app.persistence import Database
+          from app.persistence.models import Usuario
+          db = Database(Path('/app/data/operacional.sqlite3'))
+          db.migrate()
+          with db.transaction() as session:
+              session.add(Usuario(id='CI-PERSISTENCIA', nome='DADO FICTICIO - CI'))
+          db.close()
+          PY
           docker compose --project-name eduorienta-homologacao -f deploy/compose.yml up -d --force-recreate --no-build api
           python -c "from scripts.deploy_vps import wait_for_health; import os; assert wait_for_health(int(os.environ['API_PORT']),os.environ['APP_COMMIT'],'homologacao')"
           docker compose --project-name eduorienta-homologacao -f deploy/compose.yml exec -T api python -c "from pathlib import Path; assert Path('/app/data/ci-marker').read_text()=='fixture'"
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml exec -T api python - <<'PY'
+          from pathlib import Path
+          from app.persistence import Database
+          from app.persistence.models import Usuario
+          db = Database(Path('/app/data/operacional.sqlite3'))
+          with db.session() as session:
+              assert session.get(Usuario, 'CI-PERSISTENCIA').nome == 'DADO FICTICIO - CI'
+          db.close()
+          PY
       - name: Encerrar simulacao
         if: always()
         run: docker compose --project-name eduorienta-homologacao -f deploy/compose.yml down
