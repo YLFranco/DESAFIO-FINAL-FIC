@@ -1,0 +1,202 @@
+"""UI01: estrutura da interface Streamlit do EduOrienta MT.
+
+Executar a partir da raiz do repositorio:
+    python -m streamlit run ui/streamlit_app.py
+"""
+
+from pathlib import Path
+import sys
+
+RAIZ = Path(__file__).resolve().parents[1]
+if str(RAIZ) not in sys.path:
+    sys.path.insert(0, str(RAIZ))
+
+import streamlit as st  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
+
+from ui.conexao import ClienteAPI, EstadoAPI, FalhaConexao  # noqa: E402
+from ui.config import UISettings, read_ui_settings  # noqa: E402
+from ui.estilo import CABECALHO, CSS  # noqa: E402
+from ui.sessao import (  # noqa: E402
+    PERFIS_DEMO, LoginIndisponivel, Usuario, entrar_api, entrar_demo, sair, usuario_atual,
+)
+
+
+@st.cache_data(ttl=30, show_spinner="Verificando a conexão com a API…")
+def consultar_api(base_url: str, timeout: float) -> tuple[EstadoAPI | None, str | None]:
+    try:
+        return ClienteAPI(base_url, timeout).estado(), None
+    except FalhaConexao as erro:
+        return None, erro.texto()
+
+
+def configuracao() -> UISettings | None:
+    try:
+        return read_ui_settings()
+    except ValidationError as erro:
+        st.error("A interface não pode iniciar porque a configuração é inválida.", icon=":material/error:")
+        for item in erro.errors():
+            st.markdown("- " + str(item["msg"]).removeprefix("Value error, "))
+        return None
+
+
+def mostrar_estado_api(config: UISettings, detalhado: bool = False) -> None:
+    estado, falha = consultar_api(config.api_url, config.api_timeout)
+    if falha:
+        st.error(falha, icon=":material/cloud_off:")
+    elif not estado.contratos_compativeis:
+        st.warning(
+            f"A API usa contratos {estado.versao_contratos}, diferentes dos esperados por esta interface. "
+            "Algumas telas podem não funcionar.",
+            icon=":material/warning:",
+        )
+    else:
+        st.success(f"API disponível · contratos {estado.versao_contratos}", icon=":material/cloud_done:")
+    if detalhado and estado:
+        st.markdown(
+            f"- Serviço: {estado.servico}\n- Ambiente: {estado.ambiente}\n"
+            f"- Versão da API: {estado.versao_api}\n- Commit: `{estado.commit[:12]}`"
+        )
+    if st.button("Verificar conexão novamente", icon=":material/refresh:"):
+        consultar_api.clear()
+        st.rerun()
+
+
+def pagina_entrar() -> None:
+    config: UISettings = st.session_state["_config"]
+    st.title("Entrar")
+    st.write("Acesse a área correspondente ao seu perfil: cidadão, revisor ou gestor.")
+    mostrar_estado_api(config)
+
+    with st.form("login", clear_on_submit=True, enter_to_submit=True):
+        st.subheader("Login")
+        identificador = st.text_input("Usuário", autocomplete="username")
+        senha = st.text_input("Senha", type="password", autocomplete="current-password")
+        enviado = st.form_submit_button("Entrar", type="primary", icon=":material/login:")
+    if enviado:
+        try:
+            entrar_api(st.session_state, ClienteAPI(config.api_url, config.api_timeout), identificador, senha)
+            st.rerun()
+        except ValueError as erro:
+            st.error(str(erro), icon=":material/error:")
+        except FalhaConexao as erro:
+            st.error(erro.texto(), icon=":material/cloud_off:")
+        except LoginIndisponivel as erro:
+            st.warning(str(erro), icon=":material/info:")
+
+    if config.perfis_demo:
+        with st.form("login_demo"):
+            st.subheader("Modo de desenvolvimento")
+            st.caption("Perfis fictícios da QA01, sem senha. Use apenas para testar a navegação local.")
+            ator = st.radio(
+                "Perfil fictício",
+                [item.id for item in PERFIS_DEMO],
+                format_func=lambda valor: next(
+                    f"{item.nome} · {item.rotulo_perfil}" for item in PERFIS_DEMO if item.id == valor
+                ),
+            )
+            if st.form_submit_button("Entrar com perfil fictício", icon=":material/science:"):
+                entrar_demo(st.session_state, ator, config)
+                st.session_state["_config"] = config
+                st.rerun()
+
+
+def area(titulo: str, descricao: str, area_esperada: str, recursos: list[tuple[str, str, str]]) -> None:
+    usuario = usuario_atual(st.session_state)
+    # Defesa apenas de interface; a autorizacao efetiva e feita pela API.
+    if usuario is None or usuario.area != area_esperada:
+        st.error("Esta área não está disponível para o seu perfil.", icon=":material/block:")
+        return
+    st.title(titulo)
+    st.write(descricao)
+    for nome, texto, issue in recursos:
+        with st.container(border=True):
+            st.markdown(f"**{nome}**")
+            st.write(texto)
+            st.caption(f"Em desenvolvimento · {issue}")
+
+
+def pagina_cidadao() -> None:
+    area(
+        "Área do cidadão",
+        "Abra solicitações, acompanhe seus protocolos e tire dúvidas sobre os serviços escolares.",
+        "cidadao",
+        [
+            ("Abrir solicitação", "Descreva o pedido e envie documentos para conferência preliminar.", "UI02 #19"),
+            ("Minhas solicitações", "Consulte a situação e as pendências dos seus protocolos.", "UI03 #20"),
+            ("Assistente virtual", "Orientação geral com fontes identificadas.", "UI04 #21"),
+        ],
+    )
+
+
+def pagina_revisor() -> None:
+    area(
+        "Área do revisor",
+        "Confira extrações, fontes e minutas antes de liberar qualquer resposta individual.",
+        "revisor",
+        [("Fila de revisão individual", "Aprovar, reprovar ou pedir correção e complemento.", "UI05 #22")],
+    )
+
+
+def pagina_gestor() -> None:
+    area(
+        "Área do gestor",
+        "Acompanhe indicadores do atendimento e revise a minuta do relatório gerencial.",
+        "gestor",
+        [
+            ("Painel gerencial", "Cinco tabelas e cinco gráficos com filtros de período, serviço e situação.", "UI06 #26"),
+            ("Revisão do relatório", "Fila gerencial independente da revisão individual.", "UI07 #28"),
+        ],
+    )
+
+
+def pagina_sem_area() -> None:
+    usuario = usuario_atual(st.session_state)
+    st.title("Perfil sem área nesta versão")
+    st.write(f"O perfil {usuario.rotulo_perfil} ainda não possui telas na interface. Use Sair para trocar de conta.")
+
+
+def pagina_conexao() -> None:
+    st.title("Conexão com a API")
+    mostrar_estado_api(st.session_state["_config"], detalhado=True)
+
+
+PAGINAS_AREA = {
+    "cidadao": ("Área do cidadão", pagina_cidadao, ":material/home:"),
+    "revisor": ("Área do revisor", pagina_revisor, ":material/fact_check:"),
+    "gestor": ("Área do gestor", pagina_gestor, ":material/monitoring:"),
+}
+
+
+def barra_lateral(usuario: Usuario) -> None:
+    with st.sidebar:
+        st.markdown(f"**{usuario.nome}**  \nPerfil: {usuario.rotulo_perfil}")
+        if usuario.origem == "demo":
+            st.caption("Perfil fictício · modo de desenvolvimento")
+        st.button("Sair", icon=":material/logout:", on_click=sair, args=(st.session_state,),
+                  width="stretch", help="Encerra a sessão e limpa os dados desta aba.")
+
+
+def main() -> None:
+    st.set_page_config(page_title="EduOrienta MT", page_icon=":material/school:", layout="wide")
+    st.markdown(CSS, unsafe_allow_html=True)
+    st.markdown(CABECALHO, unsafe_allow_html=True)
+    config = configuracao()
+    if config is None:
+        st.stop()
+    st.session_state["_config"] = config
+
+    usuario = usuario_atual(st.session_state)
+    if usuario is None:
+        paginas = [st.Page(pagina_entrar, title="Entrar", icon=":material/login:", default=True)]
+    else:
+        barra_lateral(usuario)
+        titulo, funcao, icone = PAGINAS_AREA.get(usuario.area, ("Início", pagina_sem_area, ":material/person:"))
+        paginas = {
+            "Atendimento": [st.Page(funcao, title=titulo, icon=icone, default=True)],
+            "Sistema": [st.Page(pagina_conexao, title="Conexão com a API", icon=":material/lan:")],
+        }
+    st.navigation(paginas).run()
+
+
+main()

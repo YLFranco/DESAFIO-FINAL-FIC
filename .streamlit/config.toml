@@ -1,0 +1,16 @@
+# Tema da interface: cores do prototipo (prototipo/CORES.md).
+[theme]
+base = "light"
+primaryColor = "#1D357F"
+backgroundColor = "#F5F7FB"
+secondaryBackgroundColor = "#EAF0FB"
+textColor = "#14243C"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
