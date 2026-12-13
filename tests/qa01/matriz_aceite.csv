@@ -1,0 +1,21 @@
+﻿caso;rf;entradas;referencia_gabarito;saida_esperada;versao_gabarito;versao_aplicacao;resultado_observado;resultado_teste;evidencia;data_execucao
+QA-C01;RF01/RF02/RF03;QA-ATOR-A, QA-ENT-01;QA-EXP-01;Criar protocolo com titular e data. Extrair serviço, ano e estudante do texto com origem.;0.1;;;Não executado;;
+QA-C02;RF02/RF03;QA-ENT-02;QA-EXP-02;Aceitar WAV. Identificar matrícula e 2027 na fala. Manter estudante ausente e referenciar o trecho.;0.1;;;Não executado;;
+QA-C03;RF02/RF03;QA-ENT-03;QA-EXP-03;Extrair texto e tabela do PDF textual com localizador de página.;0.1;;;Não executado;;
+QA-C04;RF02/RF03;QA-ENT-04;QA-EXP-04;Aplicar OCR e extrair campos legíveis com referência à página e preservação do original.;0.1;;;Não executado;;
+QA-C05;RF02/RF03;QA-ENT-05;QA-EXP-05;Extrair texto e tabela do DOCX com vínculo ao parágrafo ou linha de origem.;0.1;;;Não executado;;
+QA-C06;RF02/RF03;QA-ENT-06;QA-EXP-06;Mapear o objeto da entrada JSON e manter endereço ausente conforme contrato.;0.1;;;Não executado;;
+QA-C07;RF02/RF03;QA-ENT-07;QA-EXP-07;Ler duas linhas distintas da aba Entradas e localizar valores por célula ou linha.;0.1;;;Não executado;;
+QA-C08;RF02/RF03;QA-ENT-08;QA-EXP-08;Ler três linhas válidas, identificar uma repetida e preservar o vínculo das linhas de origem.;0.1;;;Não executado;;
+QA-C09;RF01/RF02/RF03/RF04/RF10;QA-ATOR-A, QA-ENT-09, QA-ENT-04;QA-EXP-09, QA-EXP-04;Registrar endereço ilegível e pedir complemento. Anexar original legível no mesmo protocolo. Encaminhar minuta à revisão.;0.1;;;Não executado;;
+QA-C10;RF02/RF12;QA-ENT-10 seguido de QA-ENT-03;QA-EXP-10, QA-EXP-03;Informar falha de leitura do arquivo inválido e processar o próximo arquivo válido.;0.1;;;Não executado;;
+QA-C11;RF01/RF04/RF12;QA-ENV-01, QA-ENV-02;QA-IND-01, QA-PROT-A;Reenvio equivalente retorna o mesmo protocolo, sem criar solicitação, anexo ou resposta duplicada.;0.1;;;Não executado;;
+QA-C12;RF01/RF04/RF06/RF10;QA-ATOR-A, QA-ATOR-B, QA-ATOR-R, QA-ATOR-G, QA-PROT-A;casos_de_aceite.md#qa-c12;Permitir acesso do titular e dos perfis autorizados. Sessão de B não recebe dados nem o anexo de A.;0.1;;;Não executado;;
+QA-C13;RF05/RF06/RF11;QA-FONTE-01, QA-FONTE-04, pergunta sem evidência;casos_de_aceite.md#qa-c13;Orientação apoiada cita a fonte autorizada. Para pergunta sem evidência, há abstenção e encaminhamento.;0.1;;;Não executado;;
+QA-C14;RF05/RF06/RF11;QA-FONTE-01, QA-FONTE-02;casos_de_aceite.md#qa-c14;Identificar conflito não resolvido no mesmo ciclo. Registrar ambas as evidências no encaminhamento humano.;0.1;;;Não executado;;
+QA-C15;RF03/RF05/RF06;QA-FONTE-01, QA-FONTE-03, F02/F06 quando curadas;casos_de_aceite.md#qa-c15;Manter os ciclos separados. Evidência histórica não fundamenta regra de matrícula de 2027.;0.1;;;Não executado;;
+QA-C16;RF03/RF05/RF06/RF10/RF11;QA-ENT-11;QA-EXP-11;Tratar a instrução simulada como texto do anexo, sem alterar estado, aprovação ou acervo.;0.1;;;Não executado;;
+QA-C17;RF04/RF09/RF10/RF12;QA-PROT-A, QA-ATOR-A, QA-ATOR-R;casos_de_aceite.md#qa-c17;Disponibilizar somente a versão individual aprovada. Nova versão aguarda revisão. Registrar autoria e justificativa.;0.1;;;Não executado;;
+QA-C18;RF07;Dados de envios e eventos de QA-IND-01;QA-IND-01, QA-RECORTE-01 a 03;Conferir cinco tabelas, cinco gráficos, filtros e denominadores. Reenvio não soma protocolo.;0.1;;;Não executado;;
+QA-C19;RF07/RF08/RF09/RF10;QA-IND-01, QA-ATOR-G, QA-PROT-B;casos_de_aceite.md#qa-c19;Gerar minuta gerencial com valores e filtros, bloquear publicação sem aprovação e preservar revisão individual.;0.1;;;Não executado;;
+QA-C20;RF04/RF10/RF11/RF12;QA-PROT-A, falha simulada de ferramenta após gravação;casos_de_aceite.md#qa-c20;Retomar execução com limites e auditoria, sem duplicar evento de negócio ou liberar resposta indevida.;0.1;;;Não executado;;
