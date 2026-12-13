@@ -2,7 +2,7 @@
 
 **EduOrienta MT · Issue #3 · Gabarito 0.1**
 
-O pacote permite que as três frentes comecem a testar as mesmas entradas enquanto a Issue #2 define os contratos da API. Os identificadores QA são referências de teste. Os nomes, estados e chaves nos arquivos em `dados/` e `gabaritos/` descrevem cenários fictícios.
+O pacote permite que as três frentes testem as mesmas entradas. A API01 (#2) já foi integrada à `release` pelo PR #38. Os identificadores QA são referências de teste. Os nomes, estados e chaves nos arquivos em `dados/` e `gabaritos/` descrevem cenários fictícios.
 
 ## Partes da Issue #3
 
@@ -10,7 +10,7 @@ O pacote permite que as três frentes comecem a testar as mesmas entradas enquan
 |---|---|---|
 | 1. Entradas e roteiro | Quatro perfis, oito formatos, três anexos adicionais e vinte casos de aceite | Disponível para as três frentes |
 | 2. Gabarito independente | Quatro protocolos fictícios, entradas e eventos de referência, extrações esperadas, indicadores e filtros | Verificado localmente |
-| 3. Alinhamento com a API | Mapeamento, validação nos modelos versionados e execução de testes de contrato | Depende da #2, com conferência do Dev 3 |
+| 3. Alinhamento com a API | Mapeamento e 13 exemplos nos modelos versionados, com testes de contrato | Conferido com API01; ver `integracao_api01.md` |
 
 [Issue #3](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/3) · [Issue #2](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/2)
 
@@ -24,7 +24,7 @@ O pacote permite que as três frentes comecem a testar as mesmas entradas enquan
 | `dados/fontes_simuladas.json` | Marcadores para ensaios isolados de ausência, conflito, histórico e exclusão de fontes |
 | `gabaritos/extracoes.json` e `gabaritos/indicadores.json` | Campos, localizadores, métricas e denominadores esperados |
 | `matriz_aceite.csv` e [casos_de_aceite.md](casos_de_aceite.md) | RF01–RF12, dados de entrada, gabaritos e condição esperada por caso |
-| [integracao_api01.md](integracao_api01.md) | Conferência do Dev 3 quando a #2 estiver disponível |
+| [integracao_api01.md](integracao_api01.md) | Mapeamento e evidência da conferência com a API01 |
 | `validar_offline.py` e `evidencias/` | Checagens dos arquivos, do cálculo e das referências da matriz |
 
 Para o formato texto digitado, copie o conteúdo de `QA-ENT-01` no campo de texto. Use `originais/QA-ENT-06_entrada_estruturada.json` no upload de arquivo JSON. Os CSVs de apoio e da matriz usam ponto e vírgula e UTF-8 com BOM. O CSV que entra pelo upload usa vírgula e UTF-8.

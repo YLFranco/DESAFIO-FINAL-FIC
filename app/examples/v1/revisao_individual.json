@@ -1,0 +1,12 @@
+{
+  "versao_contrato": "1.0.0",
+  "artefato": "minuta_individual",
+  "artefato_id": "QA-MIN-A-1",
+  "protocolo": "LAB-EDU-0001",
+  "versao": 1,
+  "decisao": "aprovada",
+  "revisor_id": "QA-ATOR-R",
+  "perfil": "revisor_individual",
+  "instante": "2026-12-11T11:50:00-04:00",
+  "justificativa": "Conferência fictícia da versão 1 da minuta QA-MIN-A-1, conforme o roteiro QA01."
+}

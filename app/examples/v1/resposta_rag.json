@@ -1,0 +1,21 @@
+{
+  "versao_contrato": "1.0.0",
+  "resultado": "fundamentada",
+  "texto": "DADO FICTÍCIO — SEM VALIDADE. No cenário QA01, o marcador QA-COR é ALFA.",
+  "ano_letivo": 2027,
+  "fontes": [
+    {
+      "versao_contrato": "1.0.0",
+      "id": "QA-FONTE-01",
+      "titulo": "Fonte sintética QA01 — DADO FICTÍCIO, SEM VALIDADE",
+      "versao": "qa01-0.1",
+      "localizador": "trecho 1",
+      "url": null,
+      "data_acesso": "2026-12-11",
+      "ano_letivo": 2027,
+      "estado": "APROVADO",
+      "origem": "acervo_institucional"
+    }
+  ],
+  "requer_revisao": false
+}

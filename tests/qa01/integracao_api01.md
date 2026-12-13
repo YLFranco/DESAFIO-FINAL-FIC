@@ -17,6 +17,10 @@ As expectativas em `gabaritos/` descrevem dados e resultados observáveis. Use o
 
 ## Sequência de conferência
 
+A API01 foi integrada à `release` no commit `794ebf4bc6346bcb8841891fa919541450cea875` (PR #38), com contratos `1.0.0`. O mapeamento está em `docs/api01-qa01.md`; os 13 exemplos canônicos ficam em `app/examples/v1/` e sua validação em `tests/test_examples.py`. As medianas da QA01 em horas correspondem a 180 e 22,5 minutos nos contratos. Os CSVs de apoio continuam usando ponto e vírgula e BOM; isso não altera os JSON da API nem os CSVs próprios da curadoria.
+
+Conferência de integração em 13/12/2026: os seis testes offline da QA01 e os 59 testes da API01 passaram juntos, e `scripts/export_contracts.py --check` confirmou os esquemas publicados. Isso valida dados e contratos; os vinte casos da matriz continuam com execução pendente nas funcionalidades correspondentes.
+
 1. Registre o commit da API01 e a versão publicada dos contratos. Confirme campos obrigatórios, opcionais e nulos, enumerações, estrutura de erro e identificadores gerados com o Dev 1.
 2. Monte fixtures de contrato ao lado da suíte da API e valide-as pelos modelos Pydantic versionados. Comece com uma solicitação, uma extração com origem, um campo ausente, uma minuta individual e o recorte de indicadores.
 3. Preserve os IDs QA na tabela de correspondência. Ajuste gabaritos semânticos em conjunto com Dev 1 se a regra de negócio mudar. Guarde payloads serializados de exemplo apenas depois de validar nos modelos da #2.
@@ -34,6 +38,6 @@ A validação de modelos e os testes das jornadas têm resultados próprios. Se 
 | Quatro protocolos e métricas com denominadores | Recebimentos, eventos, QA-IND-01 e teste de recálculo | Comparação com a implementação de indicadores |
 | Matriz com versão, resultado e evidência | Vinte casos em RF01–RF12, com colunas de execução | Preenchimento por caso após a execução e revisão de outro integrante |
 
-Para revisão antecipada, a descrição do PR pode incluir `Refs #3` e a etapa pendente da #2. As aulas citadas na Issue #3 podem ser cruzadas com os exemplos adotados pelos responsáveis da equipe.
+O PR usa `Refs #3`. As aulas citadas na Issue #3 podem ser cruzadas com os exemplos adotados pelos responsáveis da equipe.
 
 [Issue #2](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/2) · [Issue #3](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/3)

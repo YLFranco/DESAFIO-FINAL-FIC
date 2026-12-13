@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "FormatoEntrada": {
+      "enum": [
+        "texto",
+        "audio",
+        "pdf_textual",
+        "pdf_digitalizado",
+        "docx",
+        "json",
+        "xlsx",
+        "csv"
+      ],
+      "title": "FormatoEntrada",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "formato": {
+      "$ref": "#/$defs/FormatoEntrada"
+    },
+    "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "nome_original": {
+      "minLength": 1,
+      "title": "Nome Original",
+      "type": "string"
+    },
+    "origem": {
+      "const": "anexo_particular",
+      "default": "anexo_particular",
+      "title": "Origem",
+      "type": "string"
+    },
+    "protocolo": {
+      "pattern": "^LAB-EDU-[0-9]{4,}$",
+      "title": "Protocolo",
+      "type": "string"
+    },
+    "recebido_em": {
+      "format": "date-time",
+      "title": "Recebido Em",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "tamanho_bytes": {
+      "minimum": 1,
+      "title": "Tamanho Bytes",
+      "type": "integer"
+    },
+    "tipo_mime": {
+      "minLength": 1,
+      "title": "Tipo Mime",
+      "type": "string"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "protocolo",
+    "formato",
+    "nome_original",
+    "tipo_mime",
+    "tamanho_bytes",
+    "sha256",
+    "recebido_em"
+  ],
+  "title": "AnexoV1",
+  "type": "object"
+}
