@@ -48,6 +48,13 @@ def anexo_legivel():
     return anexos
 
 
+def envio(nome, conteudo, formato=None):
+    preparado = regras.avaliar_arquivo(nome, conteudo)
+    anexos, erros = regras.preparar_anexos([(preparado, formato)])
+    assert not erros
+    return anexos
+
+
 class CasosQA01Tests(unittest.TestCase):
     def test_casos_correspondem_aos_dados_da_qa01_antes_do_complemento(self):
         corte = datetime.fromisoformat(acp.CORTE_SIMULACAO)
@@ -134,6 +141,8 @@ class SimulacaoTests(unittest.TestCase):
         casos = {
             "outro_protocolo": lambda dados: dados["solicitacao"].update(protocolo="LAB-EDU-0002") or [
                 anexo.update(protocolo="LAB-EDU-0002") for anexo in dados["anexos"]],
+            "titular_alterado": lambda dados: dados["solicitacao"].update(titular_id="EST-TESTE-002"),
+            "vinculo_alterado": lambda dados: dados["solicitacao"].update(vinculo="representante"),
             "anexo_anterior_removido": lambda dados: dados["anexos"].pop(0),
             "historico_alterado": lambda dados: dados["historico"].pop(1),
             "arquivo_nao_confirmado": lambda dados: dados["anexos"].pop(),
@@ -144,6 +153,68 @@ class SimulacaoTests(unittest.TestCase):
                 alterar(dados)
                 with self.assertRaises(ValueError):
                     acp.confirmar_complemento(antes, dados, enviados)
+
+    def test_titular_e_vinculo_alterados_sao_recusados_separadamente(self):
+        antes = self.simulacao.listar("QA-ATOR-A")[0]
+        enviados = anexo_legivel()
+        valido = self.simulacao.complementar("LAB-EDU-0001", "QA-ATOR-A", enviados, "CH-1").model_dump(mode="json")
+        for campo, valor, mensagem in (("titular_id", "EST-TESTE-002", "outro estudante"),
+                                       ("vinculo", "representante", "outro vínculo")):
+            with self.subTest(campo=campo):
+                dados = json.loads(json.dumps(valido))
+                dados["solicitacao"][campo] = valor
+                with self.assertRaisesRegex(ValueError, mensagem):
+                    acp.confirmar_complemento(antes, dados, enviados)
+
+    def _complemento(self, enviados):
+        antes = self.simulacao.listar("QA-ATOR-A")[0]
+        dados = self.simulacao.complementar("LAB-EDU-0001", "QA-ATOR-A", enviados, "CH-1").model_dump(mode="json")
+        return antes, dados
+
+    def test_arquivos_com_os_mesmos_bytes_exigem_um_anexo_novo_cada(self):
+        conteudo = "nome;ano\nESTUDANTE FICTICIO;2027\n".encode()
+        enviados = envio("a.csv", conteudo) + envio("b.csv", conteudo)
+        self.assertEqual(enviados[0].sha256, enviados[1].sha256)
+        antes, dados = self._complemento(enviados)
+        self.assertEqual(len(acp.confirmar_complemento(antes, dados, enviados).anexos), 3)
+        for omitido in ("a.csv", "b.csv"):
+            with self.subTest(omitido=omitido):
+                parcial = json.loads(json.dumps(dados))
+                parcial["anexos"] = [item for item in parcial["anexos"] if item["nome_original"] != omitido]
+                with self.assertRaisesRegex(ValueError, "não confirma"):
+                    acp.confirmar_complemento(antes, parcial, enviados)
+
+    def test_ocorrencias_iguais_confirmadas_por_ids_distintos(self):
+        enviados = envio("a.csv", b"x;y\n1;2\n") * 2
+        antes, dados = self._complemento(enviados)
+        self.assertEqual(len({item["id"] for item in dados["anexos"][1:]}), 2)
+        self.assertEqual(len(acp.confirmar_complemento(antes, dados, enviados).anexos), 3)
+        # O mesmo ID novo repetido conta uma unica vez e nao confirma as duas ocorrencias.
+        repetido = json.loads(json.dumps(dados))
+        repetido["anexos"][2] = dict(repetido["anexos"][1])
+        with self.assertRaisesRegex(ValueError, "não confirma"):
+            acp.confirmar_complemento(antes, repetido, enviados)
+
+    def test_mesmo_id_novo_com_nomes_diferentes_e_recusado_nas_duas_ordens(self):
+        conteudo = b"x;y\n1;2\n"
+        enviados = envio("a.csv", conteudo) + envio("b.csv", conteudo)
+        antes, dados = self._complemento(enviados)
+        anterior, novo_a, novo_b = dados["anexos"]
+        self.assertEqual((novo_a["nome_original"], novo_b["nome_original"]), ("a.csv", "b.csv"))
+        for ordem in ((novo_a, novo_b), (novo_b, novo_a)):
+            with self.subTest(primeiro=ordem[0]["nome_original"]):
+                repetido = json.loads(json.dumps(dados))
+                repetido["anexos"] = [anterior, dict(ordem[0]), dict(ordem[1], id=ordem[0]["id"])]
+                with self.assertRaisesRegex(ValueError, "divergentes"):
+                    acp.confirmar_complemento(antes, repetido, enviados)
+
+    def test_anexo_ja_existente_nao_confirma_arquivo_reenviado(self):
+        enviados = envio(ILEGIVEL, original(ILEGIVEL), FormatoEntrada.PDF_DIGITALIZADO)
+        antes, dados = self._complemento(enviados)
+        acp.confirmar_complemento(antes, dados, enviados)
+        dados["anexos"].pop()  # sobra apenas QA-ENT-09, com os mesmos metadados do arquivo enviado
+        with self.assertRaisesRegex(ValueError, "não confirma"):
+            acp.confirmar_complemento(antes, dados, enviados)
 
     def test_interface_descarta_protocolo_de_outra_pessoa(self):
         todos = acp.casos_qa01()

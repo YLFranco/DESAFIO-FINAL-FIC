@@ -8,6 +8,7 @@ a confirmacao do processamento pertencem a API.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Literal, MutableMapping, Protocol, Self
 
@@ -15,7 +16,7 @@ from pydantic import model_validator
 
 from app.contracts.v1 import AnexoV1, RespostaPublicaV1, SolicitacaoV1
 from app.contracts.v1.base import DataHora, Identificador, ModeloEstrito, Texto
-from app.contracts.v1.enums import Situacao
+from app.contracts.v1.enums import FormatoEntrada, Situacao
 from ui.solicitacao import AnexoEnvio
 
 # Cuiaba nao adota horario de verao; o offset fixo evita depender de tzdata no Windows.
@@ -105,22 +106,39 @@ def do_cidadao(itens: list[ProtocoloCidadao], usuario_id: str) -> list[Protocolo
     return [item for item in itens if item.solicitacao.solicitante_id == usuario_id]
 
 
+def _identidade(anexo: AnexoV1 | AnexoEnvio) -> tuple:
+    return (anexo.nome_original, FormatoEntrada(anexo.formato), anexo.tipo_mime, anexo.tamanho_bytes, anexo.sha256)
+
+
 def confirmar_complemento(
     antes: ProtocoloCidadao, resposta: object, enviados: list[AnexoEnvio],
 ) -> ProtocoloCidadao:
-    """Aceita o retorno somente se mantem protocolo, anexos e historico anteriores e inclui os novos."""
+    """Aceita o retorno somente se mantem protocolo, titular, vinculo, anexos e historico e inclui os novos."""
     depois = resposta if isinstance(resposta, ProtocoloCidadao) else ProtocoloCidadao.model_validate(resposta)
     if depois.protocolo != antes.protocolo:
         raise ValueError("O complemento voltou associado a outro protocolo.")
     if depois.solicitacao.solicitante_id != antes.solicitacao.solicitante_id:
         raise ValueError("O complemento voltou associado a outra pessoa.")
+    if depois.solicitacao.titular_id != antes.solicitacao.titular_id:
+        raise ValueError("O complemento voltou associado a outro estudante.")
+    if depois.solicitacao.vinculo != antes.solicitacao.vinculo:
+        raise ValueError("O complemento voltou com outro vínculo com o estudante.")
     anteriores = {anexo.id: anexo for anexo in depois.anexos}
     if any(anteriores.get(anexo.id) != anexo for anexo in antes.anexos):
         raise ValueError("Os anexos anteriores não foram preservados.")
     if depois.historico[:len(antes.historico)] != antes.historico:
         raise ValueError("O histórico anterior não foi preservado.")
-    novos = {anexo.sha256 for anexo in depois.anexos if anexo.id not in {item.id for item in antes.anexos}}
-    if any(item.sha256 not in novos for item in enviados):
+    # Cada arquivo enviado precisa de um anexo novo proprio: um ID ja existente no protocolo nao
+    # confirma nada, e um mesmo ID novo repetido na resposta conta uma unica vez.
+    ids_anteriores = {anexo.id for anexo in antes.anexos}
+    novos: dict[str, tuple] = {}
+    for anexo in depois.anexos:
+        if anexo.id in ids_anteriores:
+            continue
+        chave = _identidade(anexo)
+        if novos.setdefault(anexo.id, chave) != chave:
+            raise ValueError("A resposta traz dados divergentes para o mesmo anexo.")
+    if Counter(_identidade(item) for item in enviados) - Counter(novos.values()):
         raise ValueError("A resposta não confirma todos os arquivos enviados.")
     return depois
 
