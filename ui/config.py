@@ -25,6 +25,14 @@ class UISettings(BaseModel):
         parts = urlsplit(value)
         if parts.scheme not in {"http", "https"} or not parts.hostname:
             raise ValueError("EDUORIENTA_API_URL deve ser uma URL http(s) com host.")
+        try:
+            # urlsplit so valida a porta quando parts.port e lido.
+            parts.port
+        except ValueError:
+            porta = parts.netloc.rpartition(":")[2]
+            raise ValueError(
+                f"EDUORIENTA_API_URL tem porta invalida ({porta!r}); use um numero entre 0 e 65535."
+            ) from None
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("EDUORIENTA_API_URL nao pode conter credenciais, consulta ou fragmento.")
         return value.rstrip("/")
