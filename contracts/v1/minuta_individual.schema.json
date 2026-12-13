@@ -1,0 +1,481 @@
+{
+  "$defs": {
+    "Categoria": {
+      "enum": [
+        "SED01",
+        "SED02",
+        "SED03",
+        "SED04",
+        "SED05",
+        "SED06",
+        "SED07",
+        "SED08",
+        "SED09",
+        "SED10",
+        "NAO_CLASSIFICADA"
+      ],
+      "title": "Categoria",
+      "type": "string"
+    },
+    "DecisaoRevisao": {
+      "enum": [
+        "aprovada",
+        "reprovada",
+        "solicitar_correcao",
+        "solicitar_complementacao"
+      ],
+      "title": "DecisaoRevisao",
+      "type": "string"
+    },
+    "EstadoCampo": {
+      "enum": [
+        "apresentado_legivel",
+        "ausente_no_material",
+        "ilegivel",
+        "nao_aplicavel",
+        "a_confirmar"
+      ],
+      "title": "EstadoCampo",
+      "type": "string"
+    },
+    "EstadoFonte": {
+      "enum": [
+        "PENDENTE_VALIDACAO",
+        "APROVADO",
+        "HISTORICO",
+        "RESTRITO",
+        "EXCLUIDO"
+      ],
+      "title": "EstadoFonte",
+      "type": "string"
+    },
+    "FonteV1": {
+      "additionalProperties": false,
+      "properties": {
+        "ano_letivo": {
+          "anyOf": [
+            {
+              "maximum": 9999,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ano Letivo"
+        },
+        "data_acesso": {
+          "format": "date",
+          "title": "Data Acesso",
+          "type": "string"
+        },
+        "estado": {
+          "$ref": "#/$defs/EstadoFonte"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "localizador": {
+          "minLength": 1,
+          "title": "Localizador",
+          "type": "string"
+        },
+        "origem": {
+          "const": "acervo_institucional",
+          "default": "acervo_institucional",
+          "title": "Origem",
+          "type": "string"
+        },
+        "titulo": {
+          "minLength": 1,
+          "title": "Titulo",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "maxLength": 2083,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Url"
+        },
+        "versao": {
+          "minLength": 1,
+          "title": "Versao",
+          "type": "string"
+        },
+        "versao_contrato": {
+          "const": "1.0.0",
+          "default": "1.0.0",
+          "title": "Versao Contrato",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "titulo",
+        "versao",
+        "localizador",
+        "url",
+        "data_acesso",
+        "ano_letivo",
+        "estado"
+      ],
+      "title": "FonteV1",
+      "type": "object"
+    },
+    "FormatoEntrada": {
+      "enum": [
+        "texto",
+        "audio",
+        "pdf_textual",
+        "pdf_digitalizado",
+        "docx",
+        "json",
+        "xlsx",
+        "csv"
+      ],
+      "title": "FormatoEntrada",
+      "type": "string"
+    },
+    "OrigemExtracaoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "anexo_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Anexo Id",
+          "type": "string"
+        },
+        "caminho_json": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caminho Json"
+        },
+        "celula": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Celula"
+        },
+        "fim_segundos": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fim Segundos"
+        },
+        "formato": {
+          "$ref": "#/$defs/FormatoEntrada"
+        },
+        "inicio_segundos": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inicio Segundos"
+        },
+        "linha": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linha"
+        },
+        "localizador": {
+          "minLength": 1,
+          "title": "Localizador",
+          "type": "string"
+        },
+        "pagina": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pagina"
+        },
+        "planilha": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Planilha"
+        }
+      },
+      "required": [
+        "anexo_id",
+        "formato",
+        "localizador"
+      ],
+      "title": "OrigemExtracaoV1",
+      "type": "object"
+    },
+    "RevisaoIndividualV1": {
+      "additionalProperties": false,
+      "properties": {
+        "artefato": {
+          "const": "minuta_individual",
+          "default": "minuta_individual",
+          "title": "Artefato",
+          "type": "string"
+        },
+        "artefato_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Artefato Id",
+          "type": "string"
+        },
+        "decisao": {
+          "$ref": "#/$defs/DecisaoRevisao"
+        },
+        "instante": {
+          "format": "date-time",
+          "title": "Instante",
+          "type": "string"
+        },
+        "justificativa": {
+          "minLength": 1,
+          "title": "Justificativa",
+          "type": "string"
+        },
+        "perfil": {
+          "const": "revisor_individual",
+          "default": "revisor_individual",
+          "title": "Perfil",
+          "type": "string"
+        },
+        "protocolo": {
+          "pattern": "^LAB-EDU-[0-9]{4,}$",
+          "title": "Protocolo",
+          "type": "string"
+        },
+        "revisor_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Revisor Id",
+          "type": "string"
+        },
+        "versao": {
+          "minimum": 1,
+          "title": "Versao",
+          "type": "integer"
+        },
+        "versao_contrato": {
+          "const": "1.0.0",
+          "default": "1.0.0",
+          "title": "Versao Contrato",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artefato_id",
+        "protocolo",
+        "versao",
+        "decisao",
+        "revisor_id",
+        "instante",
+        "justificativa"
+      ],
+      "title": "RevisaoIndividualV1",
+      "type": "object"
+    },
+    "VerificacaoDocumentoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "codigo": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Codigo",
+          "type": "string"
+        },
+        "estado": {
+          "$ref": "#/$defs/EstadoCampo"
+        },
+        "justificativa": {
+          "minLength": 1,
+          "title": "Justificativa",
+          "type": "string"
+        },
+        "origens": {
+          "items": {
+            "$ref": "#/$defs/OrigemExtracaoV1"
+          },
+          "title": "Origens",
+          "type": "array"
+        }
+      },
+      "required": [
+        "codigo",
+        "estado",
+        "justificativa",
+        "origens"
+      ],
+      "title": "VerificacaoDocumentoV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "ano_letivo": {
+      "anyOf": [
+        {
+          "maximum": 9999,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ano Letivo"
+    },
+    "categoria": {
+      "$ref": "#/$defs/Categoria"
+    },
+    "criada_em": {
+      "format": "date-time",
+      "title": "Criada Em",
+      "type": "string"
+    },
+    "fontes": {
+      "items": {
+        "$ref": "#/$defs/FonteV1"
+      },
+      "title": "Fontes",
+      "type": "array"
+    },
+    "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "pendencias": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Pendencias",
+      "type": "array"
+    },
+    "protocolo": {
+      "pattern": "^LAB-EDU-[0-9]{4,}$",
+      "title": "Protocolo",
+      "type": "string"
+    },
+    "revisao": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RevisaoIndividualV1"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "situacao": {
+      "enum": [
+        "aguardando_revisao",
+        "aprovada",
+        "reprovada",
+        "em_correcao"
+      ],
+      "title": "Situacao",
+      "type": "string"
+    },
+    "texto": {
+      "minLength": 1,
+      "title": "Texto",
+      "type": "string"
+    },
+    "verificacoes": {
+      "items": {
+        "$ref": "#/$defs/VerificacaoDocumentoV1"
+      },
+      "title": "Verificacoes",
+      "type": "array"
+    },
+    "versao": {
+      "minimum": 1,
+      "title": "Versao",
+      "type": "integer"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "protocolo",
+    "versao",
+    "situacao",
+    "categoria",
+    "ano_letivo",
+    "texto",
+    "fontes",
+    "verificacoes",
+    "pendencias",
+    "criada_em",
+    "revisao"
+  ],
+  "title": "MinutaIndividualV1",
+  "type": "object"
+}

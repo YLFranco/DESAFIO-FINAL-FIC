@@ -1,0 +1,92 @@
+{
+  "$defs": {
+    "DetalheErroV1": {
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Local",
+          "type": "array"
+        },
+        "mensagem": {
+          "minLength": 1,
+          "title": "Mensagem",
+          "type": "string"
+        },
+        "tipo": {
+          "minLength": 1,
+          "title": "Tipo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "local",
+        "tipo",
+        "mensagem"
+      ],
+      "title": "DetalheErroV1",
+      "type": "object"
+    },
+    "ErroCodigo": {
+      "enum": [
+        "VALIDACAO_CONTRATO",
+        "JSON_INVALIDO",
+        "CONTRATO_NAO_ENCONTRADO",
+        "ROTA_NAO_ENCONTRADA",
+        "METODO_NAO_PERMITIDO",
+        "ERRO_INTERNO",
+        "ARQUIVO_INVALIDO",
+        "EXTRACAO_INCOMPLETA",
+        "FONTE_INDISPONIVEL",
+        "VERSAO_DIVERGENTE"
+      ],
+      "title": "ErroCodigo",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "codigo": {
+      "$ref": "#/$defs/ErroCodigo"
+    },
+    "correlacao_id": {
+      "format": "uuid",
+      "title": "Correlacao Id",
+      "type": "string"
+    },
+    "detalhes": {
+      "items": {
+        "$ref": "#/$defs/DetalheErroV1"
+      },
+      "title": "Detalhes",
+      "type": "array"
+    },
+    "mensagem": {
+      "minLength": 1,
+      "title": "Mensagem",
+      "type": "string"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "codigo",
+    "mensagem",
+    "correlacao_id"
+  ],
+  "title": "ErroV1",
+  "type": "object"
+}

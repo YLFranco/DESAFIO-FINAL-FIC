@@ -1,0 +1,10 @@
+{
+  "versao_contrato": "1.0.0",
+  "titular_id": "EST-TESTE-001",
+  "solicitante_id": "QA-ATOR-A",
+  "vinculo": "responsavel_legal",
+  "mensagem": "DADO FICTÍCIO — SEM VALIDADE. Solicito conferência dos documentos para matrícula no ciclo 2027.",
+  "categoria": "SED10",
+  "ano_letivo": 2027,
+  "chave_idempotencia": "QA-REC-A"
+}

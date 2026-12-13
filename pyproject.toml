@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eduorienta-mt-api"
+version = "0.1.0"
+description = "API01: estrutura e contratos versionados do EduOrienta MT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi==0.168.0",
+  "pydantic==2.14.4",
+  "uvicorn==0.56.0",
+  "python-dotenv==1.2.4",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.examples" = ["v1/*.json"]

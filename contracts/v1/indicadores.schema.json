@@ -1,0 +1,397 @@
+{
+  "$defs": {
+    "Categoria": {
+      "enum": [
+        "SED01",
+        "SED02",
+        "SED03",
+        "SED04",
+        "SED05",
+        "SED06",
+        "SED07",
+        "SED08",
+        "SED09",
+        "SED10",
+        "NAO_CLASSIFICADA"
+      ],
+      "title": "Categoria",
+      "type": "string"
+    },
+    "DecisaoContagemV1": {
+      "additionalProperties": false,
+      "properties": {
+        "decisao": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisaoRevisao"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quantidade": {
+          "minimum": 0,
+          "title": "Quantidade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decisao",
+        "quantidade"
+      ],
+      "title": "DecisaoContagemV1",
+      "type": "object"
+    },
+    "DecisaoRevisao": {
+      "enum": [
+        "aprovada",
+        "reprovada",
+        "solicitar_correcao",
+        "solicitar_complementacao"
+      ],
+      "title": "DecisaoRevisao",
+      "type": "string"
+    },
+    "MedianaV1": {
+      "additionalProperties": false,
+      "properties": {
+        "quantidade_excluidos": {
+          "minimum": 0,
+          "title": "Quantidade Excluidos",
+          "type": "integer"
+        },
+        "quantidade_validos": {
+          "minimum": 0,
+          "title": "Quantidade Validos",
+          "type": "integer"
+        },
+        "unidade": {
+          "const": "minutos",
+          "default": "minutos",
+          "title": "Unidade",
+          "type": "string"
+        },
+        "valor": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Valor"
+        }
+      },
+      "required": [
+        "valor",
+        "quantidade_validos",
+        "quantidade_excluidos"
+      ],
+      "title": "MedianaV1",
+      "type": "object"
+    },
+    "PendenciaMotivoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "motivo": {
+          "minLength": 1,
+          "title": "Motivo",
+          "type": "string"
+        },
+        "quantidade": {
+          "minimum": 0,
+          "title": "Quantidade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "motivo",
+        "quantidade"
+      ],
+      "title": "PendenciaMotivoV1",
+      "type": "object"
+    },
+    "RecorteV1": {
+      "additionalProperties": false,
+      "properties": {
+        "categoria": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Categoria"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "corte": {
+          "format": "date-time",
+          "title": "Corte",
+          "type": "string"
+        },
+        "fim": {
+          "format": "date-time",
+          "title": "Fim",
+          "type": "string"
+        },
+        "fuso": {
+          "const": "America/Cuiaba",
+          "default": "America/Cuiaba",
+          "title": "Fuso",
+          "type": "string"
+        },
+        "inicio": {
+          "format": "date-time",
+          "title": "Inicio",
+          "type": "string"
+        },
+        "situacao": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Situacao"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "inicio",
+        "fim",
+        "corte",
+        "categoria",
+        "situacao"
+      ],
+      "title": "RecorteV1",
+      "type": "object"
+    },
+    "ServicoSituacaoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "categoria": {
+          "$ref": "#/$defs/Categoria"
+        },
+        "quantidade": {
+          "minimum": 0,
+          "title": "Quantidade",
+          "type": "integer"
+        },
+        "situacao": {
+          "$ref": "#/$defs/Situacao"
+        }
+      },
+      "required": [
+        "categoria",
+        "situacao",
+        "quantidade"
+      ],
+      "title": "ServicoSituacaoV1",
+      "type": "object"
+    },
+    "Situacao": {
+      "enum": [
+        "recebida",
+        "em_processamento",
+        "aguardando_complementacao",
+        "aguardando_revisao",
+        "aprovada",
+        "reprovada",
+        "em_correcao",
+        "respondida",
+        "erro_processamento"
+      ],
+      "title": "Situacao",
+      "type": "string"
+    },
+    "TaxaV1": {
+      "additionalProperties": false,
+      "properties": {
+        "denominador": {
+          "minimum": 0,
+          "title": "Denominador",
+          "type": "integer"
+        },
+        "numerador": {
+          "minimum": 0,
+          "title": "Numerador",
+          "type": "integer"
+        },
+        "valor": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Valor"
+        }
+      },
+      "required": [
+        "numerador",
+        "denominador",
+        "valor"
+      ],
+      "title": "TaxaV1",
+      "type": "object"
+    },
+    "TempoServicoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "ativo": {
+          "$ref": "#/$defs/MedianaV1"
+        },
+        "categoria": {
+          "$ref": "#/$defs/Categoria"
+        },
+        "total": {
+          "$ref": "#/$defs/MedianaV1"
+        }
+      },
+      "required": [
+        "categoria",
+        "total",
+        "ativo"
+      ],
+      "title": "TempoServicoV1",
+      "type": "object"
+    },
+    "VolumeDiaV1": {
+      "additionalProperties": false,
+      "properties": {
+        "dia": {
+          "format": "date",
+          "title": "Dia",
+          "type": "string"
+        },
+        "quantidade": {
+          "minimum": 0,
+          "title": "Quantidade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dia",
+        "quantidade"
+      ],
+      "title": "VolumeDiaV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "decisoes_individuais": {
+      "items": {
+        "$ref": "#/$defs/DecisaoContagemV1"
+      },
+      "title": "Decisoes Individuais",
+      "type": "array"
+    },
+    "gerados_em": {
+      "format": "date-time",
+      "title": "Gerados Em",
+      "type": "string"
+    },
+    "pendencias_por_motivo": {
+      "items": {
+        "$ref": "#/$defs/PendenciaMotivoV1"
+      },
+      "title": "Pendencias Por Motivo",
+      "type": "array"
+    },
+    "protocolos_distintos": {
+      "minimum": 0,
+      "title": "Protocolos Distintos",
+      "type": "integer"
+    },
+    "protocolos_entregues": {
+      "minimum": 0,
+      "title": "Protocolos Entregues",
+      "type": "integer"
+    },
+    "recebimentos_incluindo_reenvio": {
+      "minimum": 0,
+      "title": "Recebimentos Incluindo Reenvio",
+      "type": "integer"
+    },
+    "recorte": {
+      "$ref": "#/$defs/RecorteV1"
+    },
+    "reenvios_idempotentes": {
+      "minimum": 0,
+      "title": "Reenvios Idempotentes",
+      "type": "integer"
+    },
+    "servico_por_situacao": {
+      "items": {
+        "$ref": "#/$defs/ServicoSituacaoV1"
+      },
+      "title": "Servico Por Situacao",
+      "type": "array"
+    },
+    "taxa_aprovacao_individual": {
+      "$ref": "#/$defs/TaxaV1"
+    },
+    "taxa_pendencia_documental_sed10": {
+      "$ref": "#/$defs/TaxaV1"
+    },
+    "tempo_ativo": {
+      "$ref": "#/$defs/MedianaV1"
+    },
+    "tempo_total": {
+      "$ref": "#/$defs/MedianaV1"
+    },
+    "tempos_por_servico": {
+      "items": {
+        "$ref": "#/$defs/TempoServicoV1"
+      },
+      "title": "Tempos Por Servico",
+      "type": "array"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    },
+    "versao_dados": {
+      "minLength": 1,
+      "title": "Versao Dados",
+      "type": "string"
+    },
+    "volume_por_dia": {
+      "items": {
+        "$ref": "#/$defs/VolumeDiaV1"
+      },
+      "title": "Volume Por Dia",
+      "type": "array"
+    }
+  },
+  "required": [
+    "versao_dados",
+    "gerados_em",
+    "recorte",
+    "protocolos_distintos",
+    "recebimentos_incluindo_reenvio",
+    "reenvios_idempotentes",
+    "protocolos_entregues",
+    "taxa_pendencia_documental_sed10",
+    "taxa_aprovacao_individual",
+    "tempo_total",
+    "tempo_ativo",
+    "volume_por_dia",
+    "servico_por_situacao",
+    "pendencias_por_motivo",
+    "decisoes_individuais",
+    "tempos_por_servico"
+  ],
+  "title": "IndicadoresV1",
+  "type": "object"
+}

@@ -1,0 +1,12 @@
+{
+  "versao_contrato": "1.0.0",
+  "id": "QA-ENT-09",
+  "protocolo": "LAB-EDU-0001",
+  "formato": "pdf_digitalizado",
+  "nome_original": "exemplo_contrato_ilegivel.pdf",
+  "tipo_mime": "application/pdf",
+  "tamanho_bytes": 1024,
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "recebido_em": "2026-12-11T08:00:00-04:00",
+  "origem": "anexo_particular"
+}
