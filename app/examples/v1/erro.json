@@ -1,0 +1,15 @@
+{
+  "versao_contrato": "1.0.0",
+  "codigo": "ARQUIVO_INVALIDO",
+  "mensagem": "Arquivo fictício de teste inválido ou incompleto.",
+  "detalhes": [
+    {
+      "local": [
+        "arquivo"
+      ],
+      "tipo": "arquivo_invalido",
+      "mensagem": "Metadado sintético do caso QA-ENT-10."
+    }
+  ],
+  "correlacao_id": "00000000-0000-4000-8000-000000000010"
+}

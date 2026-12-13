@@ -1,0 +1,135 @@
+{
+  "$defs": {
+    "Categoria": {
+      "enum": [
+        "SED01",
+        "SED02",
+        "SED03",
+        "SED04",
+        "SED05",
+        "SED06",
+        "SED07",
+        "SED08",
+        "SED09",
+        "SED10",
+        "NAO_CLASSIFICADA"
+      ],
+      "title": "Categoria",
+      "type": "string"
+    },
+    "Situacao": {
+      "enum": [
+        "recebida",
+        "em_processamento",
+        "aguardando_complementacao",
+        "aguardando_revisao",
+        "aprovada",
+        "reprovada",
+        "em_correcao",
+        "respondida",
+        "erro_processamento"
+      ],
+      "title": "Situacao",
+      "type": "string"
+    },
+    "Vinculo": {
+      "enum": [
+        "estudante_maior",
+        "responsavel_legal",
+        "representante"
+      ],
+      "title": "Vinculo",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "ano_letivo": {
+      "anyOf": [
+        {
+          "maximum": 9999,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ano Letivo"
+    },
+    "atualizada_em": {
+      "format": "date-time",
+      "title": "Atualizada Em",
+      "type": "string"
+    },
+    "categoria": {
+      "$ref": "#/$defs/Categoria"
+    },
+    "chave_idempotencia": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Chave Idempotencia",
+      "type": "string"
+    },
+    "criada_em": {
+      "format": "date-time",
+      "title": "Criada Em",
+      "type": "string"
+    },
+    "mensagem": {
+      "minLength": 1,
+      "title": "Mensagem",
+      "type": "string"
+    },
+    "protocolo": {
+      "pattern": "^LAB-EDU-[0-9]{4,}$",
+      "title": "Protocolo",
+      "type": "string"
+    },
+    "situacao": {
+      "$ref": "#/$defs/Situacao"
+    },
+    "solicitante_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Solicitante Id",
+      "type": "string"
+    },
+    "titular_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Titular Id",
+      "type": "string"
+    },
+    "versao": {
+      "minimum": 1,
+      "title": "Versao",
+      "type": "integer"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    },
+    "vinculo": {
+      "$ref": "#/$defs/Vinculo"
+    }
+  },
+  "required": [
+    "titular_id",
+    "solicitante_id",
+    "vinculo",
+    "mensagem",
+    "categoria",
+    "ano_letivo",
+    "chave_idempotencia",
+    "protocolo",
+    "situacao",
+    "versao",
+    "criada_em",
+    "atualizada_em"
+  ],
+  "title": "SolicitacaoV1",
+  "type": "object"
+}

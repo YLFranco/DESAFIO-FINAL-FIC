@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "DecisaoRevisao": {
+      "enum": [
+        "aprovada",
+        "reprovada",
+        "solicitar_correcao",
+        "solicitar_complementacao"
+      ],
+      "title": "DecisaoRevisao",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "artefato": {
+      "const": "minuta_individual",
+      "default": "minuta_individual",
+      "title": "Artefato",
+      "type": "string"
+    },
+    "artefato_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Artefato Id",
+      "type": "string"
+    },
+    "decisao": {
+      "$ref": "#/$defs/DecisaoRevisao"
+    },
+    "instante": {
+      "format": "date-time",
+      "title": "Instante",
+      "type": "string"
+    },
+    "justificativa": {
+      "minLength": 1,
+      "title": "Justificativa",
+      "type": "string"
+    },
+    "perfil": {
+      "const": "revisor_individual",
+      "default": "revisor_individual",
+      "title": "Perfil",
+      "type": "string"
+    },
+    "protocolo": {
+      "pattern": "^LAB-EDU-[0-9]{4,}$",
+      "title": "Protocolo",
+      "type": "string"
+    },
+    "revisor_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Revisor Id",
+      "type": "string"
+    },
+    "versao": {
+      "minimum": 1,
+      "title": "Versao",
+      "type": "integer"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "artefato_id",
+    "protocolo",
+    "versao",
+    "decisao",
+    "revisor_id",
+    "instante",
+    "justificativa"
+  ],
+  "title": "RevisaoIndividualV1",
+  "type": "object"
+}
