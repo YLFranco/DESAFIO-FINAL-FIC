@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "EstadoFonte": {
+      "enum": [
+        "PENDENTE_VALIDACAO",
+        "APROVADO",
+        "HISTORICO",
+        "RESTRITO",
+        "EXCLUIDO"
+      ],
+      "title": "EstadoFonte",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "ano_letivo": {
+      "anyOf": [
+        {
+          "maximum": 9999,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ano Letivo"
+    },
+    "data_acesso": {
+      "format": "date",
+      "title": "Data Acesso",
+      "type": "string"
+    },
+    "estado": {
+      "$ref": "#/$defs/EstadoFonte"
+    },
+    "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "localizador": {
+      "minLength": 1,
+      "title": "Localizador",
+      "type": "string"
+    },
+    "origem": {
+      "const": "acervo_institucional",
+      "default": "acervo_institucional",
+      "title": "Origem",
+      "type": "string"
+    },
+    "titulo": {
+      "minLength": 1,
+      "title": "Titulo",
+      "type": "string"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "format": "uri",
+          "maxLength": 2083,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Url"
+    },
+    "versao": {
+      "minLength": 1,
+      "title": "Versao",
+      "type": "string"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "titulo",
+    "versao",
+    "localizador",
+    "url",
+    "data_acesso",
+    "ano_letivo",
+    "estado"
+  ],
+  "title": "FonteV1",
+  "type": "object"
+}

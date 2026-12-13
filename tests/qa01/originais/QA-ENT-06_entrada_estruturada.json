@@ -1,0 +1,9 @@
+{
+  "aviso": "FICTÍCIO — SEM VALIDADE",
+  "registro": {
+    "referencia": "QA-REG-001",
+    "servico_solicitado": "SED10",
+    "ciclo_letivo": 2027,
+    "identificador_de_teste": "EST-TESTE-001"
+  }
+}

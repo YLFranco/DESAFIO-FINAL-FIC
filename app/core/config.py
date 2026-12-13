@@ -1,0 +1,26 @@
+"""Configuracao externa com as tecnicas de Python 12 e 17."""
+
+import os
+from typing import Literal
+
+from dotenv import load_dotenv
+from pydantic import BaseModel, ConfigDict, Field
+
+from app import __version__
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    app_name: str = Field(default="EduOrienta MT", min_length=1, max_length=80)
+    app_env: Literal["local", "homologacao", "producao"] = "local"
+    app_version: str = __version__
+
+
+def read_settings() -> Settings:
+    # O ambiente do processo tem prioridade sobre o arquivo local.
+    load_dotenv(dotenv_path=".env", override=False)
+    return Settings(
+        app_name=os.getenv("EDUORIENTA_APP_NAME", "EduOrienta MT"),
+        app_env=os.getenv("EDUORIENTA_APP_ENV", "local"),
+    )

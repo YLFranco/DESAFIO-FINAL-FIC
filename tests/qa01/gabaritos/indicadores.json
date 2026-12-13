@@ -1,0 +1,119 @@
+{
+  "id": "QA-IND-01",
+  "versao_gabarito": "0.1",
+  "fuso": "America/Cuiaba",
+  "periodo_abertura": {
+    "inicio_inclusivo": "2026-12-11T00:00:00-04:00",
+    "fim_exclusivo": "2026-12-13T00:00:00-04:00"
+  },
+  "corte_exclusivo": "2026-12-13T00:00:00-04:00",
+  "esperado": {
+    "protocolos_distintos": 4,
+    "recebimentos_incluindo_reenvio": 5,
+    "reenvios_idempotentes": 1,
+    "volume_por_dia": {
+      "2026-12-11": 4,
+      "2026-12-12": 0
+    },
+    "servico_por_situacao": {
+      "SED10": {
+        "Respondida": 1,
+        "Aguarda complemento documental": 1
+      },
+      "SED04": {
+        "Em correção": 1
+      },
+      "SED07": {
+        "Respondida": 1
+      }
+    },
+    "pendencias_abertas_por_motivo": {
+      "documental": 1
+    },
+    "taxa_pendencia_documental_SED10": {
+      "numerador": 1,
+      "denominador": 2,
+      "valor": 0.5
+    },
+    "decisoes_individuais": {
+      "aprovada": 2,
+      "reprovada": 1,
+      "solicitar correção": 0,
+      "sem decisão": 1
+    },
+    "taxa_aprovacao_individual": {
+      "numerador": 2,
+      "denominador": 3,
+      "valor": 0.6666666666666666
+    },
+    "protocolos_entregues": 2,
+    "tempos_globais": {
+      "entrega_mediana_min": 180,
+      "ativo_mediana_min": 22.5,
+      "protocolos_com_tempos_validos": 2,
+      "protocolos_sem_entrega": 2
+    },
+    "tempos_por_servico": {
+      "SED10": {
+        "entrega_mediana_min": 240,
+        "ativo_mediana_min": 30,
+        "protocolos_com_tempos_validos": 1,
+        "protocolos_sem_entrega": 1
+      },
+      "SED04": {
+        "entrega_mediana_min": null,
+        "ativo_mediana_min": null,
+        "protocolos_com_tempos_validos": 0,
+        "protocolos_sem_entrega": 1
+      },
+      "SED07": {
+        "entrega_mediana_min": 120,
+        "ativo_mediana_min": 15,
+        "protocolos_com_tempos_validos": 1,
+        "protocolos_sem_entrega": 0
+      }
+    }
+  },
+  "recortes_de_conferencia": [
+    {
+      "id": "QA-RECORTE-01",
+      "servico": "SED10",
+      "situacao": null,
+      "protocolos_distintos": 2,
+      "denominador_pendencia_sed10": 2,
+      "taxa_de_pendencia_sed10": 0.5,
+      "denominador_aprovacao": 1,
+      "taxa_de_aprovacao": 1.0
+    },
+    {
+      "id": "QA-RECORTE-02",
+      "servico": "SED10",
+      "situacao": "Respondida",
+      "protocolos_distintos": 1,
+      "denominador_pendencia_sed10": 1,
+      "taxa_de_pendencia_sed10": 0.0,
+      "denominador_aprovacao": 1,
+      "taxa_de_aprovacao": 1.0
+    },
+    {
+      "id": "QA-RECORTE-03",
+      "servico": "SED04",
+      "situacao": "Respondida",
+      "protocolos_distintos": 0,
+      "denominador_pendencia_sed10": 0,
+      "taxa_de_pendencia_sed10": null,
+      "denominador_aprovacao": 0,
+      "taxa_de_aprovacao": null
+    }
+  ],
+  "tempos_individuais_entregues_min": {
+    "QA-PROT-A": {
+      "ate_entrega": 240,
+      "ativo": 30
+    },
+    "QA-PROT-D": {
+      "ate_entrega": 120,
+      "ativo": 15
+    }
+  }
+}

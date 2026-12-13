@@ -1,0 +1,24 @@
+QA01 — Verificação local do pacote 0.1
+Python 3.12.16
+
+test_catalogo_e_expectativas (__main__.ValidacaoQA01.test_catalogo_e_expectativas) ... ok
+test_containers_pdf_docx_e_xlsx (__main__.ValidacaoQA01.test_containers_pdf_docx_e_xlsx) ... ok
+test_gabarito_e_filtros (__main__.ValidacaoQA01.test_gabarito_e_filtros) ... ok
+test_matriz_e_vinculos (__main__.ValidacaoQA01.test_matriz_e_vinculos) ... ok
+test_perfis_e_fontes_simulados (__main__.ValidacaoQA01.test_perfis_e_fontes_simulados) ... ok
+test_texto_audio_json_e_csv (__main__.ValidacaoQA01.test_texto_audio_json_e_csv) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.006s
+
+OK
+
+Checagens adicionais dos originais
+- PDF textual: extração com Poppler confirmou o parágrafo e os campos da tabela.
+- PDFs digitalizados: o Poppler confirmou ausência de camada de texto nos dois arquivos.
+- OCR independente com tesseract 5.5.0: ano e estudante foram recuperados nos dois PDFs. O endereço sintético foi recuperado apenas na amostra legível.
+- PDF corrompido de teste: o Poppler retornou erro de leitura.
+- PDF com texto não confiável: a extração local confirmou a frase e o marcador do caso.
+- WAV: os testes verificaram PCM mono, 16 kHz, duração de 7,525 s e amostras não nulas. Fala sintética produzida com Flite, com transcrição na aplicação pendente.
+
+A execução da API, da interface, do RAG e dos workflows permanece pendente.

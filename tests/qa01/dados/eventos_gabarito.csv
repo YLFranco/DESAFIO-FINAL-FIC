@@ -1,0 +1,19 @@
+﻿evento;protocolo_referencia;instante;tipo;referencia_ou_resultado;ator
+QA-EVT-01;QA-PROT-A;2026-12-11T08:05:00-04:00;processamento iniciado;;
+QA-EVT-02;QA-PROT-A;2026-12-11T08:15:00-04:00;processamento encerrado;;
+QA-EVT-03;QA-PROT-A;2026-12-11T08:15:00-04:00;pendência aberta;documental;
+QA-EVT-04;QA-PROT-B;2026-12-11T08:45:00-04:00;pendência aberta;documental;
+QA-EVT-05;QA-PROT-A;2026-12-11T09:00:00-04:00;complemento recebido;QA-ENT-04;QA-ATOR-A
+QA-EVT-06;QA-PROT-A;2026-12-11T09:05:00-04:00;processamento iniciado;;
+QA-EVT-07;QA-PROT-A;2026-12-11T09:25:00-04:00;processamento encerrado;;
+QA-EVT-08;QA-PROT-A;2026-12-11T09:25:00-04:00;pendência resolvida;documental;
+QA-EVT-09;QA-PROT-A;2026-12-11T09:25:00-04:00;minuta enviada à revisão;QA-MIN-A-1;
+QA-EVT-10;QA-PROT-C;2026-12-11T09:40:00-04:00;minuta enviada à revisão;QA-MIN-C-1;
+QA-EVT-11;QA-PROT-C;2026-12-11T10:00:00-04:00;decisão individual;reprovada;QA-ATOR-R
+QA-EVT-12;QA-PROT-D;2026-12-11T10:35:00-04:00;processamento iniciado;;
+QA-EVT-13;QA-PROT-D;2026-12-11T10:50:00-04:00;processamento encerrado;;
+QA-EVT-14;QA-PROT-D;2026-12-11T10:50:00-04:00;minuta enviada à revisão;QA-MIN-D-1;
+QA-EVT-15;QA-PROT-A;2026-12-11T11:50:00-04:00;decisão individual;aprovada;QA-ATOR-R
+QA-EVT-16;QA-PROT-A;2026-12-11T12:00:00-04:00;resposta entregue;QA-MIN-A-1;
+QA-EVT-17;QA-PROT-D;2026-12-11T12:25:00-04:00;decisão individual;aprovada;QA-ATOR-R
+QA-EVT-18;QA-PROT-D;2026-12-11T12:30:00-04:00;resposta entregue;QA-MIN-D-1;

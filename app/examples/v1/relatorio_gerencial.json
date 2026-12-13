@@ -1,0 +1,151 @@
+{
+  "versao_contrato": "1.0.0",
+  "id": "QA-REL-01",
+  "versao": 1,
+  "situacao": "aguardando_revisao",
+  "criado_em": "2026-12-13T00:05:00-04:00",
+  "indicadores": {
+    "versao_contrato": "1.0.0",
+    "versao_dados": "QA-IND-01/0.1",
+    "gerados_em": "2026-12-13T00:01:00-04:00",
+    "recorte": {
+      "inicio": "2026-12-11T00:00:00-04:00",
+      "fim": "2026-12-13T00:00:00-04:00",
+      "corte": "2026-12-13T00:00:00-04:00",
+      "categoria": null,
+      "situacao": null,
+      "fuso": "America/Cuiaba"
+    },
+    "protocolos_distintos": 4,
+    "recebimentos_incluindo_reenvio": 5,
+    "reenvios_idempotentes": 1,
+    "protocolos_entregues": 2,
+    "taxa_pendencia_documental_sed10": {
+      "numerador": 1,
+      "denominador": 2,
+      "valor": 0.5
+    },
+    "taxa_aprovacao_individual": {
+      "numerador": 2,
+      "denominador": 3,
+      "valor": 0.6666666666666666
+    },
+    "tempo_total": {
+      "valor": 180,
+      "quantidade_validos": 2,
+      "quantidade_excluidos": 2,
+      "unidade": "minutos"
+    },
+    "tempo_ativo": {
+      "valor": 22.5,
+      "quantidade_validos": 2,
+      "quantidade_excluidos": 2,
+      "unidade": "minutos"
+    },
+    "volume_por_dia": [
+      {
+        "dia": "2026-12-11",
+        "quantidade": 4
+      },
+      {
+        "dia": "2026-12-12",
+        "quantidade": 0
+      }
+    ],
+    "servico_por_situacao": [
+      {
+        "categoria": "SED10",
+        "situacao": "respondida",
+        "quantidade": 1
+      },
+      {
+        "categoria": "SED10",
+        "situacao": "aguardando_complementacao",
+        "quantidade": 1
+      },
+      {
+        "categoria": "SED04",
+        "situacao": "em_correcao",
+        "quantidade": 1
+      },
+      {
+        "categoria": "SED07",
+        "situacao": "respondida",
+        "quantidade": 1
+      }
+    ],
+    "pendencias_por_motivo": [
+      {
+        "motivo": "documental",
+        "quantidade": 1
+      }
+    ],
+    "decisoes_individuais": [
+      {
+        "decisao": "aprovada",
+        "quantidade": 2
+      },
+      {
+        "decisao": "reprovada",
+        "quantidade": 1
+      },
+      {
+        "decisao": "solicitar_correcao",
+        "quantidade": 0
+      },
+      {
+        "decisao": null,
+        "quantidade": 1
+      }
+    ],
+    "tempos_por_servico": [
+      {
+        "categoria": "SED10",
+        "total": {
+          "valor": 240,
+          "quantidade_validos": 1,
+          "quantidade_excluidos": 1,
+          "unidade": "minutos"
+        },
+        "ativo": {
+          "valor": 30,
+          "quantidade_validos": 1,
+          "quantidade_excluidos": 1,
+          "unidade": "minutos"
+        }
+      },
+      {
+        "categoria": "SED04",
+        "total": {
+          "valor": null,
+          "quantidade_validos": 0,
+          "quantidade_excluidos": 1,
+          "unidade": "minutos"
+        },
+        "ativo": {
+          "valor": null,
+          "quantidade_validos": 0,
+          "quantidade_excluidos": 1,
+          "unidade": "minutos"
+        }
+      },
+      {
+        "categoria": "SED07",
+        "total": {
+          "valor": 120,
+          "quantidade_validos": 1,
+          "quantidade_excluidos": 0,
+          "unidade": "minutos"
+        },
+        "ativo": {
+          "valor": 15,
+          "quantidade_validos": 1,
+          "quantidade_excluidos": 0,
+          "unidade": "minutos"
+        }
+      }
+    ]
+  },
+  "texto": "DADO FICTÍCIO — SEM VALIDADE. O recorte QA-IND-01 apresenta quatro protocolos distintos, dois entregues e uma pendência documental em dois protocolos SED10. A aprovação individual foi de dois em três protocolos com decisão binária. Medianas do gabarito: 180 minutos até a entrega e 22,5 minutos ativos. Os números descrevem apenas este conjunto fictício e não indicadores reais da SEDUC.",
+  "revisao": null
+}

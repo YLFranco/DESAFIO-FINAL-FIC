@@ -1,0 +1,11 @@
+{
+  "versao_contrato": "1.0.0",
+  "artefato": "relatorio_gerencial",
+  "artefato_id": "QA-REL-01",
+  "versao": 1,
+  "decisao": "aprovada",
+  "revisor_id": "QA-ATOR-G",
+  "perfil": "gestor",
+  "instante": "2026-12-13T00:10:00-04:00",
+  "justificativa": "Conferência fictícia independente do relatório QA-REL-01; não aprova solicitações individuais."
+}

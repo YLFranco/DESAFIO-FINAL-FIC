@@ -1,8 +1,14 @@
 # IA01 · Controle documental do EduOrienta MT
 
-Contrato local provisório em CSV UTF-8 com cabeçalho e delimitador vírgula. Referência de escopo CTX01, §§ 1, 3, 5, 6 e 11, integrada à release pelo PR #35 em 7ef91b9 com o mesmo conteúdo de 8e6678a. Alinhar nomes e tipos de campos e a convenção de CSV quando os contratos da API01 estiverem disponíveis. A demonstração SED10 trata de matrícula 2027 e o conjunto liberado começa vazio.
+Catálogo interno de curadoria em CSV UTF-8 com cabeçalho e delimitador vírgula. Referência de escopo CTX01, §§ 1, 3, 5, 6 e 11, integrada à release pelo PR #35 em 7ef91b9 com o mesmo conteúdo de 8e6678a. A API01 já está disponível na release pelo PR #38. O catálogo mantém metadados próprios e requer conversão explícita para os contratos JSON da API. A demonstração SED10 trata de matrícula 2027 e o conjunto liberado começa vazio.
 
-A QA01 usa ponto e vírgula e BOM nos CSVs de apoio e um verificador próprio em `tests/qa01/`. Os leitores são independentes, e `tests/__init__.py` permite a descoberta da suíte IA01. Alinhar com Dev 1 e Dev 3 o formato de intercâmbio, os nomes e tipos de campos e os comandos de CI quando houver contrato compartilhado.
+A QA01 usa ponto e vírgula e BOM nos CSVs de apoio e um verificador próprio em `tests/qa01/`. Os leitores são independentes: cada conjunto conserva sua convenção documentada. A suíte compartilhada usa `python -m unittest discover -s tests`; a QA01 exige ainda `python tests/qa01/validar_offline.py`. Os CSVs não são payloads da API.
+
+## Correspondência com a API01
+
+Antes da futura indexação, converter cada fonte elegível para `FonteV1` (contratos 1.0.0): ID, título, órgão, URL e versão preservam a proveniência; `status_autorizacao` corresponde a `estado`; `data_coleta` deve ser convertida para `data_acesso` ISO válida. O ano letivo precisa ser inteiro ou `null` quando inaplicável. `PENDENTE` não vira um valor presumido: bloqueia a conversão quando faltar informação obrigatória. `NA` só corresponde a `null` quando o contrato e o contexto permitem. O localizador é específico do trecho recuperado e não pode ser inventado a partir do título.
+
+Hash, caminho local, responsáveis, justificativas e conflitos continuam no catálogo interno, sem injetar campos extras em `FonteV1`. O contrato público não substitui a autorização nem as verificações do validador. Todos os quinze registros continuam `PENDENTE_VALIDACAO`; este merge não autoriza sua indexação. A implementação do adaptador e do índice pertence às tarefas seguintes.
 
 ## Reprodução a partir da raiz
 

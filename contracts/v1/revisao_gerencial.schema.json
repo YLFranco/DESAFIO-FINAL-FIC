@@ -1,0 +1,75 @@
+{
+  "$defs": {
+    "DecisaoRevisao": {
+      "enum": [
+        "aprovada",
+        "reprovada",
+        "solicitar_correcao",
+        "solicitar_complementacao"
+      ],
+      "title": "DecisaoRevisao",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "artefato": {
+      "const": "relatorio_gerencial",
+      "default": "relatorio_gerencial",
+      "title": "Artefato",
+      "type": "string"
+    },
+    "artefato_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Artefato Id",
+      "type": "string"
+    },
+    "decisao": {
+      "$ref": "#/$defs/DecisaoRevisao"
+    },
+    "instante": {
+      "format": "date-time",
+      "title": "Instante",
+      "type": "string"
+    },
+    "justificativa": {
+      "minLength": 1,
+      "title": "Justificativa",
+      "type": "string"
+    },
+    "perfil": {
+      "const": "gestor",
+      "default": "gestor",
+      "title": "Perfil",
+      "type": "string"
+    },
+    "revisor_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Revisor Id",
+      "type": "string"
+    },
+    "versao": {
+      "minimum": 1,
+      "title": "Versao",
+      "type": "integer"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "artefato_id",
+    "versao",
+    "decisao",
+    "revisor_id",
+    "instante",
+    "justificativa"
+  ],
+  "title": "RevisaoGerencialV1",
+  "type": "object"
+}
