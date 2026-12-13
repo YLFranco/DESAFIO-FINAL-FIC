@@ -15,6 +15,7 @@ class Settings(BaseModel):
     app_name: str = Field(default="EduOrienta MT", min_length=1, max_length=80)
     app_env: Literal["local", "homologacao", "producao"] = "local"
     app_version: str = __version__
+    app_commit: str = Field(default="local", pattern=r"^(local|[0-9a-f]{40})$")
 
 
 def read_settings() -> Settings:
@@ -23,4 +24,5 @@ def read_settings() -> Settings:
     return Settings(
         app_name=os.getenv("EDUORIENTA_APP_NAME", "EduOrienta MT"),
         app_env=os.getenv("EDUORIENTA_APP_ENV", "local"),
+        app_commit=os.getenv("EDUORIENTA_APP_COMMIT", "local"),
     )

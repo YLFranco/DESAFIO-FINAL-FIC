@@ -22,6 +22,7 @@ class HealthCheck(BaseModel):
     versao_api: str
     versao_contratos: str
     ambiente: str
+    commit: str
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             versao_api=config.app_version,
             versao_contratos=CONTRACT_VERSION,
             ambiente=config.app_env,
+            commit=config.app_commit,
         )
 
     instance.include_router(router)

@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [release, main]
+  push:
+    branches: [release, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: Testes e validacoes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EDUORIENTA_APP_ENV: homologacao
+      PYTHONDONTWRITEBYTECODE: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt
+      - name: Conferir dependencias
+        run: python -m pip check
+      - name: Estilo Python e integridade dos exports n8n
+        run: python scripts/check_repository.py
+      - name: Executar testes
+        run: python -m unittest discover -s tests -v
+      - name: Conferir contratos versionados
+        run: python scripts/export_contracts.py --check
+      - name: Conferir fixtures QA01
+        run: python tests/qa01/validar_offline.py
+      - name: Conferir acervo sem acessar fontes externas
+        run: python scripts/validar_acervo.py --estrutural
+
+  container:
+    name: Container e persistencia
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      APP_ENV: homologacao
+      APP_COMMIT: ${{ github.sha }}
+      API_PORT: '18001'
+      SHARED_DIR: /srv/eduorienta-homologacao/shared
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Validar Compose e simular implantacao local
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/srv/eduorienta-homologacao
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$root"
+          mkdir -p "$root/releases/$APP_COMMIT"
+          git archive "$APP_COMMIT" | tar -xf - -C "$root/releases/$APP_COMMIT"
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml config --quiet
+          python scripts/deploy_vps.py --root "$root" --release "$root/releases/$APP_COMMIT" --commit "$APP_COMMIT" --environment homologacao --port "$API_PORT"
+          sudo chown 10001:10001 "$SHARED_DIR/data" "$SHARED_DIR/logs"
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml exec -T api python -c "from pathlib import Path; Path('/app/data/ci-marker').write_text('fixture')"
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml up -d --force-recreate --no-build api
+          python -c "from scripts.deploy_vps import wait_for_health; import os; assert wait_for_health(int(os.environ['API_PORT']),os.environ['APP_COMMIT'],'homologacao')"
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml exec -T api python -c "from pathlib import Path; assert Path('/app/data/ci-marker').read_text()=='fixture'"
+      - name: Encerrar simulacao
+        if: always()
+        run: docker compose --project-name eduorienta-homologacao -f deploy/compose.yml down
+
+  deploy:
+    name: Publicar ambiente
+    needs: [ci, container]
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref_name == 'release' && vars.DEPLOY_HOMOLOGACAO_ENABLED == 'true') ||
+       (github.ref_name == 'main' && vars.DEPLOY_PRODUCAO_ENABLED == 'true'))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ github.ref_name == 'release' && 'homologacao' || 'producao' }}
+      commit: ${{ github.sha }}
+    secrets: inherit
