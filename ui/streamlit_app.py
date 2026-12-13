@@ -20,6 +20,7 @@ from ui.estilo import CABECALHO, CSS  # noqa: E402
 from ui.sessao import (  # noqa: E402
     PERFIS_DEMO, LoginIndisponivel, Usuario, entrar_api, entrar_demo, sair, usuario_atual,
 )
+from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
 
 
 @st.cache_data(ttl=30, show_spinner="Verificando a conexão com a API…")
@@ -101,6 +102,10 @@ def pagina_entrar() -> None:
                 st.rerun()
 
 
+# Paginas registradas na execucao atual, para links internos (st.page_link).
+PAGINAS = {}
+
+
 def area(titulo: str, descricao: str, area_esperada: str, recursos: list[tuple[str, str, str]]) -> None:
     usuario = usuario_atual(st.session_state)
     # Defesa apenas de interface; a autorizacao efetiva e feita pela API.
@@ -109,11 +114,14 @@ def area(titulo: str, descricao: str, area_esperada: str, recursos: list[tuple[s
         return
     st.title(titulo)
     st.write(descricao)
-    for nome, texto, issue in recursos:
+    for nome, texto, situacao in recursos:
         with st.container(border=True):
             st.markdown(f"**{nome}**")
             st.write(texto)
-            st.caption(f"Em desenvolvimento · {issue}")
+            if situacao in PAGINAS:
+                st.page_link(PAGINAS[situacao], label=f"Ir para {nome}", icon=":material/arrow_forward:")
+            else:
+                st.caption(f"Em desenvolvimento · {situacao}")
 
 
 def pagina_cidadao() -> None:
@@ -122,7 +130,7 @@ def pagina_cidadao() -> None:
         "Abra solicitações, acompanhe seus protocolos e tire dúvidas sobre os serviços escolares.",
         "cidadao",
         [
-            ("Abrir solicitação", "Descreva o pedido e envie documentos para conferência preliminar.", "UI02 #19"),
+            ("Nova solicitação", "Descreva o pedido e envie documentos para conferência preliminar.", "nova_solicitacao"),
             ("Minhas solicitações", "Consulte a situação e as pendências dos seus protocolos.", "UI03 #20"),
             ("Assistente virtual", "Orientação geral com fontes identificadas.", "UI04 #21"),
         ],
@@ -161,10 +169,14 @@ def pagina_conexao() -> None:
     mostrar_estado_api(st.session_state["_config"], detalhado=True)
 
 
+# Area -> paginas (chave, titulo, funcao, icone); a primeira e a pagina inicial.
 PAGINAS_AREA = {
-    "cidadao": ("Área do cidadão", pagina_cidadao, ":material/home:"),
-    "revisor": ("Área do revisor", pagina_revisor, ":material/fact_check:"),
-    "gestor": ("Área do gestor", pagina_gestor, ":material/monitoring:"),
+    "cidadao": [
+        ("inicio", "Área do cidadão", pagina_cidadao, ":material/home:"),
+        ("nova_solicitacao", "Nova solicitação", pagina_nova_solicitacao, ":material/edit_document:"),
+    ],
+    "revisor": [("inicio", "Área do revisor", pagina_revisor, ":material/fact_check:")],
+    "gestor": [("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:")],
 }
 
 
@@ -191,9 +203,12 @@ def main() -> None:
         paginas = [st.Page(pagina_entrar, title="Entrar", icon=":material/login:", default=True)]
     else:
         barra_lateral(usuario)
-        titulo, funcao, icone = PAGINAS_AREA.get(usuario.area, ("Início", pagina_sem_area, ":material/person:"))
+        definicoes = PAGINAS_AREA.get(usuario.area, [("inicio", "Início", pagina_sem_area, ":material/person:")])
+        PAGINAS.clear()
+        for indice, (chave, titulo, funcao, icone) in enumerate(definicoes):
+            PAGINAS[chave] = st.Page(funcao, title=titulo, icon=icone, default=indice == 0)
         paginas = {
-            "Atendimento": [st.Page(funcao, title=titulo, icon=icone, default=True)],
+            "Atendimento": list(PAGINAS.values()),
             "Sistema": [st.Page(pagina_conexao, title="Conexão com a API", icon=":material/lan:")],
         }
     st.navigation(paginas).run()
