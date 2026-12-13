@@ -75,6 +75,18 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValidationError):
                 UISettings(api_url=url)
 
+    def test_porta_da_api(self):
+        for url, esperado in [("http://api", "http://api"), ("http://api:8000/", "http://api:8000"),
+                              ("https://127.0.0.1:65535", "https://127.0.0.1:65535")]:
+            with self.subTest(url=url):
+                self.assertEqual(UISettings(api_url=url).api_url, esperado)
+        for url, porta in [("http://127.0.0.1:abc", "'abc'"), ("http://127.0.0.1:65536", "'65536'")]:
+            with self.subTest(url=url), self.assertRaises(ValidationError) as contexto:
+                UISettings(api_url=url)
+            mensagem = contexto.exception.errors()[0]["msg"]
+            self.assertIn("EDUORIENTA_API_URL tem porta invalida", mensagem)
+            self.assertIn(porta, mensagem)
+
 
 class ConexaoTests(unittest.TestCase):
     def falha(self, resultado):
@@ -240,6 +252,13 @@ class InterfaceTests(ExecucaoInterface, unittest.TestCase):
     def test_configuracao_insegura_interrompe(self):
         app = self.iniciar(EDUORIENTA_APP_ENV="producao")
         self.assertIn("configuração é inválida", " ".join(item.value for item in app.error))
+        self.assertEqual(len(app.text_input), 0)
+
+    def test_porta_invalida_mostra_erro_de_configuracao(self):
+        app = self.iniciar(EDUORIENTA_API_URL="http://127.0.0.1:abc")
+        self.assertFalse(app.exception)
+        self.assertIn("configuração é inválida", " ".join(item.value for item in app.error))
+        self.assertIn("EDUORIENTA_API_URL tem porta invalida ('abc')", self.textos(app))
         self.assertEqual(len(app.text_input), 0)
 
 
