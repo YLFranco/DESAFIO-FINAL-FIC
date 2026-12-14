@@ -57,6 +57,8 @@ A interface abre em http://localhost:8501. Sem a API em execução, ela continua
 - **Minhas solicitações** — consulta protocolos e recebe complementos; sem as rotas da #8, funciona apenas como simulação local com os casos fictícios da QA01 ([docs/ui03.md](docs/ui03.md)).
 - **Assistente virtual** — separa a orientação geral com fontes da consulta de protocolo. Enquanto o RAG (#16), o workflow do n8n (#18) e a consulta autorizada (#8) não existem, responde apenas em simulação local com os casos fictícios da QA01; a consulta de protocolo usa a mesma simulação de Minhas solicitações na sessão, de modo que um complemento enviado lá aparece no chat ([docs/ui04.md](docs/ui04.md)).
 
+A área do revisor tem a **Fila de revisão individual**: anexo, campos extraídos com a origem, fontes, pendências e versões da minuta, com edição e decisão por versão. Enquanto os endpoints de revisão (#13) e o workflow (#18) não existem, funciona apenas como simulação local com o caso fictício QA-C17 ([docs/ui05.md](docs/ui05.md)).
+
 ## Verificações
 
 Windows:
