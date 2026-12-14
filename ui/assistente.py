@@ -21,7 +21,7 @@ from typing import Literal, MutableMapping, Protocol
 import unicodedata
 
 from app.contracts.v1 import FonteV1, RespostaRAGV1
-from app.contracts.v1.enums import Situacao
+from app.contracts.v1.enums import EstadoFonte, Situacao
 from ui import acompanhamento as acp
 from ui.conexao import ClienteAPI
 from ui.solicitacao import ROTULO_CATEGORIA
@@ -209,8 +209,14 @@ class AssistentePendente:
 
 
 def validar_rag(resposta: object) -> RespostaRAGV1:
-    """Aceita somente respostas no contrato; o proprio contrato barra fonte nao aprovada."""
-    return resposta if isinstance(resposta, RespostaRAGV1) else RespostaRAGV1.model_validate(resposta)
+    """Valida a resposta publica, inclusive fontes de conflitos destinados ao cidadao."""
+    dados = resposta.model_dump() if isinstance(resposta, RespostaRAGV1) else resposta
+    rag = RespostaRAGV1.model_validate(dados)
+    # O contrato interno permite fontes ainda nao autorizadas em conflitos.
+    # Rejeitar tudo: o proprio texto pode reproduzir o conteudo dessas fontes.
+    if any(fonte.estado != EstadoFonte.APROVADO for fonte in rag.fontes):
+        raise ValueError("A resposta contem fonte nao autorizada para exibicao ao cidadao.")
+    return rag
 
 
 def montar_resposta_rag(rag: RespostaRAGV1) -> Resposta:

@@ -120,6 +120,26 @@ class SimulacaoRAGTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             regras.validar_rag(dados)
 
+    def test_ui_barra_conflitos_com_fontes_nao_autorizadas(self):
+        for estado in ("RESTRITO", "PENDENTE_VALIDACAO", "HISTORICO", "EXCLUIDO"):
+            dados = orientar(PERGUNTA_COR, "QA-C14").model_dump(mode="json")
+            dados["texto"] = "CONTEUDO-NAO-PUBLICO-FICTICIO"
+            dados["fontes"][0]["estado"] = estado
+            # O contrato interno aceita o conflito; o guarda da UI deve recusa-lo.
+            interno = regras.RespostaRAGV1.model_validate(dados)
+            for resposta in (dados, interno):
+                with self.subTest(estado=estado, instancia=isinstance(resposta, regras.RespostaRAGV1)):
+                    with self.assertRaisesRegex(ValueError, "fonte nao autorizada") as erro:
+                        regras.validar_rag(resposta)
+                    self.assertNotIn(dados["texto"], str(erro.exception))
+
+    def test_ui_aceita_fontes_aprovadas_em_orientacao_e_conflito(self):
+        for cenario in ("QA-C13", "QA-C14"):
+            rag = orientar(PERGUNTA_COR, cenario)
+            for resposta in (rag, rag.model_dump(mode="json")):
+                with self.subTest(cenario=cenario, instancia=isinstance(resposta, regras.RespostaRAGV1)):
+                    self.assertEqual(regras.validar_rag(resposta), rag)
+
 
 class ProtocoloTests(unittest.TestCase):
     def consultar(self, usuario_id, pergunta):
@@ -338,6 +358,22 @@ class TelaAssistenteTests(unittest.TestCase):
             app = self.perguntar(self.abrir(), PERGUNTA_COR)
         self.assertIn("não pôde ser conferida", self.textos(app.error))
         self.assertNotIn("sem fonte", self.textos(app.markdown).replace("sem fonte autorizada", ""))
+
+    def test_conflito_com_fonte_restrita_nao_exibe_texto_ou_metadados(self):
+        dados = orientar(PERGUNTA_COR, "QA-C14").model_dump(mode="json")
+        dados["texto"] = "CONTEUDO-RESTRITO-FICTICIO"
+        dados["fontes"][0].update(
+            estado="RESTRITO", titulo="TITULO-RESTRITO-FICTICIO", localizador="LOCALIZADOR-RESTRITO-FICTICIO",
+        )
+        falso = mock.Mock()
+        falso.orientar.return_value = dados
+        with mock.patch.object(regras, "criar_assistente", return_value=falso):
+            app = self.perguntar(self.abrir(), PERGUNTA_COR)
+        self.assertFalse(app.exception)
+        self.assertIn("não pôde ser conferida", self.textos(app.error))
+        exibido = self.textos(app.markdown) + self.textos(app.error) + self.textos(app.caption) + self.textos(app.info)
+        for trecho in (dados["texto"], dados["fontes"][0]["titulo"], dados["fontes"][0]["localizador"]):
+            self.assertNotIn(trecho, exibido)
 
     def test_outros_perfis_nao_veem_a_tela(self):
         app = self.abrir("QA-ATOR-R")
