@@ -174,7 +174,7 @@ def check_python(path):
 
 def check_repository(root):
     errors, python_count, workflow_count = [], 0, 0
-    for directory in ("app", "scripts", "tests"):
+    for directory in ("app", "scripts", "tests", "ui"):
         for path in sorted((root / directory).rglob("*.py")):
             if "__pycache__" in path.parts:
                 continue

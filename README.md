@@ -2,7 +2,7 @@
 
 Projeto acadêmico de atendimento escolar para o FIC_DEV, no contexto SEDUC-MT.
 
-Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7) e preparação do CD API04 (#14). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
+Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7), preparação do CD API04 (#14) e a estrutura da interface UI01 (#9). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
 
 ## Executar localmente
 
@@ -40,6 +40,19 @@ O arquivo .env.example contém apenas configurações sem credenciais. O ambient
 
 Após iniciar, acesse [o health check](http://127.0.0.1:8000/health) e [a documentação interativa](http://127.0.0.1:8000/docs).
 
+## Interface Streamlit (UI01)
+
+A interface usa dependências próprias, em requirements-ui.txt, que incluem as da API. A imagem Docker da API não muda.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ui.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# em outro terminal, a partir da raiz do repositório
+.\.venv\Scripts\python.exe -m streamlit run ui/streamlit_app.py
+~~~
+
+A interface abre em http://localhost:8501. Sem a API em execução, ela continua navegável e informa a falha de conexão. Variáveis: EDUORIENTA_API_URL, EDUORIENTA_API_TIMEOUT e EDUORIENTA_UI_PERFIS_DEMO. Os perfis fictícios da QA01 só são aceitos com EDUORIENTA_APP_ENV=local, enquanto o login da #8 não existe. Detalhes em [docs/ui01.md](docs/ui01.md).
+
 ## Verificações
 
 Windows:
@@ -50,7 +63,7 @@ Windows:
 .\.venv\Scripts\python.exe -m pip check
 ~~~
 
-No Linux, substitua o executável por .venv/bin/python. A suíte usa unittest; os testes HTTP iniciam um processo Uvicorn temporário em 127.0.0.1, em uma porta livre, e o encerram ao terminar. Não dependem de serviços de IA, credenciais ou sistemas da SEDUC.
+No Linux, substitua o executável por .venv/bin/python. A suíte usa unittest; os testes HTTP iniciam um processo Uvicorn temporário em 127.0.0.1, em uma porta livre, e o encerram ao terminar. Não dependem de serviços de IA, credenciais ou sistemas da SEDUC. Os testes da interface executam o script Streamlit com AppTest, sem navegador, e são ignorados quando requirements-ui.txt não foi instalado; o CI instala esse arquivo.
 
 Para regenerar os JSON Schemas e OpenAPI após uma alteração intencional:
 
@@ -79,6 +92,7 @@ app/contracts/v1/    modelos, enumerações e invariantes dos dados
 app/core/           configuração externa e erros padronizados
 app/examples/v1/    payloads fictícios validados, empacotados com a aplicação
 contracts/v1/       JSON Schemas e OpenAPI exportados
+ui/                 interface Streamlit (UI01): sessão, conexão com a API e áreas por perfil
 scripts/            exportação e conferência dos esquemas
 tests/              contratos, exemplos, configuração e HTTP
 docs/               contexto, decisões e integração entre as frentes
@@ -86,7 +100,7 @@ docs/               contexto, decisões e integração entre as frentes
 
 ## Escopo e fluxo de desenvolvimento
 
-A validação de um payload comprova sua estrutura e as invariantes locais do contrato. As funcionalidades de persistência, protocolo único, autenticação, anexos privados, extração, RAG, aprovação e entrega serão implementadas nas Issues correspondentes.
+A validação de um payload comprova sua estrutura e as invariantes locais do contrato. A persistência e os protocolos únicos estão disponíveis como camada interna na API05. Autenticação, anexos privados, extração, RAG e a integração completa de aprovação/entrega serão implementados nas Issues correspondentes.
 
 Branches de tarefa são criadas da release e retornam a ela por PR revisado. A release é destinada à homologação; após validação, um PR de release para main promove a versão destinada à produção. O [CI](docs/ci.md) verifica testes, estilo, contratos, fixtures, acervo e exports n8n. O [CD preparado](docs/deploy.md) publica o mesmo commit validado, verifica `/health`, preserva diretórios persistentes e permite rollback. A ativação e o aceite real na VPS permanecem nas Issues #6 e #14.
 
