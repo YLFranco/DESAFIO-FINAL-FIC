@@ -2,7 +2,7 @@
 
 Projeto acadêmico de atendimento escolar para o FIC_DEV, no contexto SEDUC-MT.
 
-Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), preparação do CD API04 (#14) e a estrutura da interface UI01 (#9). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
+Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7), preparação do CD API04 (#14) e a estrutura da interface UI01 (#9). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
 
 ## Executar localmente
 
@@ -73,6 +73,17 @@ Para regenerar os JSON Schemas e OpenAPI após uma alteração intencional:
 
 As três frentes podem usar os mesmos [exemplos de contratos](app/examples/v1), [esquemas exportados](contracts/v1) e [mapeamento da QA01](docs/api01-qa01.md).
 
+## Banco operacional
+
+A [API05](docs/api05.md) fornece persistência interna com SQLite/SQLAlchemy, protocolos únicos e reenvios idempotentes. O banco é separado do acervo institucional e não é criado pelo health check. Autenticação e endpoints operacionais continuam nas tarefas seguintes.
+
+```bash
+python scripts/manage_database.py status
+python scripts/manage_database.py migrate
+```
+
+`EDUORIENTA_DATABASE_PATH` configura o arquivo; o padrão é `data/operacional.sqlite3`. Migrações são explícitas, versionadas e transacionais; upgrades de bancos existentes pela CLI geram cópia consistente anterior. Procedimento e limites em [docs/api05.md](docs/api05.md).
+
 ## Organização
 
 ~~~text
@@ -89,7 +100,7 @@ docs/               contexto, decisões e integração entre as frentes
 
 ## Escopo e fluxo de desenvolvimento
 
-A validação de um payload comprova sua estrutura e as invariantes locais do contrato. As funcionalidades de persistência, protocolo único, autenticação, anexos privados, extração, RAG, aprovação e entrega serão implementadas nas Issues correspondentes.
+A validação de um payload comprova sua estrutura e as invariantes locais do contrato. A persistência e os protocolos únicos estão disponíveis como camada interna na API05. Autenticação, anexos privados, extração, RAG e a integração completa de aprovação/entrega serão implementados nas Issues correspondentes.
 
 Branches de tarefa são criadas da release e retornam a ela por PR revisado. A release é destinada à homologação; após validação, um PR de release para main promove a versão destinada à produção. O [CI](docs/ci.md) verifica testes, estilo, contratos, fixtures, acervo e exports n8n. O [CD preparado](docs/deploy.md) publica o mesmo commit validado, verifica `/health`, preserva diretórios persistentes e permite rollback. A ativação e o aceite real na VPS permanecem nas Issues #6 e #14.
 
