@@ -12,7 +12,7 @@ tesseract --version
 tesseract --list-langs
 ~~~
 
-Instalar no ambiente os pacotes nativos `tesseract-ocr` e `tesseract-ocr-por`. O WSL foi verificado com Tesseract 5.3.4 e `por`. As licenças verificadas nos metadados instalados são MIT para pdfplumber 0.11.10 e pdfminer.six 20260107, BSD-3-Clause e Apache-2.0 para pypdfium2 5.13.0 com licenças de componentes distribuídos, MIT-CMU para Pillow 12.3.0 e Apache-2.0 para pytesseract 0.3.13. O Poppler foi usado na inspeção. A renderização da implementação usa PDFium.
+Instalar no ambiente os pacotes nativos `tesseract-ocr` e `tesseract-ocr-por`. O WSL foi verificado com Tesseract 5.3.4 e `por`. As licenças verificadas nos metadados instalados são MIT para pdfplumber 0.11.10 e pdfminer.six 20260107, BSD-3-Clause e Apache-2.0 para pypdfium2 5.13.0 com licenças de componentes distribuídos, MIT-CMU para Pillow 13.0.0 e Apache-2.0 para pytesseract 0.3.13. O Poppler foi usado na inspeção. A renderização da implementação usa PDFium.
 
 Para o Dev 3, incluir os dois pacotes nativos no Docker e no CI e rodar a suíte com `EDUORIENTA_EXIGIR_OCR=1`. Recomenda-se `OMP_THREAD_LIMIT=1` em máquinas com CPU limitada. Sem o idioma ou executável, os testes específicos registram skip local. Com OCR obrigatório, essa condição gera falha. O container atual usa sistema de arquivos somente leitura, usuário sem privilégios, volume de dados e `/tmp` em tmpfs.
 
@@ -53,7 +53,7 @@ As caixas são `[x0, topo, x1, fundo]` em pontos PDF (1/72 pol.), a partir do ca
 
 Dev 3 deve incluir no Docker `apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por`. No runner Linux, instalar os mesmos pacotes e executar `EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1 python -B -m unittest discover -v`. Conferir `tesseract --list-langs` no ambiente obrigatório. Dockerfile e workflows seguem sob responsabilidade do Dev 3.
 
-A IA02 fixa Pillow 12.3.0. As branches de UI 19 e 20 incluem `-r requirements.txt` e fixam 13.0.0 separadamente. A instalação conjunta exige uma única fixação aprovada pela equipe e testada em Python 3.12 com os manifestos combinados, `pip check`, suíte de interface e OCR obrigatório. A API05 em feat/7 acrescenta SQLAlchemy no mesmo bloco de dependências de `pyproject.toml`. A conciliação é textual e deve manter as duas listas de dependências. A conexão da política institucional com a imagem permanece para a IA04.
+A IA02 fixa Pillow 13.0.0, a mesma versão de `requirements-ui.txt`, que inclui `-r requirements.txt` e é o manifesto instalado pelo CI. A fixação comum foi validada em Python 3.12 com os manifestos combinados, `pip check`, a suíte completa e OCR obrigatório. O `pyproject.toml` mantém as dependências da API05 e da IA02. A conexão da política institucional com a imagem permanece para a IA04.
 
 ### Limites provisórios e revisão
 

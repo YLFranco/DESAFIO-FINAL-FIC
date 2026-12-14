@@ -1,6 +1,6 @@
 # IA02 · Correções da auditoria de 13/12/2026
 
-A branch `feat/11-ia02-extracao-pdf-ocr` está em `6eeb2df`, com zero commits de diferença para `origin/release` depois do fetch. A execução usou o WSL, `.venv` com Python 3.12.3, Tesseract 5.3.4 com `por`, `eng` e `osd`, e Pillow 12.3.0. O ambiente virtual passou em `pip check`.
+As correções foram executadas com a branch `feat/11-ia02-extracao-pdf-ocr` em `6eeb2df`. A execução usou o WSL, `.venv` com Python 3.12.3, Tesseract 5.3.4 com `por`, `eng` e `osd`, e Pillow 12.3.0. O ambiente virtual passou em `pip check`. A integração com `origin/release` em `48d73fc` está registrada na seção “Integração com a release”.
 
 ## Reprodução e correções
 
@@ -124,4 +124,18 @@ Essa conferência não substitui a revisão do PR por outro integrante, não aut
 3. **Ordem e conferência de tabelas — atendido com ressalvas.** Linhas, colunas e sobras rastreadas. O Dev 2 conferiu a F07 p. 26, a F06 p. 4 e a F02 pp. 9–10. As datas encobertas da F02 têm confirmação técnica pela camada textual. A associação do telefone da F07 p. 26 a uma célula continua incerta.
 4. **Diagnósticos e continuidade — atendido em execução local.** Falhas de página, documento, OCR e persistência têm regressões. A exigência de OCR no CI e no Docker permanece com Dev 3.
 
-As branches UI 19 e 20 ainda incluem `requirements.txt` e exigem Pillow 13.0.0 separadamente. A IA02 verificou Pillow 12.3.0, com mínimos de 12.2.0 em pdfplumber e 8.0.0 em pytesseract. Recomenda-se uma fixação comum validada em ambiente isolado com requisitos combinados, testes de UI e OCR obrigatório. A instalação combinada com 13.0.0 não foi executada. A branch API05 acrescenta SQLAlchemy junto às dependências da IA02 em `pyproject.toml`, o que pede conciliação textual na integração. Os contratos públicos, IA01, Dockerfile e workflows permaneceram intactos. Seguem pendentes o armazenamento privado definitivo, a integração com IA04, a curadoria e a revisão do PR por outro integrante.
+## Integração com a release
+
+A `origin/release` avançou para `48d73fc` com API05 e UI01 a UI04. A branch recebeu a release por merge, sem rebase.
+- **`pyproject.toml`:** a única colisão textual foi resolvida mantendo SQLAlchemy e as dependências da IA02.
+- **Pillow:** o CI instala `requirements-ui.txt`, que inclui `requirements.txt` e fixa `pillow==13.0.0`. Com a IA02 em 12.3.0, a resolução falhava com `ResolutionImpossible`. A IA02 passou a fixar Pillow 13.0.0, sem alterar arquivos da UI.
+
+Validação na árvore integrada, com `requirements-ui.txt` instalado:
+- `pip check` e verificação do repositório (68 arquivos) aprovados.
+- Descoberta da suíte: 352 aprovados, tanto como no CI quanto com OCR obrigatório, sem skips. A suíte específica da IA02 aprovou 41 e a IA01, 53.
+- `tests.ia02_acervo`: 8 aprovados, com artefatos v3 da própria execução.
+- QA01: 6 aprovados. Contratos v1: 13 conferidos. Validador estrutural: 15 fontes, zero autorizadas e zero elegíveis.
+- O resumo gerado com Pillow 13.0.0 é idêntico a `resultado_inspecao.json`.
+- O ZIP manteve o SHA-256.
+
+Os contratos públicos, IA01, Dockerfile e workflows permaneceram intactos. Seguem pendentes o armazenamento privado definitivo, a integração com IA04, a curadoria e a revisão do PR por outro integrante.

@@ -1,0 +1,143 @@
+"""UI04 (#21): tela Assistente virtual da area do cidadao."""
+
+import streamlit as st
+from pydantic import ValidationError
+
+from ui import assistente as regras
+from ui.conexao import ClienteAPI, FalhaConexao
+from ui.sessao import usuario_atual
+
+PREFIXO = "chat_"
+
+
+def em_simulacao(config, usuario) -> bool:
+    return usuario.origem == "demo" and config.perfis_demo and config.app_env == "local"
+
+
+def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
+    classificacao = regras.classificar(pergunta)
+    resposta = regras.responder_classificacao(classificacao)
+    if resposta is not None:
+        return resposta
+    # A sessao entra so para a consulta de protocolo reaproveitar a simulacao da UI03.
+    assistente = regras.criar_assistente(
+        config, usuario, ClienteAPI(config.api_url, config.api_timeout), cenario, st.session_state,
+    )
+    try:
+        if classificacao.tipo == "protocolo":
+            # Consulta de protocolo: identidade da sessao; o servidor decide o que pode ser mostrado.
+            itens = assistente.consultar_protocolos(usuario.id, classificacao.protocolos)
+            return regras.montar_resposta_protocolos(itens, classificacao.protocolos)
+        # Orientacao geral: a pergunta segue sem dados da conta.
+        return regras.montar_resposta_rag(regras.validar_rag(assistente.orientar(pergunta, classificacao)))
+    except regras.AssistenteIndisponivel as aviso:
+        return regras.Resposta("falha", str(aviso))
+    except FalhaConexao as erro:
+        return regras.Resposta("falha", erro.texto() + " Sua pergunta ficou registrada abaixo; tente novamente.")
+    except (ValidationError, ValueError):
+        return regras.Resposta(
+            "falha", "A resposta recebida não pôde ser conferida e não foi exibida. Tente novamente mais tarde."
+        )
+
+
+def mostrar_protocolo(item: regras.ProtocoloResumo) -> None:
+    referencia = f" ({item.referencia_qa})" if item.referencia_qa else ""
+    linhas = [f"**{item.protocolo}**{referencia} · {item.servico} · situação: "
+              f"**{regras.ROTULO_SITUACAO[item.situacao]}**"]
+    for pendencia in item.pendencias:
+        # Aberta: a descricao com o pedido de envio. Depois do complemento, somente a orientacao
+        # da UI03, para nao pedir de novo um documento ja enviado.
+        if pendencia.situacao == "aberta":
+            texto = regras.texto_seguro(pendencia.descricao)
+        else:
+            texto = regras.ORIENTACAO_PENDENCIA[pendencia.situacao]
+        linhas.append(f"- Pendência ({regras.ROTULO_PENDENCIA[pendencia.situacao]}): {texto}")
+    if item.resposta_liberada:
+        linhas.append(f"- Resposta liberada: {regras.texto_seguro(item.resposta_liberada)}")
+    else:
+        linhas.append("- Ainda não há resposta liberada. Ela aparece somente depois da revisão humana.")
+    st.markdown("\n".join(linhas))
+
+
+def mostrar_fontes(fontes) -> None:
+    linhas = []
+    for fonte in fontes:
+        ciclo = f" · Ciclo {fonte.ano_letivo}" if fonte.ano_letivo else ""
+        linhas.append(f"- Documento: {regras.texto_seguro(fonte.titulo)} (versão {regras.texto_seguro(fonte.versao)})"
+                      f" · Localização: {regras.texto_seguro(fonte.localizador)}{ciclo}")
+    st.markdown("**Fontes consultadas**\n\n" + "\n".join(linhas))
+
+
+def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
+    if mensagem.papel == "user":
+        with st.chat_message("user"):
+            st.markdown(regras.texto_seguro(mensagem.texto))
+        return
+    resposta = mensagem.resposta
+    with st.chat_message("assistant", avatar=":material/smart_toy:"):
+        st.caption(resposta.rotulo + (" · simulação" if mensagem.simulacao else ""))
+        if resposta.tipo == "falha":
+            st.error(resposta.texto, icon=":material/cloud_off:")
+            return
+        st.markdown(regras.texto_seguro(resposta.texto))
+        for item in resposta.protocolos:
+            mostrar_protocolo(item)
+        if resposta.fontes:
+            mostrar_fontes(resposta.fontes)
+        if resposta.requer_revisao:
+            nota = " Na simulação, nada foi encaminhado." if mensagem.simulacao else ""
+            st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")
+
+
+def processar(pergunta: str, usuario, config, cenario: str, conversa: list) -> None:
+    resposta = responder(pergunta, usuario, config, cenario)
+    conversa.append(regras.Mensagem("user", pergunta))
+    conversa.append(regras.Mensagem("assistant", pergunta, resposta, em_simulacao(config, usuario)))
+
+
+def pagina_assistente() -> None:
+    usuario = usuario_atual(st.session_state)
+    # Defesa apenas de interface; a autorizacao efetiva e feita pela API.
+    if usuario is None or usuario.area != "cidadao":
+        st.error("Esta área não está disponível para o seu perfil.", icon=":material/block:")
+        return
+    config = st.session_state["_config"]
+    st.title("Assistente virtual")
+    st.write(
+        "Você está conversando com um **assistente virtual automatizado**, não com uma pessoa. "
+        "As respostas são orientações e não substituem o atendimento da Secretaria Escolar."
+    )
+    st.markdown(
+        "- **Orientação geral:** dúvidas sobre serviços escolares, respondidas com fonte do acervo, "
+        "sem usar dados da sua conta.\n"
+        "- **Consulta de protocolo:** situação e pendências das suas solicitações, por exemplo "
+        "“Qual o andamento do protocolo LAB-EDU-0001?”."
+    )
+    cenario = "QA-C13"
+    if em_simulacao(config, usuario):
+        st.warning(
+            "Simulação local: respostas fictícias da QA01 (casos QA-C12 a QA-C15). "
+            "Não há RAG, n8n nem consulta à API; nada é enviado ou gravado.",
+            icon=":material/science:",
+        )
+        cenario = st.selectbox("Acervo simulado", list(regras.CENARIOS), format_func=regras.CENARIOS.get,
+                               key=PREFIXO + "cenario")
+
+    conversa = regras.historico(st.session_state, usuario.id)
+    for mensagem in conversa:
+        mostrar_mensagem(mensagem)
+
+    if conversa and conversa[-1].resposta and conversa[-1].resposta.tipo == "falha":
+        if st.button("Tentar novamente", icon=":material/refresh:"):
+            conversa.pop()
+            pergunta = conversa.pop().texto
+            processar(pergunta, usuario, config, cenario, conversa)
+            st.rerun()
+    if conversa and st.button("Limpar conversa", icon=":material/delete_sweep:"):
+        conversa.clear()
+        st.rerun()
+
+    pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
+    if pergunta and pergunta.strip():
+        processar(pergunta.strip(), usuario, config, cenario, conversa)
+        st.rerun()
