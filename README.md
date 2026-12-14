@@ -2,7 +2,7 @@
 
 Projeto acadêmico de atendimento escolar para o FIC_DEV, no contexto SEDUC-MT.
 
-Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5) e preparação do CD API04 (#14). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
+Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7) e preparação do CD API04 (#14). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
 
 ## Executar localmente
 
@@ -59,6 +59,17 @@ Para regenerar os JSON Schemas e OpenAPI após uma alteração intencional:
 ~~~
 
 As três frentes podem usar os mesmos [exemplos de contratos](app/examples/v1), [esquemas exportados](contracts/v1) e [mapeamento da QA01](docs/api01-qa01.md).
+
+## Banco operacional
+
+A [API05](docs/api05.md) fornece persistência interna com SQLite/SQLAlchemy, protocolos únicos e reenvios idempotentes. O banco é separado do acervo institucional e não é criado pelo health check. Autenticação e endpoints operacionais continuam nas tarefas seguintes.
+
+```bash
+python scripts/manage_database.py status
+python scripts/manage_database.py migrate
+```
+
+`EDUORIENTA_DATABASE_PATH` configura o arquivo; o padrão é `data/operacional.sqlite3`. Migrações são explícitas, versionadas e transacionais; upgrades de bancos existentes pela CLI geram cópia consistente anterior. Procedimento e limites em [docs/api05.md](docs/api05.md).
 
 ## Organização
 
