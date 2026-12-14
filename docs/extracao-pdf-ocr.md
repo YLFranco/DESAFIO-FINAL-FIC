@@ -14,7 +14,7 @@ tesseract --list-langs
 
 Instalar no ambiente os pacotes nativos `tesseract-ocr` e `tesseract-ocr-por`. O WSL foi verificado com Tesseract 5.3.4 e `por`. As licenças verificadas nos metadados instalados são MIT para pdfplumber 0.11.10 e pdfminer.six 20260107, BSD-3-Clause e Apache-2.0 para pypdfium2 5.13.0 com licenças de componentes distribuídos, MIT-CMU para Pillow 13.0.0 e Apache-2.0 para pytesseract 0.3.13. O Poppler foi usado na inspeção. A renderização da implementação usa PDFium.
 
-Para o Dev 3, incluir os dois pacotes nativos no Docker e no CI e rodar a suíte com `EDUORIENTA_EXIGIR_OCR=1`. Recomenda-se `OMP_THREAD_LIMIT=1` em máquinas com CPU limitada. Sem o idioma ou executável, os testes específicos registram skip local. Com OCR obrigatório, essa condição gera falha. O container atual usa sistema de arquivos somente leitura, usuário sem privilégios, volume de dados e `/tmp` em tmpfs.
+O Dockerfile e o CI instalam os dois pacotes nativos. O CI roda a suíte com `EDUORIENTA_EXIGIR_OCR=1` e repete os cinco testes de OCR real dentro da imagem de runtime. Recomenda-se `OMP_THREAD_LIMIT=1` em máquinas com CPU limitada. Sem o idioma ou executável, os testes específicos registram skip local. Com OCR obrigatório, essa condição gera falha. O container atual usa sistema de arquivos somente leitura, usuário sem privilégios, volume de dados e `/tmp` em tmpfs.
 
 ## Inspeção institucional e anexos
 
@@ -49,9 +49,9 @@ As caixas são `[x0, topo, x1, fundo]` em pontos PDF (1/72 pol.), a partir do ca
 | F06 | Glifos privados U+E001 e U+E002 na reimpressão conferida | Exibe as ligaduras como fi e fl no tratado e conserva os glifos originais. |
 | F10 | Assinatura da sequência exata de linhas dos dois painéis conferidos | Retira o painel do fluxo tratado. Uma linha vizinha com outro conteúdo permanece. Uma captura nova requer nova conferência. |
 
-### Integração pendente
+### Integração do OCR no Docker e no CI
 
-Dev 3 deve incluir no Docker `apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por`. No runner Linux, instalar os mesmos pacotes e executar `EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1 python -B -m unittest discover -v`. Conferir `tesseract --list-langs` no ambiente obrigatório. Dockerfile e workflows seguem sob responsabilidade do Dev 3.
+O Dockerfile instala `tesseract-ocr` e `tesseract-ocr-por` antes de mudar para UID/GID 10001. O runner Linux instala os mesmos pacotes, registra versão e idiomas disponíveis e executa a suíte completa com `EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1`. A etapa de container executa `tests.test_extracao_pdf.TestOCRReal` na imagem de runtime, usando as restrições do Compose e as fixtures fictícias montadas somente para leitura. Assim, a falta do executável ou do idioma português reprova o CI. Os testes não exigem VPS. Dockerfile e workflows seguem sob responsabilidade do Dev 3; a homologação na VPS e a revisão documental continuam separadas.
 
 A IA02 fixa Pillow 13.0.0, a mesma versão de `requirements-ui.txt`, que inclui `-r requirements.txt` e é o manifesto instalado pelo CI. A fixação comum foi validada em Python 3.12 com os manifestos combinados, `pip check`, a suíte completa e OCR obrigatório. O `pyproject.toml` mantém as dependências da API05 e da IA02. A conexão da política institucional com a imagem permanece para a IA04.
 
