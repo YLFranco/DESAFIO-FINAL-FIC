@@ -22,6 +22,7 @@ from ui.sessao import (  # noqa: E402
 )
 from ui.tela_acompanhamento import pagina_minhas_solicitacoes  # noqa: E402
 from ui.tela_assistente import pagina_assistente  # noqa: E402
+from ui.tela_dashboard import pagina_dashboard  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
 
 
@@ -155,7 +156,8 @@ def pagina_gestor() -> None:
         "Acompanhe indicadores do atendimento e revise a minuta do relatório gerencial.",
         "gestor",
         [
-            ("Painel gerencial", "Cinco tabelas e cinco gráficos com filtros de período, serviço e situação.", "UI06 #26"),
+            ("Dashboard gerencial", "Cinco tabelas e cinco gráficos com filtros de período, serviço e situação.",
+             "dashboard_gerencial"),
             ("Revisão do relatório", "Fila gerencial independente da revisão individual.", "UI07 #28"),
         ],
     )
@@ -181,7 +183,10 @@ PAGINAS_AREA = {
         ("assistente", "Assistente virtual", pagina_assistente, ":material/smart_toy:"),
     ],
     "revisor": [("inicio", "Área do revisor", pagina_revisor, ":material/fact_check:")],
-    "gestor": [("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:")],
+    "gestor": [
+        ("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:"),
+        ("dashboard_gerencial", "Dashboard gerencial", pagina_dashboard, ":material/bar_chart:"),
+    ],
 }
 
 
