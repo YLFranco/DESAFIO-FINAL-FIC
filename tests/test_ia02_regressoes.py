@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+from app.contracts.v1.enums import ErroCodigo, FormatoEntrada
 from app.services.documentos.adaptadores import adaptar_anexo, campos_das_fixtures_qa01
 from app.services.documentos.modelos import Bloco, Limites, Pagina, Palavra, Regiao, Tabela
 from app.services.documentos.ocr import _blocos, deduplicar
@@ -284,6 +285,109 @@ class TestLocalizadorIA02(unittest.TestCase):
         self.assertTrue(any("não pôde ser verificado" in x for x in adaptar_anexo(doc, a).alertas))
         with self.assertRaises(ValueError):
             adaptar_anexo(doc, a.model_copy(update={"protocolo": "LAB-EDU-0002"}))
+
+
+class TestFalhaIntegridadeAnexoIA02(unittest.TestCase):
+    """Revisão humana do PR #47 (P2): extrair→adaptar com metadados declarados divergentes."""
+
+    def setUp(self):
+        self.pdf = fixture("03")
+        self.valido = anexo(self.pdf)
+        self.divergencias = {
+            "sha": {"sha256": "0" * 64},
+            "tamanho": {"tamanho_bytes": self.valido.tamanho_bytes + 1},
+            "sha_e_tamanho": {"sha256": "0" * 64, "tamanho_bytes": self.valido.tamanho_bytes - 1},
+        }
+
+    def extrair(self, mudanca):
+        declarado = self.valido.model_copy(update=mudanca)
+        return extrair_anexo(self.pdf, declarado), declarado
+
+    def test_divergencia_vira_extracao_de_falha_estruturada(self):
+        for nome, mudanca in self.divergencias.items():
+            with self.subTest(divergencia=nome):
+                doc, declarado = self.extrair(mudanca)
+                saida = adaptar_anexo(doc, declarado, campos_das_fixtures_qa01(doc))
+                self.assertEqual("falha", saida.estado)
+                self.assertEqual([], saida.campos)
+                self.assertEqual(ErroCodigo.ARQUIVO_INVALIDO, saida.erro.codigo)
+                self.assertEqual(["integridade_divergente"], [d.tipo for d in saida.erro.detalhes])
+                self.assertEqual(["anexo"], saida.erro.detalhes[0].local)
+                self.assertEqual(doc.execucao_id, saida.erro.correlacao_id)
+                self.assertEqual(str(doc.execucao_id), saida.id)
+                self.assertEqual((declarado.id, declarado.formato), (saida.anexo_id, saida.formato))
+                self.assertTrue(any("divergem do hash ou tamanho declarados" in a for a in saida.alertas))
+                # O observado não é reescrito para coincidir com o declarado.
+                self.assertEqual(self.valido.sha256, doc.sha256)
+                self.assertEqual(self.valido.tamanho_bytes, doc.tamanho_bytes)
+                self.assertEqual(declarado.sha256, doc.vinculo_anexo.sha256)
+
+    def test_troca_posterior_de_metadados_ou_identidade_continua_recusada(self):
+        doc, declarado = self.extrair(self.divergencias["sha"])
+        trocas = {"anexo_original_correto": self.valido,
+                  "outro_sha": declarado.model_copy(update={"sha256": "1" * 64}),
+                  "outro_tamanho": declarado.model_copy(update={"tamanho_bytes": declarado.tamanho_bytes + 1}),
+                  "protocolo": declarado.model_copy(update={"protocolo": "LAB-EDU-0002"}),
+                  "formato": declarado.model_copy(update={"formato": FormatoEntrada.PDF_DIGITALIZADO}),
+                  "identidade": declarado.model_copy(update={"id": "anexo-outro"})}
+        for nome, outro in trocas.items():
+            with self.subTest(troca=nome), self.assertRaises(ValueError):
+                adaptar_anexo(doc, outro)
+        doc_tam, declarado_tam = self.extrair(self.divergencias["tamanho"])
+        for outro in (self.valido, declarado_tam.model_copy(update={"tamanho_bytes": self.valido.tamanho_bytes + 2})):
+            with self.subTest(troca="tamanho_posterior"), self.assertRaises(ValueError):
+                adaptar_anexo(doc_tam, outro)
+        valido = extrair_anexo(self.pdf, self.valido)
+        for mudanca in self.divergencias.values():
+            with self.subTest(troca_apos_sucesso=mudanca), self.assertRaises(ValueError):
+                adaptar_anexo(valido, self.valido.model_copy(update=mudanca))
+
+    def test_resultado_inconsistente_nao_passa_so_pelo_diagnostico(self):
+        doc, declarado = self.extrair(self.divergencias["sha"])
+        valido = extrair_anexo(self.pdf, self.valido)
+        diag = doc.diagnosticos[0]
+        alterado = diag.model_copy(update={"tipo": "original_alterado"})
+        forjados = {
+            "concluida": {"estado": "concluida", "paginas": valido.paginas},
+            "parcial": {"estado": "parcial", "paginas": valido.paginas},
+            "falha_com_paginas": {"paginas": valido.paginas},
+            "hash_nao_preservado": {"hash_preservado": False, "diagnosticos": [diag, alterado]},
+            "hash_preservado_ausente": {"hash_preservado": None},
+            "diagnostico_extra": {"diagnosticos": [diag, alterado]},
+            "diagnostico_em_pagina": {"diagnosticos": [diag.model_copy(update={"pagina": 1})]},
+            "codigo_diferente": {"diagnosticos": [diag.model_copy(
+                update={"codigo": ErroCodigo.EXTRACAO_INCOMPLETA})]},
+            "sem_diagnostico": {"diagnosticos": []},
+        }
+        for nome, update in forjados.items():
+            with self.subTest(forjado=nome), self.assertRaises(ValueError):
+                adaptar_anexo(doc.model_copy(update=update), declarado)
+        # Resultado aproveitável cujos metadados não correspondem aos bytes, mesmo com o diagnóstico.
+        vinculo = valido.vinculo_anexo.model_copy(update={"sha256": declarado.sha256})
+        for estado in ("concluida", "parcial"):
+            with self.subTest(aproveitavel=estado), self.assertRaises(ValueError):
+                adaptar_anexo(valido.model_copy(update={"estado": estado, "vinculo_anexo": vinculo,
+                                                        "diagnosticos": [diag]}), declarado)
+
+    def test_ausente_corrompido_e_valido_preservados(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            ausente = Path(pasta) / "ausente.pdf"
+            a = anexo(ausente, dados=b"bytes declarados")
+            doc = extrair_anexo(ausente, a)
+        saida = adaptar_anexo(doc, a)
+        self.assertEqual(("falha", ErroCodigo.ARQUIVO_INVALIDO, ["arquivo_indisponivel"]),
+                         (saida.estado, saida.erro.codigo, [d.tipo for d in saida.erro.detalhes]))
+        corrompido = fixture("10")
+        a = anexo(corrompido)
+        saida = adaptar_anexo(extrair_anexo(corrompido, a), a)
+        self.assertEqual(("falha", ErroCodigo.ARQUIVO_INVALIDO, ["pdf_corrompido"]),
+                         (saida.estado, saida.erro.codigo, [d.tipo for d in saida.erro.detalhes]))
+        doc = extrair_anexo(self.pdf, self.valido)
+        saida = adaptar_anexo(doc, self.valido, campos_das_fixtures_qa01(doc))
+        self.assertEqual("concluida", saida.estado)
+        self.assertIsNone(saida.erro)
+        self.assertTrue(saida.campos)
+        self.assertFalse(any("divergem" in x for x in saida.alertas))
 
 
 def gravar_csv(raiz, nome, campos, linhas):

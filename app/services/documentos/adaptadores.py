@@ -39,6 +39,19 @@ def _referencia_elemento(pagina, elemento):
     raise ValueError("Elemento de origem inexistente ou descartado.")
 
 
+def _falha_integridade(doc: Documento, anexo):
+    """Recusa do extrator: bytes observados divergem dos metadados declarados no mesmo anexo.
+
+    Só vale para o formato exato produzido por ``_extrair_stream``: falha sem páginas,
+    original preservado e um único diagnóstico ``integridade_divergente``, com divergência real.
+    """
+    return (doc.estado == "falha" and not doc.paginas and doc.hash_preservado is True
+            and doc.tamanho_bytes is not None
+            and (anexo.sha256 != doc.sha256 or anexo.tamanho_bytes != doc.tamanho_bytes)
+            and [(d.codigo, d.tipo, d.pagina) for d in doc.diagnosticos]
+            == [(ErroCodigo.ARQUIVO_INVALIDO, "integridade_divergente", None)])
+
+
 def adaptar_anexo(doc: Documento, anexo, campos: Iterable[CampoLocal] = ()):
     if (doc.origem != "anexo_particular" or doc.referencia_id != anexo.id
             or anexo.formato not in FORMATOS_PDF or doc.versao_extracao != VERSAO_EXTRACAO):
@@ -49,11 +62,12 @@ def adaptar_anexo(doc: Documento, anexo, campos: Iterable[CampoLocal] = ()):
             or doc.documento_id != identidade_documento(doc.origem, anexo.id, doc.sha256)):
         raise ValueError("Identidade do anexo não corresponde à extração.")
     sem_hash = doc.sha256 is None
+    divergente = not sem_hash and _falha_integridade(doc, anexo)
     if sem_hash:
         if doc.estado != "falha":
             raise ValueError("Resultado extraído exige verificação de hash.")
     elif (anexo.sha256 != doc.sha256 or anexo.tamanho_bytes != doc.tamanho_bytes
-          or doc.hash_preservado is not True):
+          or doc.hash_preservado is not True) and not divergente:
         raise ValueError("Integridade do anexo não corresponde à extração.")
 
     def adaptar(c):
@@ -86,6 +100,8 @@ def adaptar_anexo(doc: Documento, anexo, campos: Iterable[CampoLocal] = ()):
     alertas = sorted({a for p in doc.paginas for a in p.alertas})
     if sem_hash:
         alertas.append("O hash dos bytes não pôde ser verificado. O erro está vinculado aos metadados da solicitação.")
+    if divergente:
+        alertas.append("Os bytes observados divergem do hash ou tamanho declarados. Nenhum campo foi extraído.")
     if any(p.classificacao == "mista" for p in doc.paginas):
         alertas.append("O PDF contém página mista. O formato declarado do anexo foi preservado.")
     return ExtracaoV1(id=str(doc.execucao_id), anexo_id=anexo.id, formato=anexo.formato,

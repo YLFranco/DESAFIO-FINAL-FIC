@@ -139,3 +139,40 @@ Validação na árvore integrada, com `requirements-ui.txt` instalado:
 - O ZIP manteve o SHA-256.
 
 Os contratos públicos, IA01, Dockerfile e workflows permaneceram intactos. Seguem pendentes o armazenamento privado definitivo, a integração com IA04, a curadoria e a revisão do PR por outro integrante.
+
+## Revisão do PR #47: falha de integridade no adaptador (P2)
+
+**Apontamento.** Na revisão do PR #47 (commit `a59f438`), o revisor registrou: `extrair_anexo(caminho, anexo)` com SHA-256 declarado diferente dos bytes, ou tamanho declarado diferente em 1 byte, devolve `estado="falha"` com `ARQUIVO_INVALIDO/integridade_divergente`, mas `adaptar_anexo(doc, anexo)` lançava `ValueError` antes de produzir `ErroV1`. O revisor não atribuiu efeito HTTP 500 nem falha de worker.
+
+**Reprodução.** Com a fixture QA-ENT-03 e os modelos reais, sem mocks:
+- SHA-256 divergente: o extrator devolve falha com `integridade_divergente` e `hash_preservado=True`. O adaptador lançava `ValueError: Integridade do anexo não corresponde à extração.`
+- Tamanho divergente em +1 byte: mesmo comportamento.
+- Arquivo ausente: `ExtracaoV1` de falha com `arquivo_indisponivel`, sem alteração.
+- Arquivo válido: `concluida`, sem alteração.
+
+**Causa.** `_extrair_stream` registra em `Documento` o SHA-256 e o tamanho observados nos bytes, e o vínculo guarda os valores declarados. O guard de integridade do adaptador comparava os valores declarados com os observados sem distinguir a recusa legítima do extrator de um resultado aproveitável.
+
+**Correção.** Em `app/services/documentos/adaptadores.py`, a função `_falha_integridade` reconhece apenas o formato exato que o extrator produz nesse caso:
+- `estado="falha"`, sem páginas;
+- `hash_preservado=True`;
+- divergência real entre o declarado e o observado;
+- um único diagnóstico `ARQUIVO_INVALIDO/integridade_divergente` no nível do anexo.
+
+Nessa situação, o adaptador devolve `ExtracaoV1` de falha com `campos=[]`, `ErroV1` `ARQUIVO_INVALIDO`, o detalhe `integridade_divergente`, `correlacao_id` igual ao ID da execução e um alerta de divergência. As verificações anteriores de contexto, versão, formato, ID, protocolo, vínculo e identidade calculada com o hash observado continuam antes da exceção. O guard geral de integridade foi mantido.
+
+**Regressões.** A classe `TestFalhaIntegridadeAnexoIA02`, em `tests/test_ia02_regressoes.py`, cobre:
+- extrair→adaptar com SHA-256 divergente, tamanho divergente e ambos divergentes;
+- campos vazios, diagnóstico, correlação e preservação dos valores observados;
+- recusa da adaptação com o anexo original, outro SHA-256, outro tamanho, outro protocolo, formato ou ID, inclusive após uma extração bem-sucedida;
+- recusa de documentos forjados: concluídos, parciais, falha com páginas, `hash_preservado` falso ou ausente, `original_alterado` adicional, diagnóstico em página, outro código ou ausência de diagnóstico;
+- permanência do arquivo ausente, do PDF corrompido (QA-ENT-10) e do arquivo válido.
+
+Contra o adaptador anterior, os três cenários de divergência falharam com o `ValueError` apontado. Os testes de barreira já passavam.
+
+**Validação local.**
+- `EDUORIENTA_EXIGIR_OCR=1 .venv/bin/python -B -m unittest discover -v`: 356 aprovados (352 anteriores e 4 novos), sem skips, incluindo os 5 de `TestOCRReal`.
+- QA01 offline: 6 aprovados.
+- Contratos v1: 13 conferidos.
+- `pip check`, verificação do repositório (68 arquivos), validador estrutural do acervo e `git diff --check`: aprovados.
+
+Contratos públicos, algoritmo de OCR, Dockerfile, workflows, dependências e curadoria não foram alterados. A correção aguarda nova revisão do PR e não representa homologação.
