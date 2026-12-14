@@ -1,6 +1,6 @@
 """UI06 (#26): Dashboard gerencial com os recortes simulados de QA-IND-01 (QA-C18 e inicio da QA-C19)."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 import importlib.util
 import json
 import os
@@ -127,6 +127,11 @@ class CenariosConferidosComGabaritoTests(unittest.TestCase):
             self.assertEqual(cenario.indicadores.recorte.corte, datetime.fromisoformat(GABARITO["corte_exclusivo"]))
 
 
+def indicadores_com_limite_deslocado(ind: IndicadoresV1, limite: str) -> IndicadoresV1:
+    recorte = ind.recorte.model_copy(update={limite: getattr(ind.recorte, limite) + timedelta(hours=12)})
+    return ind.model_copy(update={"recorte": recorte})
+
+
 class FiltrosEFonteTests(unittest.TestCase):
     def test_periodo_da_tela_inclui_o_ultimo_dia_e_o_contrato_usa_fim_exclusivo(self):
         filtros = dsh.Filtros.por_dias(date(2026, 12, 11), date(2026, 12, 12))
@@ -151,6 +156,34 @@ class FiltrosEFonteTests(unittest.TestCase):
         invalido["protocolos_distintos"] = 5
         with self.assertRaisesRegex(dsh.FalhaCarga, "contrato"):
             dsh.consultar(mock.Mock(consultar=mock.Mock(return_value=invalido)), GERAL)
+
+    def test_rejeita_inicio_ou_fim_com_horario_diferente_no_mesmo_dia(self):
+        geral = consultar(GERAL)
+        for limite in ("inicio", "fim"):
+            with self.subTest(limite=limite):
+                parcial = indicadores_com_limite_deslocado(geral, limite)
+                fonte = mock.Mock(consultar=mock.Mock(return_value=parcial))
+                with self.assertRaisesRegex(dsh.FalhaCarga, "outro recorte"):
+                    dsh.consultar(fonte, GERAL)
+
+    def test_aceita_instantes_equivalentes_expressos_em_utc(self):
+        geral = consultar(GERAL)
+        recorte = geral.recorte.model_copy(update={
+            "inicio": geral.recorte.inicio.astimezone(UTC),
+            "fim": geral.recorte.fim.astimezone(UTC),
+        })
+        em_utc = geral.model_copy(update={"recorte": recorte})
+        recebido = dsh.consultar(mock.Mock(consultar=mock.Mock(return_value=em_utc.model_dump(mode="json"))), GERAL)
+        self.assertEqual(recebido.recorte.model_dump(mode="json"), recorte.model_dump(mode="json"))
+
+    def test_periodo_incompativel_nao_e_guardado_na_previa(self):
+        geral = consultar(GERAL)
+        estado = {}
+        previa = dsh.solicitar_minuta(estado, "QA-ATOR-G", GERAL, geral)
+        parcial = indicadores_com_limite_deslocado(geral, "inicio")
+        with self.assertRaisesRegex(dsh.FalhaCarga, "outro recorte"):
+            dsh.solicitar_minuta(estado, "QA-ATOR-G", GERAL, parcial)
+        self.assertEqual(estado[dsh.CHAVE_SOLICITACOES], [previa])
 
     def test_arquivo_de_cenarios_corrompido_e_falha_de_carga(self):
         with tempfile.TemporaryDirectory() as pasta:
@@ -385,6 +418,19 @@ class TelaDashboardTests(unittest.TestCase):
         self.assertEqual(len(app.dataframe), 0)
         self.assertTrue(self.botao_minuta(app).disabled)
 
+    def test_retorno_com_horario_divergente_bloqueia_painel_e_solicitacao_de_minuta(self):
+        parcial = indicadores_com_limite_deslocado(consultar(GERAL), "inicio")
+        simulacao = dsh.SimulacaoIndicadores(carregar=lambda: [
+            dsh.CenarioSimulado("QA-IND-01", "Recorte incompatível", parcial),
+        ])
+        app = self.abrir(simulacao=simulacao)
+        self.assertFalse(app.exception)
+        self.assertIn("outro recorte", self.texto(app))
+        self.assertEqual(len(app.metric), 0)
+        self.assertEqual(len(app.dataframe), 0)
+        self.assertTrue(self.botao_minuta(app).disabled)
+        self.assertNotIn(dsh.CHAVE_SOLICITACOES, app.session_state)
+
     def test_sem_simulacao_informa_dependencia_da_api09(self):
         real = Usuario("G-1", "Gestor", Perfil.GESTOR, "api")
         app = self.abrir(usuario=real)
@@ -432,7 +478,9 @@ class NavegacaoGestorTests(unittest.TestCase):
             self.assertEqual(app.title[0].value, "Área do gestor")
             legendas = " ".join(item.value for item in app.caption)
             self.assertNotIn("UI06 #26", legendas)
-            self.assertIn("UI07 #28", legendas)
+            links = [item.label for item in app.get("page_link")]
+            self.assertIn("Ir para Dashboard gerencial", links)
+            self.assertIn("Ir para Revisão do relatório", links)
 
 
 if __name__ == "__main__":

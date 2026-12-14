@@ -16,13 +16,14 @@ from pydantic import ValidationError  # noqa: E402
 
 from ui.conexao import ClienteAPI, EstadoAPI, FalhaConexao  # noqa: E402
 from ui.config import UISettings, read_ui_settings  # noqa: E402
-from ui.estilo import CABECALHO, CSS  # noqa: E402
+from ui.estilo import ARQUIVOS, CSS, RODAPE, cabecalho  # noqa: E402
 from ui.sessao import (  # noqa: E402
     PERFIS_DEMO, LoginIndisponivel, Usuario, entrar_api, entrar_demo, sair, usuario_atual,
 )
 from ui.tela_acompanhamento import pagina_minhas_solicitacoes  # noqa: E402
 from ui.tela_assistente import pagina_assistente  # noqa: E402
 from ui.tela_dashboard import pagina_dashboard  # noqa: E402
+from ui.tela_revisao_gerencial import pagina_revisao_gerencial  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
 
 
@@ -115,16 +116,18 @@ def area(titulo: str, descricao: str, area_esperada: str, recursos: list[tuple[s
     if usuario is None or usuario.area != area_esperada:
         st.error("Esta área não está disponível para o seu perfil.", icon=":material/block:")
         return
-    st.title(titulo)
-    st.write(descricao)
-    for nome, texto, situacao in recursos:
-        with st.container(border=True):
-            st.markdown(f"**{nome}**")
-            st.write(texto)
-            if situacao in PAGINAS:
-                st.page_link(PAGINAS[situacao], label=f"Ir para {nome}", icon=":material/arrow_forward:")
-            else:
-                st.caption(f"Em desenvolvimento · {situacao}")
+    with st.container(key="edu-inicio"):
+        st.title(titulo)
+        st.write(descricao)
+    with st.container(key="edu-atalhos"):
+        for coluna, (nome, texto, situacao) in zip(st.columns(len(recursos)), recursos):
+            with coluna:
+                st.markdown(f"**{nome}**")
+                st.write(texto)
+                if situacao in PAGINAS:
+                    st.page_link(PAGINAS[situacao], label=f"Ir para {nome}", icon=":material/arrow_forward:")
+                else:
+                    st.caption(f"Em desenvolvimento · {situacao}")
 
 
 def pagina_cidadao() -> None:
@@ -158,7 +161,8 @@ def pagina_gestor() -> None:
         [
             ("Dashboard gerencial", "Cinco tabelas e cinco gráficos com filtros de período, serviço e situação.",
              "dashboard_gerencial"),
-            ("Revisão do relatório", "Fila gerencial independente da revisão individual.", "UI07 #28"),
+            ("Revisão do relatório", "Confira a minuta e os indicadores e registre a decisão por versão.",
+             "revisao_gerencial"),
         ],
     )
 
@@ -186,6 +190,7 @@ PAGINAS_AREA = {
     "gestor": [
         ("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:"),
         ("dashboard_gerencial", "Dashboard gerencial", pagina_dashboard, ":material/bar_chart:"),
+        ("revisao_gerencial", "Revisão do relatório", pagina_revisao_gerencial, ":material/assignment:"),
     ],
 }
 
@@ -201,10 +206,12 @@ def barra_lateral(usuario: Usuario) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="EduOrienta MT", page_icon=":material/school:", layout="wide")
-    st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown(CABECALHO, unsafe_allow_html=True)
+    st.logo(ARQUIVOS / "eduorienta-mt.svg", icon_image=ARQUIVOS / "eduorienta-icone.svg", size="large")
+    st.html(CSS)
+    topo = st.empty()
     config = configuracao()
     if config is None:
+        topo.markdown(cabecalho("Configuração"), unsafe_allow_html=True)
         st.stop()
     st.session_state["_config"] = config
 
@@ -221,7 +228,10 @@ def main() -> None:
             "Atendimento": list(PAGINAS.values()),
             "Sistema": [st.Page(pagina_conexao, title="Conexão com a API", icon=":material/lan:")],
         }
-    st.navigation(paginas).run()
+    pagina = st.navigation(paginas)
+    topo.markdown(cabecalho(pagina.title), unsafe_allow_html=True)
+    pagina.run()
+    st.html(RODAPE)
 
 
 main()
