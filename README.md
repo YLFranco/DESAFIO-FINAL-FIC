@@ -2,7 +2,7 @@
 
 Projeto acadêmico de atendimento escolar para o FIC_DEV, no contexto SEDUC-MT.
 
-Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7), preparação do CD API04 (#14), a estrutura da interface UI01 (#9) e a tela Nova solicitação da UI02 (#19). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
+Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7), preparação do CD API04 (#14), a estrutura da interface UI01 (#9), a tela Nova solicitação da UI02 (#19) e a tela Minhas solicitações da UI03 (#20). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
 
 ## Executar localmente
 
@@ -51,7 +51,7 @@ A interface usa dependências próprias, em requirements-ui.txt, que incluem as 
 .\.venv\Scripts\python.exe -m streamlit run ui/streamlit_app.py
 ~~~
 
-A interface abre em http://localhost:8501. Sem a API em execução, ela continua navegável e informa a falha de conexão. Variáveis: EDUORIENTA_API_URL, EDUORIENTA_API_TIMEOUT e EDUORIENTA_UI_PERFIS_DEMO. Os perfis fictícios da QA01 só são aceitos com EDUORIENTA_APP_ENV=local, enquanto o login da #8 não existe. Detalhes em [docs/ui01.md](docs/ui01.md). A tela Nova solicitação fica na área do cidadão; enquanto a rota de registro da #8 não existe, ela mostra uma prévia identificada como teste local, sem protocolo ([docs/ui02.md](docs/ui02.md)).
+A interface abre em http://localhost:8501. Sem a API em execução, ela continua navegável e informa a falha de conexão. Variáveis: EDUORIENTA_API_URL, EDUORIENTA_API_TIMEOUT e EDUORIENTA_UI_PERFIS_DEMO. Os perfis fictícios da QA01 só são aceitos com EDUORIENTA_APP_ENV=local, enquanto o login da #8 não existe. Detalhes em [docs/ui01.md](docs/ui01.md). A tela Nova solicitação fica na área do cidadão; enquanto a rota de registro da #8 não existe, ela mostra uma prévia identificada como teste local, sem protocolo ([docs/ui02.md](docs/ui02.md)). A tela Minhas solicitações consulta protocolos e recebe complementos; sem as rotas da #8, funciona apenas como simulação local com os casos fictícios da QA01 ([docs/ui03.md](docs/ui03.md)).
 
 ## Verificações
 
