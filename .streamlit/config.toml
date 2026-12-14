@@ -12,5 +12,9 @@ backgroundColor = "#FFFFFF"
 [browser]
 gatherUsageStats = false
 
+[server]
+# Mesmo limite por arquivo da tela Nova solicitacao (ui/solicitacao.py).
+maxUploadSize = 10
+
 [client]
 toolbarMode = "minimal"
