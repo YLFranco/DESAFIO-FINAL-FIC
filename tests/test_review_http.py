@@ -8,10 +8,9 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request as HTTPRequest, urlopen
 
-from fastapi import HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 import uvicorn
 
-from app.main import create_app
 from app.operational.review import ServicoProcessamento
 from app.operational.router_review import build_review_router
 from tests import test_repository as support
@@ -19,6 +18,76 @@ from tests.test_review import GESTOR, REVISOR
 
 
 class ReviewHTTPTests(unittest.TestCase):
+    def test_sessao_real_revisa_entrega_e_edicao_bloqueia_resposta_antiga(self):
+        from app.core.config import Settings
+        from app.main import create_app
+        from app.operational.auth import provisionar
+        from app.operational.review import ServicoRevisao
+        from pathlib import Path
+
+        c = support.RepositorioTests()
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        senha = "DADO-FICTICIO-revisao-2026"
+        for id, perfil in (("A", "cidadao"), ("R", "revisor_individual")):
+            provisionar(c.db, id, "Pessoa ficticia " + id, [perfil], senha)
+        pedido = c.pedido()
+        worker = ServicoProcessamento(c.db)
+        worker.transicionar(pedido.protocolo, 1, "em_processamento")
+        minuta = worker.salvar_minuta(c.minuta(pedido, criada_em=pedido.criada_em))
+        app = create_app(Settings(database_path=c.db.path, private_path=Path(c.directory.name) / "privado"))
+        self.addCleanup(app.state.operational_database.close)
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(128)
+        server = uvicorn.Server(uvicorn.Config(app, log_level="critical", lifespan="off"))
+        thread = Thread(target=lambda: server.run(sockets=[listener]), daemon=True)
+        thread.start()
+        def stop():
+            server.should_exit = True
+            thread.join(timeout=5)
+            listener.close()
+        self.addCleanup(stop)
+        limite = time.monotonic() + 10
+        while not server.started and time.monotonic() < limite:
+            time.sleep(0.01)
+        self.assertTrue(server.started)
+        base = f"http://127.0.0.1:{listener.getsockname()[1]}/api/v1"
+
+        def chamada(rota, dados=None, token=None):
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            corpo = json.dumps(dados).encode() if dados is not None else None
+            try:
+                response = urlopen(HTTPRequest(base + rota, data=corpo, headers=headers), timeout=5)
+            except HTTPError as erro:
+                response = erro
+            with response:
+                return response.status, json.loads(response.read())
+
+        tokens = {}
+        for id in ("A", "R"):
+            status, login = chamada("/auth/login", {"usuario_id": id, "senha": senha})
+            self.assertEqual(status, 200)
+            tokens[id] = login["access_token"]
+        rota = f"/revisoes/individual/{pedido.protocolo}/{minuta.id}/1"
+        self.assertEqual(chamada(rota, token=tokens["A"])[0], 403)
+        status, consulta = chamada(rota, token=tokens["R"])
+        self.assertEqual(status, 200)
+        comando = dict(esperado_sha256=consulta["sha256"], chave_idempotencia="sessao-decisao",
+                       decisao="aprovada", justificativa="Conferencia ficticia autenticada")
+        self.assertEqual(chamada(rota + "/decisao", comando, tokens["R"])[0], 200)
+        liberar = dict(esperado_sha256=consulta["sha256"], chave_idempotencia="sessao-entrega")
+        self.assertEqual(chamada(rota + "/liberacao", liberar, tokens["R"])[0], 200)
+        destino = f"/solicitacoes/{pedido.protocolo}/resposta"
+        status, resposta = chamada(destino, token=tokens["A"])
+        self.assertEqual(status, 200)
+        self.assertEqual(resposta["texto"], minuta.texto)
+        ServicoRevisao(c.db, REVISOR).editar(minuta.id, 1, "Nova versao ficticia para revisar",
+                                            consulta["sha256"], "sessao-edicao", protocolo=pedido.protocolo)
+        self.assertEqual(chamada(destino, token=tokens["A"])[0], 404)
+
     def test_router_exige_identidade_humana_e_libera_versao_exata(self):
         c = support.RepositorioTests()
         c.setUp()
@@ -27,7 +96,7 @@ class ReviewHTTPTests(unittest.TestCase):
         worker = ServicoProcessamento(c.db)
         worker.transicionar(pedido.protocolo, 1, "em_processamento")
         minuta = worker.salvar_minuta(c.minuta(pedido, criada_em=pedido.criada_em))
-        app = create_app()
+        app = FastAPI()
 
         def actor(request: Request):
             # Somente fixture; a aplicacao real deve usar a sessao server-side #8.

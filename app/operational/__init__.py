@@ -1,1 +1,1 @@
-"""Servicos operacionais; montagem HTTP depende da autenticacao da API06."""
+"""Operacoes autenticadas do aplicativo; agentes nao recebem privilegios humanos."""

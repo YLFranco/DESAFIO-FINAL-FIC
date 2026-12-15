@@ -18,6 +18,7 @@ class Settings(BaseModel):
     app_version: str = __version__
     app_commit: str = Field(default="local", pattern=r"^(local|[0-9a-f]{40})$")
     database_path: Path = Path("data/operacional.sqlite3")
+    private_path: Path = Path("data/privado")
 
 
 def read_settings() -> Settings:
@@ -28,4 +29,5 @@ def read_settings() -> Settings:
         app_env=os.getenv("EDUORIENTA_APP_ENV", "local"),
         app_commit=os.getenv("EDUORIENTA_APP_COMMIT", "local"),
         database_path=os.getenv("EDUORIENTA_DATABASE_PATH", "data/operacional.sqlite3"),
+        private_path=os.getenv("EDUORIENTA_PRIVATE_PATH", "data/privado"),
     )

@@ -1,18 +1,19 @@
 # API07 — estados, revisão humana e liberação por versão
 
 Refs #13. Depende da persistência #7 e da identidade autenticada #8. Esta
-branch entrega o serviço persistente e a fábrica de rotas; a montagem na
-aplicação e os testes com sessões reais devem acompanhar a integração da #8.
-Não considera a issue concluída antes dessa integração.
+branch entrega o serviço persistente e a fábrica de rotas, integra a dependência
+API06 do PR #50 e já monta as rotas em `create_app` com sessões Bearer reais.
+A integração das telas e dos workflows continua separada da implementação da API.
 
 ## Integração
 
 `app/operational/review.py` usa as tabelas da API05, sem novas dependências nem
-migração. Nenhum contrato v1 ou esquema exportado muda. A única alteração na
+migração própria. Os schemas de dados v1 são preservados; o OpenAPI é atualizado
+com as rotas de revisão. A alteração na
 API05 impede uma nova decisão sobre versão antiga; o reenvio da decisão já
 gravada continua retornando o registro original.
 
-Depois de configurar a sessão e o banco da #8, em `create_app`:
+Depois de configurar a sessão e o banco da #8, a montagem em `create_app` usa:
 
 ```python
 from app.operational.dependencies import actor, database
@@ -123,7 +124,7 @@ institucional, localizador e ciclo compatível. Os campos são novamente
 validados antes da projeção. O hash inclui os metadados das fontes. O contrato
 v1 não contém hash do arquivo da fonte; este hash é do artefato, não um hash
 do PDF nem prova de autenticidade documental. O serviço recebe os snapshots
-das fontes do pipeline interno confiável; não implementa a curadoria #10
+das fontes do pipeline interno confiável; não implementa a curadoria da #4
 nem consulta um catálogo dinâmico para detectar revogação posterior. A
 integração de curadoria/RAG deve fornecer os metadados autorizados e a
 revalidação de vigência; não se deve converter fonte pendente em aprovada
@@ -140,9 +141,10 @@ Os testes usam SQLite em arquivo e HTTP local real: perfis, injeção de
 identidade, estados, complemento/correção/reprovação, fontes restritas/ciclo,
 versão antiga, hash adulterado, edição após aprovação/entrega, independência
 gerencial, reinício, rollback, concorrência entre dois revisores, entregas e
-edição versus entrega. HTTP usa dependências de teste explícitas, não prova
-autenticação de produção; a integração #8 deve testar a mesma fábrica com
-Bearer de sessão real.
+edição versus entrega. Além do teste isolado da fábrica com identidades fictícias,
+há HTTP com login e Bearer real da API06: o revisor aprova/libera, o titular recebe
+o texto exato e uma edição posterior bloqueia a resposta anterior. Isso não
+representa homologação na VPS nem validação das telas e workflows completos.
 
 Referências locais efetivamente conferidas: Python 11,
 `main_sqlalchemy.py` (Session e transações); Agentes 06,
