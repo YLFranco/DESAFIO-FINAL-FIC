@@ -1,5 +1,8 @@
 # Evidências — IA03 (Issue #12)
 
+As seções 1 a 4 registram a execução de 14/12/2026, anterior à integração da IA02 e da API06. A seção 5 registra a execução de
+15/12/2026 sobre a `release` integrada, e a seção 6 traz as pendências atuais.
+
 Data: 14/12/2026, cerca de 20h55 (-04). Ambiente: WSL2, Python 3.12.3 (`.venv` do projeto), Tesseract 5.3.4.
 Branch `feat/12-ia03-audio-docx`, criada a partir de `origin/feat/11-ia02-extracao-pdf-ocr` em `08844f2`, que contém a
 correção P2 do PR #47. Empilhamento temporário aceito. Sem commit, push ou PR nesta etapa.
@@ -78,10 +81,37 @@ Requires-Dist: `anyio<5,>=4.10.0`, `httpx2<3,>=2.12.0`, `jiter<1,>=0.16.0`, `pyd
 `RateLimitError`/`AuthenticationError`/`PermissionDeniedError`/`APIStatusError` e `OpenAI(max_retries=0)`) foi conferida no SDK instalado.
 `requirements.txt` recebeu a seção IA03 com as seis versões fixadas, e `pyproject.toml` recebeu `openai==3.69.1`.
 
-## 5. Pendências
+## 5. Integração com a API06 — 15/12/2026
+
+Branch `feat/12-ia03-audio-docx` em `4affe27`, com a `release` `ad4e0f0` (IA02 pelo PR #47, API06 pelo PR #50, além de API07 a API09 e
+DAT01), mais `tests/test_ia03_api06.py`. Mesmo ambiente local (WSL2, Python 3.12.3). Nenhuma chamada à OpenAI.
+
+| Aspecto | Evidência (11 testes, OK) |
+|---|---|
+| Upload e armazenamento privado | HTTP 200, arquivo em `anexos/{UUID}.bin`, modos 0600/0700, resposta sem caminho |
+| DOCX (QA-ENT-05) | `SED10`, `2027` e `EST-TESTE-001` com localizadores, gravados e relidos com o banco reaberto |
+| Áudio (QA-ENT-02), **provedor simulado** | `matrícula` e `2027` em `a_confirmar`, no intervalo 2,0–7,5 s, sem `estudante`. **Não equivale a transcrição real** |
+| Barreiras de envio externo | Política padrão e bytes não registrados geram falha gravada, sem chamada ao provedor |
+| Rastreabilidade e integridade | Eventos `anexo_registrado` e `extracao_registrada` no protocolo; SHA-256 e bytes do original iguais ao final; original adulterado recusado |
+| Isolamento | O mesmo arquivo enviado por A e B gera anexos e extrações independentes; vínculo cruzado recusado |
+| Acesso não autorizado | Outro cidadão e gestor: 404 e processamento recusado; sem login: 401; vínculo revogado: recusado |
+| Contratos v1 | `AnexoV1` e `ExtracaoV1` com os campos do esquema publicado, versão 1.0.0 |
+| Acervo institucional | Arquivos de `acervo/` idênticos antes e depois; origem institucional recusada pelos modelos |
+| Divergência de formatos | MP3, M4A e WAV de 601 s aceitos pela API06 e recusados pela IA03 (aberta) |
+| Nova tentativa | Falha gravada impede gravar o resultado seguinte (comportamento atual, a alinhar com o Dev 3) |
+
+A autorização no processamento é exercida pela sequência composta no teste. A aplicação ainda não tem rota ou serviço de extração.
+
+| Conjunto | Resultado |
+|---|---|
+| Suíte completa, `EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1 python -m unittest discover -s tests` | **617 executados, 616 aprovados, 1 ignorado, 0 falhas** (referência anterior: 606/605/1/0, mais 11 novos) |
+| Teste ignorado | `TestQAENT02Real.test_transcricao_real_controlada`, por falta de credencial autorizada |
+| `scripts/check_repository.py`, `export_contracts.py --check`, `validar_offline.py`, `validar_acervo.py --estrutural`, `pip check` | OK; 13 contratos v1.0.0 sem alteração |
+
+## 6. Pendências
 
 - Execução real da QA-ENT-02 (credencial autorizada).
-- Build da imagem Docker com a nova dependência não executado localmente; o CI fará o build.
-- Integração com API05/API06 (rotas e autorização de acesso ao anexo) não implementada. Envio de anexos reais desabilitado.
+- Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
+- Divergência de formatos API06 × IA03 e nova tentativa após falha: impacto e propostas em `docs/extracao-audio-docx.md`, seções 6 e 7.
+- Build da imagem Docker com a nova dependência não executado localmente; o CI do PR fará o build.
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").
-- Áudio: apenas WAV PCM nesta entrega.

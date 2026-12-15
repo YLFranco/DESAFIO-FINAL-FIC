@@ -1,6 +1,15 @@
 # IA03 — Transcrição de áudio e leitura de DOCX
 
-Issue #12. Branch `feat/12-ia03-audio-docx`, empilhada temporariamente sobre a IA02 (`feat/11`, PR #47).
+Issue #12. Branch `feat/12-ia03-audio-docx`.
+
+Situação em 15/12/2026:
+
+- A IA02 (PR #47) e a API06 (#8, PR #50) estão integradas à `release`. O empilhamento temporário sobre `feat/11` terminou.
+- A branch foi regularizada: a implementação está no commit `80bf3d4` e o merge `4affe27` trouxe a `release` em `ad4e0f0`
+  (API06 a API09 e DAT01).
+- DOCX e áudio funcionam sobre anexos guardados pela API06, conforme `tests/test_ia03_api06.py` (seção 5).
+- A transcrição real **não foi executada**. Só o fluxo com provedor simulado está comprovado.
+- Nenhuma rota ou serviço da aplicação dispara a extração. Ver as pendências na seção 9.
 
 Módulos:
 
@@ -11,6 +20,7 @@ Módulos:
 | `app/services/documentos/docx.py` | Leitor DOCX (biblioteca padrão) e `adaptar_anexo_docx` |
 | `app/services/documentos/audio.py` | Adaptador OpenAI (`whisper-1`), política de processamento externo e `adaptar_anexo_audio` |
 | `tests/test_ia03_docx.py`, `tests/test_ia03_audio.py` | Testes (cliente simulado no CI; execução real opcional e separada) |
+| `tests/test_ia03_api06.py` | Integração com a API06: HTTP, armazenamento privado, autorização e persistência reais |
 
 Os contratos públicos v1 não foram alterados. As saídas são `ExtracaoV1` com `OrigemExtracaoV1`
 (DOCX: `localizador` estrutural; áudio: `inicio_segundos`/`fim_segundos`).
@@ -56,6 +66,11 @@ pacote com a biblioteca padrão dá controle sobre todas as barreiras abaixo, se
 
 ## 3. Áudio
 
+### Formatos efetivamente suportados
+**Somente WAV PCM**, com 1 ou 2 canais, 8 a 48 kHz e até 600 s. MP3 e M4A são aceitos no envio pela UI02 e pela API06, mas a
+IA03 não os transcreve. A seção 6 trata dessa divergência, que continua **aberta**.
+A IA03 admite até 25 MB, mas o limite efetivo é o da API06: 10 MiB por arquivo.
+
 ### Modelo e parâmetros
 `whisper-1`, `response_format="verbose_json"`, `language="pt"`, `temperature=0`,
 `timestamp_granularities=["segment"]`. **Sem `prompt`**: o gabarito nunca é enviado ao modelo.
@@ -79,7 +94,7 @@ marcações temporais, ou segmentar o áudio localmente para obter os intervalos
 4. **Autorização do servidor** (`PoliticaProcessamentoExterno`): desabilitada por padrão. Com
    `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias`, só sai do servidor o áudio cujo **SHA-256 observado**
    consta do registro `FIXTURES_FICTICIAS` (hoje só a QA-ENT-02). Nome, MIME ou qualquer campo enviado pelo usuário
-   não autorizam nada. **Anexos reais permanecem desabilitados** até avaliação institucional e integração com a API06.
+   não autorizam nada. **Anexos reais permanecem desabilitados** até avaliação institucional. A conclusão da API06 não muda essa regra.
 5. Credencial `OPENAI_API_KEY` no ambiente do servidor; sem ela → `credencial_ausente`. SDK ausente → `dependencia_ausente`.
 6. Chamada, com `timeout` (60 s), `max_retries=0` no SDK e até 2 tentativas (máximo 3) para timeout, conexão,
    limite de requisições e HTTP 5xx, com espera exponencial. Credencial inválida e HTTP 4xx não são repetidos.
@@ -101,7 +116,12 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   integridade do extrator (hash/tamanho divergente ou arquivo vazio) vira `ExtracaoV1` de falha válida; um
   resultado aproveitável com integridade divergente, a troca posterior de metadados e a troca posterior do ID são recusados.
 - Origem sempre `anexo_particular`; nada é indexado no acervo institucional; não há autenticação paralela à API06.
-- A integração operacional com API05/API06 **não** foi feita nem é declarada.
+- A IA03 não autentica nem autoriza. Quem a chamar precisa, nesta ordem: autorizar com `autorizar_solicitacao`, conferir o
+  original com `ArquivosPrivados.ler`, extrair, adaptar e gravar com `RepositorioOperacional.salvar_extracao`.
+- Cada anexo tem UUID próprio. Dois cidadãos que enviem bytes idênticos têm anexos, `documento_id` e extrações independentes,
+  e a extração de um não pode ser vinculada ao anexo do outro.
+- O original permanece em `RAIZ_PRIVADA/anexos/{UUID}.bin` (arquivo 0600, diretório 0700) e só é lido.
+- O texto integral do DOCX e a transcrição existem apenas em memória. O banco recebe somente os campos, alertas e erros de `ExtracaoV1`.
 
 ## 5. Testes
 - **Simulados (CI)**: `python -m unittest tests.test_ia03_docx tests.test_ia03_audio`. O cliente falso substitui o
@@ -111,9 +131,79 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   O teste verifica os conceitos `matrícula` e `2027`, os estados `a_confirmar` e a ausência de identificação
   inventada do estudante. Sem credencial, o teste é ignorado e fica **pendente**.
 
-## 6. Dependências
+- **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
+  armazenamento privado reais em diretório temporário, com as fixtures QA-ENT-02 e QA-ENT-05. O provedor é simulado e a
+  construção do cliente real da OpenAI derruba o teste. A sequência autorizar, conferir, extrair e gravar é composta pelo próprio
+  teste, pois a aplicação ainda não tem um orquestrador.
+
+## 6. Divergência de formatos entre API06 e IA03 (aberta)
+
+Comportamento conferido por execução em 15/12/2026. O envio é aceito e a extração posterior falha:
+
+| Entrada | UI02/API06 | IA03 |
+|---|---|---|
+| MP3, M4A | Aceita (confere só a assinatura inicial) | `falha`, `formato_audio_invalido` |
+| WAV acima de 600 s | Aceita, se couber em 10 MiB | `falha`, `limite_duracao` |
+| WAV fora de 8 a 48 kHz | Aceita | `falha`, `formato_audio_invalido` |
+| DOCX com mais de 300 membros ou membro com compressão acima de 120:1 | Aceita (até 2048 membros, 50 MiB) | `falha`, `limite_membros` ou `razao_compressao` |
+
+**Impacto**
+- A pessoa recebe confirmação do envio e só depois o pedido fica sem transcrição. Gravações de celular costumam ser M4A, portanto
+  seria o caso comum com usuários reais.
+- O código `ARQUIVO_INVALIDO` e a mensagem "não é um WAV" sugerem defeito em um arquivo que pode estar íntegro.
+- Se a falha for gravada, ela ocupa a única versão de extração do anexo (seção 7). Adicionar suporte depois não permitiria regravar.
+- Não há perda do original nem envio externo: o revisor autorizado pode baixar e ouvir o áudio. Como anexos reais não são
+  transcritos hoje em nenhum formato, o impacto atual é de expectativa e diagnóstico.
+
+**Recomendação.** A Issue #12 exige transcrição de áudio fictício, limites e diagnóstico de falhas. Não exige MP3 ou M4A, e a fixture
+oficial é WAV. A solução proporcional tem três partes, nenhuma aplicada ainda:
+
+1. **IA03 (Dev 2):** devolver para MP3/M4A um diagnóstico próprio, `formato_audio_nao_suportado`, com `EXTRACAO_INCOMPLETA` e
+   orientação para revisão humana, em vez de `ARQUIVO_INVALIDO`. Não muda o contrato v1.
+2. **UI02:** avisar no envio que só WAV de até 10 minutos está previsto para transcrição automática e que MP3/M4A ficam guardados
+   para leitura humana. A API06 continua aceitando e guardando os três formatos, sem mudança.
+3. **Suporte real a MP3/M4A:** tarefa separada, junto da liberação de anexos reais. O provedor aceita os formatos, mas a IA03 precisa
+   medir a duração localmente para aplicar o limite e validar os segmentos. Isso pede `ffprobe` na imagem, ou leitor equivalente, e fixtures próprias.
+
+Restringir a API06 a WAV não é recomendado: impediria guardar um original que o revisor consegue ouvir.
+
+## 7. Nova tentativa após falha persistida (a alinhar com o Dev 3)
+
+**Comportamento atual.** `extracoes` tem unicidade em (`anexo_id`, `versao`). Os adaptadores usam `versao` como versão fixa do extrator
+(IA02: 3; IA03 e DAT01: 1) e cada execução gera um `id` novo. Assim, o primeiro resultado gravado, mesmo `falha`, bloqueia os
+seguintes: `salvar_extracao` levanta `ConflitoPersistencia`. Na IA03, uma falha passageira (timeout, limite do provedor, credencial
+ausente, política desabilitada) gravada uma vez impede guardar a transcrição bem-sucedida. A chamada ao provedor já teria ocorrido e
+sido cobrada. A falha original permanece intacta. Reproduzido em
+`test_comportamento_atual_falha_persistida_impede_gravar_nova_tentativa`.
+
+**Proposta**
+
+| Opção | Mudança | Avaliação |
+|---|---|---|
+| A. Gravar em `extracoes` só resultados definitivos | O orquestrador registra falhas passageiras como evento e repete; grava ao concluir ou ao esgotar as tentativas | **Recomendada agora.** Sem migração nem mudança de contrato. Exige definir o tipo do evento |
+| B. Coluna `tentativa` | Unicidade em (`anexo_id`, `versao`, `tentativa`), com migração nova | Recomendada se a equipe precisar do histórico completo de tentativas. Preserva o significado de `versao` |
+| C. Usar `versao` como contador | A persistência atribui a próxima versão | Não recomendada: muda o significado do campo para IA02, IA03 e DAT01 |
+
+Em qualquer opção, a falha anterior não é apagada nem sobrescrita, e a tentativa já gravada deve ser consultada **antes** de chamar o provedor.
+
+Decisões pedidas ao Dev 3: (1) adotar A ou B; (2) nome e conteúdo do evento de falha passageira, sem transcrição nem dados pessoais;
+(3) qual resultado vale para as telas quando houver mais de um. Até o acordo, a IA03 não altera a persistência.
+
+Para a opção A, são passageiras: `provedor_timeout`, `provedor_falha_conexao`, `provedor_limite_requisicoes`, `provedor_erro_provedor`,
+`provedor_credencial_invalida`, `credencial_ausente`, `dependencia_ausente` e `processamento_externo_desabilitado`. As três
+últimas e a credencial inválida dependem de correção do servidor, sem repetição automática. Falhas de formato, integridade e limites são definitivas
+para o mesmo arquivo e extrator.
+
+## 8. Dependências
 - DOCX: nenhuma (biblioteca padrão).
 - Áudio: `openai==3.69.1` (PyPI, `openai/openai-python`), que traz como transitivas `httpx2==2.18.1`,
   `httpcore2==2.18.1`, `jiter==0.19.0`, `sniffio==1.3.1` e `truststore==0.10.5`. É compatível com
   `anyio==4.16.0`, `pydantic==2.14.4` e `typing_extensions==4.16.0`, já fixados, sem alterar versões compartilhadas.
   O SDK só é importado na chamada real.
+
+## 9. Pendências de integração
+- Transcrição real da QA-ENT-02, com credencial autorizada. Até lá o critério de áudio da Issue #12 está comprovado só com provedor simulado.
+- Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
+- Divergência de formatos (seção 6) e nova tentativa após falha (seção 7).
+- Avaliação institucional antes de enviar anexos reais a provedor externo.
+- Build da imagem Docker com `openai`, a conferir no CI do PR.
