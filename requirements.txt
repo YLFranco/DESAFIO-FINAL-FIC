@@ -15,4 +15,5 @@ SQLAlchemy==2.0.59
 starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
+tzdata==2026.6
 uvicorn==0.56.0
