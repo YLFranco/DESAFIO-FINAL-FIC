@@ -149,6 +149,13 @@ FERRAMENTAS = {
 PENDENTES = frozenset({"extracao", "encaminhamento"})
 
 
+def _detalhes_da_entrada(erro, contrato):
+    """Mantém só nomes do contrato: um nome extra é texto livre de quem chamou."""
+    return [dict(detalhe, local=[parte if parte in contrato.model_fields else "(campo desconhecido)"
+                                 for parte in detalhe["local"]])
+            for detalhe in validation_details(erro)]
+
+
 def _despachar(nome, argumentos, contexto):
     pessoa = autenticar(contexto.database, contexto.credencial)
     if nome in PENDENTES:
@@ -162,7 +169,7 @@ def _despachar(nome, argumentos, contexto):
         entrada = ferramenta.entrada.model_validate(argumentos)
     except ValidationError as erro:
         raise Recusa(422, ErroCodigo.VALIDACAO_CONTRATO, "A entrada não atende ao contrato da ferramenta.",
-                     validation_details(erro)) from None
+                     _detalhes_da_entrada(erro, ferramenta.entrada)) from None
     return ferramenta.funcao(contexto, pessoa, entrada)
 
 

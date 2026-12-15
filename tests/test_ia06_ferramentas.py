@@ -3,6 +3,7 @@
 from datetime import datetime
 import hashlib
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,10 +17,11 @@ from app.agente.ferramentas import ETAPAS_INTERNAS
 from app.contracts.v1 import FonteV1, RespostaRAGV1, SolicitacaoCriarV1
 from app.contracts.v1.enums import FormatoEntrada, Perfil, Situacao
 from app.operational import auth
-from app.operational.files import ArquivosPrivados, guardar_anexo
+from app.operational.files import LIMITE_BYTES, ArquivosPrivados, guardar_anexo
 from app.persistence import Database
 from app.persistence.models import Evento, PapelUsuario, Solicitacao, Usuario, VinculoUsuario
 from app.persistence.repository import RepositorioOperacional
+from app.services.estruturados import LimitesLeitura
 from ui.acompanhamento import ROTULO_SITUACAO
 
 QA = Path(__file__).parent / "qa01" / "originais"
@@ -98,9 +100,33 @@ class FerramentasTests(unittest.TestCase):
             with self.subTest(campo=campo):
                 resposta = self.consultar("B", **{campo: "A"})
                 self.recusada(resposta, 422, "VALIDACAO_CONTRATO")
-                self.assertEqual([(d.local, d.tipo) for d in resposta.erro.detalhes], [([campo], "extra_forbidden")])
+                self.assertEqual([(d.local, d.tipo) for d in resposta.erro.detalhes], [(["(campo desconhecido)"], "extra_forbidden")])
         for ferramenta in FERRAMENTAS.values():
             self.assertFalse(ferramenta.entrada.model_json_schema()["additionalProperties"])
+
+    def test_nome_de_argumento_desconhecido_nao_volta_na_resposta(self):
+        marcador = "MARCADOR-FICTICIO-000"
+        casos = (("A", "consulta_solicitacao", {"protocolo": self.pedido.protocolo}), ("A", "validacao", {"anexo_id": "x"}),
+                 ("G", "indicadores", RECORTE), ("A", "rag", dict(pergunta="?", categoria="SED10", ano_letivo=2027)))
+        self.assertEqual({ferramenta for _, ferramenta, _ in casos}, set(FERRAMENTAS))
+        for pessoa, ferramenta, argumentos in casos:
+            for chave in (marcador, 12345678900, (marcador,)):
+                with self.subTest(ferramenta=ferramenta, chave=chave):
+                    resposta = self.chamar(pessoa, ferramenta, {**argumentos, chave: marcador})
+                    self.recusada(resposta, 422, "VALIDACAO_CONTRATO")
+                    self.assertNotIn(marcador, resposta.model_dump_json())
+                    self.assertNotIn("12345678900", resposta.model_dump_json())
+                    self.assertEqual([d.local for d in resposta.erro.detalhes], [["(campo desconhecido)"]])
+
+    def test_erro_em_campo_conhecido_continua_localizado(self):
+        resposta = self.chamar("A", "consulta_solicitacao", {"protocolo": "VALOR-FICTICIO", "EXTRA-FICTICIO": 1})
+        self.recusada(resposta, 422, "VALIDACAO_CONTRATO")
+        self.assertEqual([(d.local, d.tipo) for d in resposta.erro.detalhes],
+                         [(["protocolo"], "string_pattern_mismatch"), (["(campo desconhecido)"], "extra_forbidden")])
+        self.assertTrue(all(d.mensagem for d in resposta.erro.detalhes))
+        self.assertNotIn("FICTICIO", resposta.model_dump_json())
+        ausente = self.chamar("G", "indicadores", {k: v for k, v in RECORTE.items() if k != "corte"})
+        self.assertEqual([(d.local, d.tipo) for d in ausente.erro.detalhes], [(["corte"], "missing")])
 
     def test_sessao_e_conferida_em_cada_chamada(self):
         for credencial in (None, "", "usuario-A", "x" * 43):
@@ -216,6 +242,20 @@ class FerramentasTests(unittest.TestCase):
                 if formato == FormatoEntrada.XLSX:
                     self.assertIn("(nome omitido)", resposta.model_dump_json())
         self.assertEqual(self.consultar("R").dados.situacao, Situacao.RECEBIDA)
+
+    def test_json_valido_acima_do_limite_da_dat01_e_aceito_no_upload(self):
+        limite = LimitesLeitura().max_bytes
+        self.assertEqual(limite, 5 * 1024 * 1024)
+        self.assertLess(limite + 1, LIMITE_BYTES)
+        inicio, fim = '{"ciclo": 2027, "texto": "', '"}'
+        conteudo = inicio + "x" * (limite + 1 - len(inicio) - len(fim)) + fim
+        self.assertEqual(len(conteudo.encode()), limite + 1)
+        self.assertEqual(json.loads(conteudo)["ciclo"], 2027)
+        resposta = self.validar("A", self.anexar(conteudo, FormatoEntrada.JSON, "grande.json").id)
+        self.assertEqual((resposta.status, resposta.erro), (200, None))
+        self.assertEqual((resposta.dados.estado, resposta.dados.registros, resposta.dados.campos), ("falha", 0, []))
+        self.assertEqual([d.tipo for d in resposta.dados.diagnosticos], ["limite_arquivo"])
+        self.assertTrue(resposta.dados.requer_revisao)
 
     def test_formato_fora_da_dat01_e_original_adulterado(self):
         pdf = self.anexar((QA / "QA-ENT-03_pdf_textual.pdf").read_bytes(), FormatoEntrada.PDF_TEXTUAL, "a.pdf")
