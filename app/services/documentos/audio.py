@@ -431,7 +431,7 @@ def _palavras(texto):
         saida.append(p[i] if p[i:fim] in (["um"], ["uma"]) else str(valor))
         i = fim
     final = []
-    for t in saida:
+    for k, t in enumerate(saida):
         if t in {".", "!", "?", ";", "…"}:
             t = FIM_DE_FRASE
         elif t in {",", ":"}:
@@ -441,7 +441,8 @@ def _palavras(texto):
                 final[-2][0].isdigit() and (numero or artigo) or final[-2] in {"um", "uma"} and numero):
             # Ao lado do separador decimal, "um"/"uma" é algarismo; na dúvida, o inteiro não é extraído.
             final[-2:] = [f"{'1' if final[-2] in {'um', 'uma'} else final[-2]},{'1' if artigo else t}"]
-        elif t in {"meio", "meia"} and len(final) > 1 and final[-1] == "e" and final[-2].isdigit():
+        elif (t in {"meio", "meia"} and len(final) > 1 and final[-1] == "e" and final[-2].isdigit()
+              and not "".join(saida[k + 1:k + 2]).isalnum()):  # "meio período" não é fração
             final[-2:] = [f"{final[-2]},5"]
         else:
             final.append(t)

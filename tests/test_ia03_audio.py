@@ -229,6 +229,11 @@ class TestSegmentos(BaseAudio):
             ("2027 vírgula, um", False), ("2027 vírgula zero um", False), ("2027 ponto vinte e cinco", False),
             ("2027 vírgula cinquenta", False), ("2027 vírgula 125", False), ("2027 vírgula um dois", False),
             ("um vírgula dois mil e vinte e sete", False), ("2027 e meio", False),
+            ("2027 e meia.", False), ("Nota 2027 e meio, segundo a fala", False),
+            # "meio"/"meia" seguido de palavra qualifica outro termo e não altera o ano.
+            ("O ano é 2027 e meio período é a jornada escolhida", True),
+            ("O ano é 2027 e meia jornada é a opção escolhida", True),
+            ("dois mil e vinte e sete e meio período", True), ("dois mil e vinte e sete", True),
             ("Uma vaga para 2027", True), ("2027, uma vaga", True), ("2027. Um aluno", True),
             ("um ponto: uma vaga em 2027", True), ("Ciclo 2.027", True), ("2027", True),
             ("Ciclo 2027.", True), ("Ciclo 2027, por favor", True), ("para dois mil e vinte e sete.", True),
