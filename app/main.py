@@ -23,6 +23,7 @@ from app.operational.auth import AcessoRecusado
 from app.operational.files import ArquivoInvalido, ArquivosPrivados
 from app.operational.router import router as operational_router
 from app.operational.router_review import build_review_router
+from app.operational.router_audit import build_audit_router
 from app.operational.dependencies import actor, database
 
 
@@ -50,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=config.app_name,
         version=config.app_version,
         description=(
-            "Contratos e exemplos ficticios da API01 e operacoes autenticadas da API06 e revisao humana da API07. "
+            "Contratos e exemplos ficticios da API01, operacoes autenticadas da API06, revisao humana da API07 e auditoria restrita da API08. "
             "RAG, OCR e workflows possuem integracoes e tarefas proprias."
         ),
         debug=False,
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     instance.include_router(router)
     instance.include_router(operational_router)
     instance.include_router(build_review_router(actor, database))
+    instance.include_router(build_audit_router(actor, database))
 
     def openapi_with_contracts():
         if instance.openapi_schema is None:

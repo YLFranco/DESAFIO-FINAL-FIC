@@ -1732,7 +1732,7 @@
     }
   },
   "info": {
-    "description": "Contratos e exemplos ficticios da API01 e operacoes autenticadas da API06 e revisao humana da API07. RAG, OCR e workflows possuem integracoes e tarefas proprias.",
+    "description": "Contratos e exemplos ficticios da API01, operacoes autenticadas da API06, revisao humana da API07 e auditoria restrita da API08. RAG, OCR e workflows possuem integracoes e tarefas proprias.",
     "title": "EduOrienta MT",
     "version": "0.1.0"
   },
@@ -1817,6 +1817,141 @@
         "summary": "Baixar Anexo",
         "tags": [
           "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/auditoria/relatorios/{relatorio_id}/{versao}": {
+      "get": {
+        "operationId": "gerencial_api_v1_auditoria_relatorios__relatorio_id___versao__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relatorio_id",
+            "required": true,
+            "schema": {
+              "title": "Relatorio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "apos_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Apos Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gerencial",
+        "tags": [
+          "Auditoria restrita"
+        ]
+      }
+    },
+    "/api/v1/auditoria/solicitacoes/{protocolo}": {
+      "get": {
+        "operationId": "individual_api_v1_auditoria_solicitacoes__protocolo__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "apos_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Apos Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Individual",
+        "tags": [
+          "Auditoria restrita"
         ]
       }
     },
