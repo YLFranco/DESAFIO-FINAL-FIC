@@ -90,6 +90,31 @@ class Usuario(Base):
     __table_args__ = (identifier("id"), nonempty("nome"))
 
 
+class CredencialUsuario(Base):
+    __tablename__ = "credenciais_usuario"
+    usuario_id = Column(String(128), ForeignKey("usuarios.id", ondelete="RESTRICT"), primary_key=True)
+    senha_hash = Column(String(256), nullable=False)
+    atualizada_em = Column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class SessaoAutenticada(Base):
+    __tablename__ = "sessoes_autenticadas"
+    token_sha256 = Column(String(64), primary_key=True)
+    usuario_id = Column(String(128), ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=False)
+    criada_em = Column(UTCDateTime(), nullable=False)
+    expira_em = Column(UTCDateTime(), nullable=False)
+    __table_args__ = (sha256_check("token_sha256"),
+                      CheckConstraint("expira_em > criada_em", name="ck_sessao_expiracao"))
+
+
+class LimiteLogin(Base):
+    __tablename__ = "limites_login"
+    chave = Column(String(64), primary_key=True)
+    falhas = Column(Integer, nullable=False)
+    janela_em = Column(UTCDateTime(), nullable=False)
+    __table_args__ = (sha256_check("chave"), CheckConstraint("falhas >= 0", name="ck_login_falhas"))
+
+
 class PapelUsuario(Base):
     __tablename__ = "papeis_usuario"
     usuario_id = Column(String(128), ForeignKey("usuarios.id", ondelete="RESTRICT"), primary_key=True)

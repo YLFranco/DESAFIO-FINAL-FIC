@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, StatementError
 
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil, Situacao, Vinculo
 from app.persistence import database as database_module
-from app.persistence.database import Database, DatabaseBusy, DatabaseError, SchemaError
+from app.persistence.database import Database, DatabaseBusy, DatabaseError, SchemaError, LATEST_SCHEMA_VERSION
 from app.persistence.models import (
     Anexo, Base, Evento, Extracao, PapelUsuario, RevisaoIndividual, SchemaMigration,
     Solicitacao, Usuario, VersaoIndividual, VinculoUsuario,
@@ -54,13 +54,13 @@ class DatabaseTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_migrate_empty_database_and_repeat_preserves_rows(self):
-        self.assertEqual(self.database.migrate(), 2)
+        self.assertEqual(self.database.migrate(), LATEST_SCHEMA_VERSION)
         with self.database.transaction() as session:
             session.add(Usuario(id="persistente", nome="Nome ficticio"))
-        self.assertEqual(self.database.migrate(), 2)
+        self.assertEqual(self.database.migrate(), LATEST_SCHEMA_VERSION)
         with self.database.session() as session:
             self.assertEqual(session.get(Usuario, "persistente").nome, "Nome ficticio")
-            self.assertEqual(session.scalar(select(func.count()).select_from(SchemaMigration)), 2)
+            self.assertEqual(session.scalar(select(func.count()).select_from(SchemaMigration)), LATEST_SCHEMA_VERSION)
         names = inspect(self.database.engine).get_table_names()
         self.assertEqual(set(names), set(Base.metadata.tables))
         self.assertFalse(any("fonte" in name or "acervo" in name for name in names))
@@ -170,7 +170,7 @@ class DatabaseTests(unittest.TestCase):
                         ).scalar(), "Dado preservado")
                         self.assertEqual(connection.exec_driver_sql(
                             "SELECT versao FROM schema_migrations ORDER BY versao"
-                        ).scalars().all(), [1, 2])
+                        ).scalars().all(), list(range(1, LATEST_SCHEMA_VERSION + 1)))
                 finally:
                     database.close()
 
@@ -189,7 +189,7 @@ class DatabaseTests(unittest.TestCase):
             ).scalars().all(), [1])
             self.assertEqual(connection.scalar(select(Usuario.nome).where(Usuario.id == "seguro")), "Preservado")
         self.database.migrate()
-        self.assertEqual(self.database.schema_version(), 2)
+        self.assertEqual(self.database.schema_version(), LATEST_SCHEMA_VERSION)
 
     def test_schema_sql_normalization_preserves_case_and_quoted_values(self):
         normalize = database_module._normalized_schema_sql
@@ -211,7 +211,7 @@ class DatabaseTests(unittest.TestCase):
         with self.database.engine.begin() as connection:
             connection.execute(SchemaMigration.__table__.update().where(SchemaMigration.versao == 1).values(
                 checksum=database_module.MIGRATIONS[0].checksum))
-            connection.execute(SchemaMigration.__table__.insert().values(versao=3, checksum="a" * 64))
+            connection.execute(SchemaMigration.__table__.insert().values(versao=LATEST_SCHEMA_VERSION + 1, checksum="a" * 64))
         with self.assertRaisesRegex(SchemaError, "futura"):
             self.database.migrate()
         with self.assertRaises(SchemaError), self.database.transaction():
@@ -326,7 +326,7 @@ class DatabaseTests(unittest.TestCase):
         for timeout in (0, -1, 61, float("nan"), float("inf"), True):
             with self.subTest(timeout=timeout), self.assertRaises(DatabaseError):
                 Database(self.path, timeout=timeout)
-        for target in (0, 3, True, "1"):
+        for target in (0, LATEST_SCHEMA_VERSION + 1, True, "1"):
             with self.subTest(target=target), self.assertRaises(SchemaError):
                 self.database.migrate(target)
         self.database.migrate()

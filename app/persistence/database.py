@@ -70,6 +70,7 @@ def _sql_migration(version, filename):
 MIGRATIONS = (
     _sql_migration(1, "001_initial.sql"),
     _sql_migration(2, "002_event_index.sql"),
+    _sql_migration(3, "003_auth.sql"),
 )
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1].version
 
