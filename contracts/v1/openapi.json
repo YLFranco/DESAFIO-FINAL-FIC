@@ -1732,7 +1732,7 @@
     }
   },
   "info": {
-    "description": "Contratos e exemplos ficticios da API01, operacoes autenticadas da API06, revisao humana da API07 e auditoria restrita da API08. RAG, OCR e workflows possuem integracoes e tarefas proprias.",
+    "description": "Contratos e exemplos ficticios da API01, operacoes autenticadas da API06, revisao humana da API07 e indicadores da API09. RAG, OCR e workflows possuem integracoes e tarefas proprias.",
     "title": "EduOrienta MT",
     "version": "0.1.0"
   },
@@ -2275,6 +2275,194 @@
         "summary": "Validar estrutura sem gravar ou executar a operacao",
         "tags": [
           "Contratos v1"
+        ]
+      }
+    },
+    "/api/v1/indicadores": {
+      "get": {
+        "operationId": "indicadores_api_v1_indicadores_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "inicio",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Inicio",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fim",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Fim",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "corte",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Corte",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoria",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Categoria"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categoria"
+            }
+          },
+          {
+            "in": "query",
+            "name": "situacao",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Situacao"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicadoresV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Indicadores",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/indicadores/visoes": {
+      "get": {
+        "operationId": "visoes_api_v1_indicadores_visoes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "inicio",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Inicio",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fim",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Fim",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "corte",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Corte",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoria",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Categoria"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categoria"
+            }
+          },
+          {
+            "in": "query",
+            "name": "situacao",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Situacao"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Visoes",
+        "tags": [
+          "Indicadores gerenciais"
         ]
       }
     },
