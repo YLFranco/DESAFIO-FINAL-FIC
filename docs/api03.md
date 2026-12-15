@@ -155,7 +155,7 @@ Conferir na resposta da API o ambiente `homologacao` e o SHA esperado. Repetir e
 O acesso inicial à interface e à administração do n8n usa somente túnel SSH para os serviços em loopback. No equipamento do operador, após confirmar o fingerprint, o comando abaixo encaminha as mesmas portas de homologação para `localhost`:
 
 ```powershell
-ssh -o KexAlgorithms=curve25519-sha256 -N -L 18501:127.0.0.1:18501 -L 15678:127.0.0.1:15678 root@IP_DA_VPS
+ssh -o KexAlgorithms=curve25519-sha256 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=CAMINHO_KNOWN_HOSTS_CONFERIDO" -i "CAMINHO_CHAVE_PRIVADA" -N -L 127.0.0.1:18501:127.0.0.1:18501 -L 127.0.0.1:15678:127.0.0.1:15678 root@IP_DA_VPS
 ```
 
 A opção `KexAlgorithms=curve25519-sha256` limita a negociação no **cliente OpenSSH 9.5 do Windows**, como ajuste de compatibilidade para falha de negociação/coleta de chave com `sntrup`. Se esse ajuste for necessário, usar o cliente SSH normal e a chave de host previamente conferida; não alterar os algoritmos aceitos pelo servidor. O comando mantém a sessão ocupada enquanto o túnel estiver em uso.

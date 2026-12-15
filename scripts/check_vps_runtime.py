@@ -6,9 +6,10 @@ e qualquer migracao explicita. Nao cria contas, nao migra bancos e nao imprime
 ambiente, respostas, configuracao ou logs privados.
 
 Sem --exercise-persistence, consulta somente healths, rede interna e bindings.
-Com a flag, cria quatro marcadores UUID ficticios, recria api/ui/n8n e confere
-persistencia. A limpeza remove apenas os arquivos exatos desta execucao, com
-conteudo conferido; nao remove volumes ou diretorios.
+Com a flag, cria quatro marcadores UUID ficticios para reiniciar e recriar
+api/ui/n8n, conferindo persistencia apos cada etapa. A limpeza remove apenas os
+arquivos exatos desta execucao, com conteudo conferido; nao remove diretorios
+ou volumes.
 
 Evidencia operacional local, nao aceite de HTTPS/VPS por outra rede, isolamento
 entre ambientes, restauracao, OCR/RAG ou workflows de negocio.
@@ -36,13 +37,13 @@ N8N_ROOT = "/home/node/.n8n"
 MAX_BODY = 64 * 1024
 
 # Os programas executam dentro dos containers, sem shell e sem dados privados.
-UI_NETWORK = """
+PYTHON_NETWORK = """
 import json, sys, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         raise ValueError('redirect')
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-for url in ('http://api:8000/health', 'http://n8n:5678/healthz/readiness'):
+for url in sys.argv[3:]:
     with opener.open(url, timeout=5) as response:
         raw = response.read(65537)
         if response.status != 200 or len(raw) > 65536:
@@ -238,7 +239,10 @@ class RuntimeCheck:
                 time.sleep(min(1, max(0, deadline - time.monotonic())))
         self.compose(["exec", "-T", "n8n", "node", "-e", N8N_NETWORK, self.commit, self.environment],
                      "rede interna n8n para API")
-        self.compose(["exec", "-T", "ui", "python", "-B", "-c", UI_NETWORK, self.commit, self.environment],
+        self.compose(["exec", "-T", "api", "python", "-B", "-c", PYTHON_NETWORK, self.commit, self.environment,
+                      "http://n8n:5678/healthz/readiness"], "rede interna API para n8n")
+        self.compose(["exec", "-T", "ui", "python", "-B", "-c", PYTHON_NETWORK, self.commit, self.environment,
+                      "http://api:8000/health", "http://n8n:5678/healthz/readiness"],
                      "rede interna UI para API e n8n")
 
     def require_mounts(self, containers: dict[str, str]) -> None:
@@ -267,6 +271,15 @@ class RuntimeCheck:
             for service in ("api", "n8n"):
                 attempted.append(service)
                 self.marker(service, "write", marker)
+            self.compose(["restart", "--timeout", "30", *SERVICES], "reinicio explicito dos tres servicos",
+                         timeout=self.timeout + 30)
+            self.health()
+            restarted = self.containers()
+            if restarted != containers:
+                raise RuntimeCheckError("Os containers mudaram durante o reinicio; esperados os mesmos IDs.")
+            self.require_mounts(restarted)
+            for service in attempted:
+                self.marker(service, "read", marker)
             self.compose(["up", "-d", "--no-deps", "--force-recreate", "--no-build", "--wait",
                           "--wait-timeout", str(self.timeout), *SERVICES], "recriacao explicita dos tres servicos",
                          timeout=self.timeout + 30)
@@ -296,9 +309,10 @@ def main(argv=None) -> int:
     parser.add_argument("--project-name", required=True, help="Projeto Compose explicito dos tres servicos ja iniciados.")
     parser.add_argument("--compose-file", "-f", action="append", type=Path, required=True,
                         help="Arquivo Compose local; repetir na mesma ordem do up inicial (base e overlay).")
-    parser.add_argument("--timeout", type=int, default=120, help="Prazo por etapa de health/recriacao: 1 a 600 segundos.")
+    parser.add_argument("--timeout", type=int, default=120,
+                        help="Prazo por etapa de health/reinicio/recriacao: 1 a 600 segundos.")
     parser.add_argument("--exercise-persistence", action="store_true",
-                        help="Autoriza criar quatro arquivos fixture, recriar api/ui/n8n e limpar apenas esses arquivos.")
+                        help="Autoriza criar quatro arquivos fixture, reiniciar e recriar api/ui/n8n e limpar so esses arquivos.")
     args = parser.parse_args(argv)
     try:
         if not sys.platform.startswith("linux"):
@@ -311,7 +325,7 @@ def main(argv=None) -> int:
         if args.exercise_persistence:
             check.exercise(containers)
         print("OK: tres healths, commit/ambiente, rede interna e portas de loopback conferidos."
-              + (" Persistencia conferida apos recriar os tres servicos; marcadores removidos."
+              + (" Persistencia conferida apos reiniciar e recriar os tres servicos; marcadores removidos."
                  if args.exercise_persistence else " Persistencia nao exercitada (flag ausente)."))
         return 0
     except (RuntimeCheckError, OSError, ValueError, TypeError):
