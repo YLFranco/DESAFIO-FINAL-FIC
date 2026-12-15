@@ -17,6 +17,7 @@ dependencies = [
   "Pillow==13.0.0",
   "pypdfium2==5.13.0",
   "pytesseract==0.3.13",
+  "openai==3.69.1",
 ]
 
 [tool.setuptools.packages.find]

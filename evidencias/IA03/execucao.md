@@ -1,0 +1,87 @@
+# Evidências — IA03 (Issue #12)
+
+Data: 14/12/2026, cerca de 20h55 (-04). Ambiente: WSL2, Python 3.12.3 (`.venv` do projeto), Tesseract 5.3.4.
+Branch `feat/12-ia03-audio-docx`, criada a partir de `origin/feat/11-ia02-extracao-pdf-ocr` em `08844f2`, que contém a
+correção P2 do PR #47. Empilhamento temporário aceito. Sem commit, push ou PR nesta etapa.
+
+## 1. DOCX — QA-ENT-05 (gabarito QA-EXP-05)
+
+| Item | Gabarito | Obtido |
+|---|---|---|
+| Texto | "Solicito conferência dos documentos para a matrícula escolar." (parágrafo 3) | `p3`, `corpo, parágrafo 3`, texto idêntico |
+| Serviço de teste | SED10 (tabela 1, linha 2) | `categoria_de_teste = "SED10"`, `corpo, tabela 1, linha 2, coluna 2 [t1:l2:c2]` |
+| Ciclo | 2027 (linha 3) | `ciclo = 2027`, `[t1:l3:c2]` |
+| Estudante de teste | EST-TESTE-001 (linha 4) | `estudante = "EST-TESTE-001"`, `[t1:l4:c2]` |
+| Estado | — | `concluida`, `hash_preservado = true`, sem alertas, `ExtracaoV1` válida, `pagina = null` |
+
+Ordem do corpo: `p1, p2, p3, t1`.
+
+## 2. Áudio — QA-ENT-02 (gabarito QA-EXP-02)
+
+| Execução | Resultado |
+|---|---|
+| Simulada (cliente falso, CI) | Fluxo completo: fixture autorizada pelo hash do servidor (`QA-ENT-02`), duração local 7,525 s, campos `servico_mencionado` e `ciclo` em `a_confirmar`, nenhum campo `estudante`. **Não equivale a transcrição real.** |
+| **Real controlada** | **PENDENTE.** Não havia `OPENAI_API_KEY` no ambiente nem credencial autorizada para esta execução. O teste `tests.test_ia03_audio.TestQAENT02Real` foi ignorado (skip) com esse motivo. |
+
+Comando para a execução real, quando houver credencial autorizada:
+
+```bash
+EDUORIENTA_ASR_EXTERNO=fixtures_ficticias OPENAI_API_KEY=<chave autorizada> \
+  .venv/bin/python -m unittest -v tests.test_ia03_audio.TestQAENT02Real
+```
+
+Critérios: conceitos `matrícula` e `2027` presentes, todos os campos `a_confirmar`, nenhum `EST-TESTE-*` no texto e
+nenhum gabarito enviado ao modelo (sem `prompt`).
+
+## 3. Testes
+
+| Conjunto | Resultado |
+|---|---|
+| `tests.test_ia03_docx` | 24 testes, OK |
+| `tests.test_ia03_audio` | 27 testes, OK (1 skip: execução real pendente) |
+| Suíte completa, `EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1 python -m unittest discover -s tests` | **407 testes, OK (skipped=1)**: os 356 anteriores mais 51 da IA03 |
+| `scripts/check_repository.py` | 74 arquivos Python conferidos |
+| `scripts/export_contracts.py --check` | 13 contratos v1.0.0 conferidos, sem alteração |
+| `tests/qa01/validar_offline.py` | 6 testes, OK |
+| `scripts/validar_acervo.py --estrutural` | OK |
+| `pip check` (`.venv`) | No broken requirements found |
+| `pip check` em venv limpo, só com `requirements.txt` (`--no-deps`) | No broken requirements found, `import openai, app` OK |
+
+Cobertura DOCX: QA-ENT-05, ordem entre parágrafos e tabelas (com `w:sdt`), células mescladas (horizontal e vertical),
+localizadores determinísticos sem página, valor ausente no elemento, documento vazio, arquivo vazio, assinatura
+inválida, ZIP truncado, XML malformado, membros duplicados (inclusive por caixa), nome `../`, limites (membros,
+descompactado, razão de compressão, profundidade, elementos, caracteres), DOCTYPE/entidades em UTF-8, UTF-16 com BOM,
+UTF-16BE sem BOM e DTD externo, codificação ISO-8859-1 recusada, objeto incorporado, macro (`vbaProject.bin` e `.docm`),
+relacionamento externo com `socket` bloqueado, revisão (`w:del`, `w:moveFrom` excluídos; `w:ins` incluído), campo
+não executado, cabeçalho com texto, formato declarado divergente, SHA e tamanho divergentes, arquivo ausente, arquivo
+corrompido, troca posterior de metadados e de ID, resultado aproveitável com integridade divergente e original alterado durante a leitura.
+
+Cobertura de áudio: segmentos válidos, segmentos inválidos (invertido, NaN, além da duração, tipo errado, sem texto,
+não objeto), trecho incerto e sem fala, resposta sem segmentos, resposta malformada, timeout com tentativas limitadas,
+limite de requisições, falha de conexão, autenticação sem repetição, erro inesperado do cliente, mapeamento das exceções
+do SDK, ausência de chave, SDK ausente, processamento externo desabilitado por padrão, anexo não autorizado mesmo com
+nome de fixture, valores da política diferentes de `fixtures_ficticias`, registro do servidor igual ao hash da fixture,
+áudio vazio, corrompido e não WAV, limites de duração e de bytes, formato declarado divergente, SHA e tamanho divergentes
+sem chamada ao provedor, arquivo ausente, troca posterior de metadados, ID e formato, resultado aproveitável com
+integridade divergente, origem `anexo_particular`, logs sem conteúdo sensível e parâmetros enviados sem metadados nem gabarito.
+
+## 4. Dependências
+
+`openai==3.69.1` **não estava instalado** no `.venv` do projeto (só havia versões 3.5 a 3.57 em outros projetos da máquina).
+O wheel `openai-3.69.1-py3-none-any.whl` foi obtido do PyPI (projeto `openai/openai-python`, SHA-256
+`ce440cf60d8b0725c9cfa0ca086c65eb76faeb98844a6d7a230bf22dfafb728f`) e instalado **somente no `.venv`**.
+
+Requires-Dist: `anyio<5,>=4.10.0`, `httpx2<3,>=2.12.0`, `jiter<1,>=0.16.0`, `pydantic>=1.10.13,<3`, `sniffio`,
+`typing-extensions<5,>=4.14`. Pacotes novos: `openai 3.69.1`, `httpx2 2.18.1`, `httpcore2 2.18.1`, `jiter 0.19.0`,
+`sniffio 1.3.1` e `truststore 0.10.5`. Nenhuma versão existente foi alterada (diff de `pip freeze`). A API usada
+(`audio.transcriptions.create` com `timestamp_granularities`, exceções `APITimeoutError`/`APIConnectionError`/
+`RateLimitError`/`AuthenticationError`/`PermissionDeniedError`/`APIStatusError` e `OpenAI(max_retries=0)`) foi conferida no SDK instalado.
+`requirements.txt` recebeu a seção IA03 com as seis versões fixadas, e `pyproject.toml` recebeu `openai==3.69.1`.
+
+## 5. Pendências
+
+- Execução real da QA-ENT-02 (credencial autorizada).
+- Build da imagem Docker com a nova dependência não executado localmente; o CI fará o build.
+- Integração com API05/API06 (rotas e autorização de acesso ao anexo) não implementada. Envio de anexos reais desabilitado.
+- Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").
+- Áudio: apenas WAV PCM nesta entrega.
