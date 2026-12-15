@@ -16,3 +16,15 @@ starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.56.0
+
+# IA02: extração PDF e OCR local, incluindo dependências transitivas.
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+packaging==26.4
+pdfminer.six==20260107
+pdfplumber==0.11.10
+Pillow==13.0.0
+pycparser==3.12
+pypdfium2==5.13.0
+pytesseract==0.3.13
