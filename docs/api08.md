@@ -1,9 +1,9 @@
 # API08 — auditoria restrita e retomada de etapas SQL
 
-Refs #23. Entrega de biblioteca persistente e fábrica HTTP para revisão.
-Depende da identidade #8 para montar as rotas e do workflow #17 para executar
-o fluxo real de agente/n8n. O PR deve permanecer draft enquanto essas
-integrações não forem verificadas. Esta entrega não conclui os workflows.
+Refs #23. Entrega de biblioteca persistente e consultas HTTP restritas. A branch
+integra a autenticação #8 e a revisão #13, com rotas montadas e testadas usando
+sessões Bearer reais. A execução no fluxo de agente/n8n ainda depende da #17;
+o PR permanece draft até essa integração. Esta entrega não conclui os workflows.
 
 ## Interface interna
 
@@ -109,8 +109,9 @@ instance.include_router(build_audit_router(actor, database))
 
 Consulta revalida perfil na sessão e no cadastro SQL ativo. Cidadão e
 curador não recebem a auditoria. Não existe endpoint HTTP de gravação,
-execução, aprovação ou liberação. Nenhum contrato v1, `main.py` ou
-configuração é alterado por esta branch. Paginação: `apos_id` exclusivo,
+execução, aprovação ou liberação. Os schemas de dados v1 são preservados;
+`main.py` monta as consultas e o OpenAPI as documenta. A configuração vem da
+dependência API06, sem nova opção própria da auditoria. Paginação: `apos_id` exclusivo,
 `limite` entre 1 e 100, ordenação estável por ID. Resultado `{eventos: [...]}`.
 
 ## Limite da retomada e integração pendente
@@ -130,6 +131,11 @@ pendência e instante dos eventos de domínio para métricas de atendimento;
 
 ## Verificação e referências
 
+Na árvore integrada com API06/API07, a suíte local executou 379 testes sem
+falhas, com 44 skips por dependências opcionais da interface ausentes no host.
+O CI Linux deverá exercer a suíte com essas dependências instaladas. Os
+contratos e o OpenAPI gerado são conferidos separadamente antes do PR.
+
 ```powershell
 python -m unittest tests.test_audit tests.test_audit_http -v
 python scripts/export_contracts.py --check
@@ -140,8 +146,9 @@ atômicos, callback com falha após flush, rollback de checkpoint interrompido,
 bloqueio de commit indevido, reenvio, conflito de entrada/contexto,
 concorrência, reinício e retomada por etapa, referências gerenciais,
 paginação, campos privados recusados, exceções sanitizadas, perfis e ausência
-de POST. As dependências HTTP são fixtures explícitas; sessões Bearer reais
-devem ser verificadas ao integrar #8.
+de POST. Além das factories com identidades fictícias, um teste separado usa
+login e sessões Bearer reais da API06 para conferir o isolamento das consultas
+individuais e gerenciais na aplicação montada. Isso não comprova operação na VPS.
 
 Materiais locais conferidos:
 

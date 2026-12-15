@@ -1,1 +1,1 @@
-"""Servicos operacionais; montagem HTTP depende da identidade autenticada."""
+"""Operacoes autenticadas do aplicativo; agentes nao recebem privilegios humanos."""
