@@ -2,7 +2,7 @@
 
 O CI valida cada PR e push em `release`/`main`. Somente depois dos checks **Testes e validacoes** e **Container e persistencia** passarem, um push em `release` pode publicar em **homologacao**; um push em `main` pode publicar em **producao**. O deploy vem desativado. A equipe ainda não dispõe da VPS, conforme informado em 13/12/2026.
 
-O pacote atual publica a API mínima de contratos e `/health`. Streamlit, n8n, índice Chroma, banco e anexos privados serão integrados nas tarefas correspondentes. A simulação no runner não equivale ao aceite de infraestrutura, HTTPS externo, RAG, homologação ou produção. As issues #6 e #14 continuam abertas até as verificações reais.
+O deploy automatizado atual opera somente o serviço API, que já inclui persistência, autenticação, revisão e indicadores. A composição manual API/Streamlit/n8n e seus volumes está descrita em [api03.md](api03.md), com o overlay `deploy/compose.vps.yml`. O CD ainda precisa ser ampliado na #14 para publicar e recuperar os três serviços. A simulação no runner não equivale ao aceite de HTTPS externo, RAG ou produção. As issues #6 e #14 continuam abertas até as verificações reais; a instalação de proxy HTTPS fora das aulas não foi autorizada.
 
 ## Ativação após preparar a VPS
 
@@ -23,7 +23,7 @@ O workflow reutilizável `deploy.yml` só aceita pushes e confere a combinação
 
 O script constrói a imagem `eduorienta-api:<commit>` antes da troca se ela ainda não existe. Uma imagem existente do mesmo commit é reutilizada, inclusive na promoção de homologação para produção na mesma VPS. Isso preserva o artefato e impede sobrescrever a imagem de retorno ao repetir uma publicação. O projeto Compose é estável por ambiente e substitui somente o serviço `api`. `/health` precisa confirmar `status=ok`, ambiente e commit esperados. Apenas após essa verificação, `state.json` registra `current` e `previous`. `manifest.json` guarda commit, imagem e SHA-256 de cada export n8n presente no pacote. Isso identifica os exports versionados; sua importação na instância n8n ainda será implementada com esses workflows.
 
-Os diretórios `shared/data` e `shared/logs` são montados fora da release. Não há `down -v`, exclusão de volumes ou limpeza automática de releases/imagens. O contêiner executa como UID 10001, com raiz somente leitura, sem capabilities e porta publicada apenas em `127.0.0.1`. Na API atual os diretórios são infraestrutura reservada, sem banco ou gravação operacional implementados.
+Os diretórios `shared/data` e `shared/logs` são montados fora da release. Não há `down -v`, exclusão de volumes ou limpeza automática de releases/imagens. O contêiner executa como UID 10001, com raiz somente leitura, sem capabilities e porta publicada apenas em `127.0.0.1`. O banco operacional já está implementado; a migração é uma operação administrativa explícita. No overlay da #6, anexos usam `shared/private`, o índice tem reserva em `shared/chroma` e o n8n usa `shared/n8n`, com segredos externos ao Git e volumes separados por ambiente.
 
 ## Falha e retorno de versão
 

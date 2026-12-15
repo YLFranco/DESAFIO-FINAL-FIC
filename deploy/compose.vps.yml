@@ -1,0 +1,92 @@
+# Overlay: usar junto de deploy/compose.yml, com --project-name por ambiente.
+# Migração e provisionamento de contas são operações administrativas explícitas.
+services:
+  api:
+    user: "10001:10001"
+    environment:
+      EDUORIENTA_DATABASE_PATH: /app/data/operacional.sqlite3
+      EDUORIENTA_PRIVATE_PATH: /app/private
+    volumes:
+      - ${SHARED_DIR:?diretorio persistente obrigatorio}/private:/app/private
+      # Reserva persistente para a projeção institucional; não inicia um serviço Chroma.
+      - ${SHARED_DIR:?diretorio persistente obrigatorio}/chroma:/app/index
+    networks:
+      - default
+
+  ui:
+    image: eduorienta-ui:${APP_COMMIT:?commit obrigatorio}
+    build:
+      context: ..
+      dockerfile: Dockerfile.ui
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      EDUORIENTA_APP_ENV: ${APP_ENV:?ambiente obrigatorio}
+      EDUORIENTA_API_URL: http://api:8000
+      EDUORIENTA_API_TIMEOUT: "5"
+      EDUORIENTA_UI_PERFIS_DEMO: "false"
+      HOME: /tmp
+    ports:
+      - "127.0.0.1:${UI_PORT:?porta da interface obrigatoria}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health',timeout=3); assert r.status==200"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  n8n:
+    image: ${N8N_IMAGE:?imagem n8n com versao exata obrigatoria}
+    user: "1000:1000"
+    restart: unless-stopped
+    env_file:
+      - path: ${N8N_ENV_FILE:?caminho absoluto do arquivo secreto n8n obrigatorio}
+        required: true
+    environment:
+      TZ: America/Cuiaba
+      GENERIC_TIMEZONE: America/Cuiaba
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_LOG_LEVEL: warn
+      N8N_LOG_OUTPUT: console
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${N8N_PORT:?porta n8n obrigatoria}:5678"
+    volumes:
+      - ${SHARED_DIR:?diretorio persistente obrigatorio}/n8n:/home/node/.n8n
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - default
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz', {signal: AbortSignal.timeout(3000)}).then(r => {if (!r.ok) process.exit(1)}).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+# O nome efetivo inclui o projeto Compose, isolando homologação e produção.
+# Bridge comum permite resolução api/ui/n8n e saída para integrações autorizadas.
+networks:
+  default:
+    driver: bridge

@@ -10,6 +10,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt \
     && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --no-create-home app
 COPY app ./app
+COPY scripts/manage_database.py scripts/provisionar_usuario.py ./scripts/
 USER 10001:10001
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
