@@ -13,18 +13,19 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 import json
 from pathlib import Path
 from typing import Literal, MutableMapping, Protocol
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
 from app.contracts.v1 import IndicadoresV1
 from app.contracts.v1.enums import Categoria, DecisaoRevisao, Situacao
 from app.contracts.v1.models import MedianaV1, TaxaV1
-from ui.acompanhamento import FUSO_CUIABA
 
+FUSO_CUIABA = ZoneInfo("America/Cuiaba")
 RAIZ = Path(__file__).resolve().parents[1]
 ARQUIVO_GERAL = RAIZ / "app" / "examples" / "v1" / "indicadores.json"
 ARQUIVO_RECORTES = Path(__file__).resolve().parent / "dados" / "ui06_recortes.json"
@@ -110,6 +111,19 @@ class FalhaCarga(Exception):
     """Os indicadores nao puderam ser lidos ou nao correspondem ao recorte pedido."""
 
 
+def conferir_recorte(indicadores: IndicadoresV1, filtros: Filtros) -> None:
+    """Confere os instantes de início inclusivo e fim exclusivo definidos pelos filtros."""
+    recorte = indicadores.recorte
+    esperado = tuple(
+        datetime.combine(dia, time.min, FUSO_CUIABA).astimezone(UTC)
+        for dia in (filtros.inicio, filtros.fim)
+    )
+    recebido = (recorte.inicio, recorte.fim)
+    if (recebido != esperado or recorte.fuso != FUSO_CUIABA.key
+            or (recorte.categoria, recorte.situacao) != (filtros.categoria, filtros.situacao)):
+        raise FalhaCarga("Os indicadores recebidos são de outro recorte. Confira o período e os filtros solicitados.")
+
+
 class FonteIndicadores(Protocol):
     def consultar(self, filtros: Filtros) -> IndicadoresV1:
         """Indicadores ja calculados pela API para o recorte pedido."""
@@ -180,8 +194,7 @@ def consultar(fonte: FonteIndicadores, filtros: Filtros) -> IndicadoresV1:
                        else IndicadoresV1.model_validate(resposta))
     except ValidationError as erro:
         raise FalhaCarga("Os indicadores recebidos não seguem o contrato IndicadoresV1.") from erro
-    if filtros_do_recorte(indicadores) != filtros:
-        raise FalhaCarga("Os indicadores recebidos são de outro recorte e não foram exibidos.")
+    conferir_recorte(indicadores, filtros)
     return indicadores
 
 
@@ -388,6 +401,7 @@ CHAVE_SOLICITACOES = "ui06_solicitacoes"
 def solicitar_minuta(estado: MutableMapping, usuario_id: str, filtros: Filtros, ind: IndicadoresV1,
                      agora=lambda: datetime.now(FUSO_CUIABA)) -> SolicitacaoMinuta:
     """Registra a previa na sessao com copias profundas dos filtros e dos indicadores exibidos."""
+    conferir_recorte(ind, filtros)
     anteriores = list(estado.get(CHAVE_SOLICITACOES, []))
     item = SolicitacaoMinuta(
         numero=len(anteriores) + 1, solicitada_em=agora(), solicitante_id=usuario_id,

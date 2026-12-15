@@ -13,7 +13,6 @@ import streamlit as st
 
 from app.contracts.v1.enums import Categoria, Situacao
 from ui import dashboard as dsh
-from ui.acompanhamento import FUSO_CUIABA
 from ui.conexao import FalhaConexao
 from ui.sessao import usuario_atual
 
@@ -43,7 +42,7 @@ EIXO = {"labelColor": "#5E6D83", "titleColor": "#5E6D83", "gridColor": "#DFE5F0"
 
 
 def data_hora(valor) -> str:
-    return valor.astimezone(FUSO_CUIABA).strftime("%d/%m/%Y %H:%M")
+    return valor.astimezone(dsh.FUSO_CUIABA).strftime("%d/%m/%Y %H:%M")
 
 
 # --- Filtros --------------------------------------------------------------------------------
