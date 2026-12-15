@@ -49,6 +49,8 @@ pacote com a biblioteca padrão dá controle sobre todas as barreiras abaixo, se
   verticais com `origem=(linha, coluna)`. Um campo que aponte para continuação é recusado. `gridBefore` é respeitado.
 - Texto bruto (concatenação literal) e texto tratado (NFC, espaços normalizados) mantidos separadamente.
 - Revisões: `w:del`, `w:delText` e `w:moveFrom` **excluídos**; `w:ins` e `w:moveTo` incluídos com alerta.
+- Linhas excluídas (`w:trPr/w:del`) e células excluídas (`w:tcPr/w:cellDel`) não são lidas, inclusive em tabelas aninhadas. A linha excluída
+  continua contando na numeração, portanto as vigentes mantêm o localizador original. Uma célula excluída nunca serve de origem de mescla.
 - Campos: código (`w:instrText`) nunca entra no texto e nunca é executado; usa-se o último resultado armazenado, com alerta.
 
 ### Barreiras
@@ -78,19 +80,31 @@ Nome enviado: `audio.wav`; MIME `audio/wav`. O nome original, o protocolo e o ID
 Temperatura zero reduz a variação, mas **não garante exatidão**: todo segmento fica `a_confirmar`
 (ou `ilegivel` quando as métricas indicam ausência de fala) e os campos só aceitam `a_confirmar`/`ilegivel`.
 
-### Depreciação do `whisper-1`
-A equipe registrou que o `whisper-1` está em processo de depreciação pelo provedor. A própria aula 5
-mostra que os sucessores (`gpt-4o-mini-transcribe`, `gpt-transcribe`) recusam `verbose_json` e,
-portanto, **não devolvem segmentos temporizados**, que são exigidos pelo contrato (`inicio_segundos`/`fim_segundos`).
-A substituição futura exige: (a) consultar a data oficial de desativação na página de
-depreciações do provedor antes de qualquer uso em produção; (b) escolher um modelo sucessor que entregue
-marcações temporais, ou segmentar o áudio localmente para obter os intervalos; (c) trocar apenas
-`PARAMETROS_PROVEDOR`/`ClienteOpenAITranscricao`, mantendo as barreiras e o contrato.
+### Depreciação do `whisper-1` e alternativas
+Consulta em 15/12/2026 à documentação oficial ([depreciações](https://developers.openai.com/api/docs/deprecations),
+[guia de transcrição](https://developers.openai.com/api/docs/guides/speech-to-text) e
+[gpt-transcribe](https://developers.openai.com/api/docs/models/gpt-transcribe)):
+
+| Modelo | Desligamento | Intervalos temporais |
+|---|---|---|
+| `whisper-1` (atual) | 26/02/2027 | Sim, por segmento ou palavra. É o único que aceita `timestamp_granularities` |
+| `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` | 26/02/2027 | Não; `json` é o único formato de resposta |
+| `gpt-4o-transcribe-diarize` | 26/02/2027 | Sim, por falante (`diarized_json`). Sai na mesma data, portanto não serve de destino |
+| `gpt-transcribe` (substituto recomendado) | Não anunciado | **Não documentados.** Os exemplos oficiais devolvem só texto e idiomas |
+
+**Compatibilidade do `gpt-transcribe`.** Não é troca direta: o parâmetro de idioma passa a ser `languages`, e a resposta documentada não traz
+segmentos nem métricas. Com o adaptador atual, o resultado seria `sem_segmentos` e nenhum campo poderia ser localizado.
+O caminho possível sem inventar intervalo é segmentar o áudio localmente e usar como origem o intervalo **medido** de cada trecho enviado. Em um áudio
+curto como a QA-ENT-02, é o arquivo inteiro, de 0 a 7,525 s, exatamente o localizador previsto no gabarito QA-EXP-02. Sem métricas, a
+classificação `incerta`/`sem_fala` precisaria de outro critério. A migração não foi feita e depende do resultado da execução proposta em
+`evidencias/IA03/execucao.md`, seção 7.
 
 ### Ordem das barreiras (nenhuma chamada externa antes de todas)
 1. Formato declarado `audio` e vínculo do anexo (protocolo, formato, hash e tamanho guardados em `vinculo_anexo`).
 2. Leitura limitada (≤ 25 MB), com SHA-256 e tamanho observados comparados aos declarados.
-3. Formato real: WAV (RIFF/WAVE) PCM, 1 ou 2 canais, 8 a 48 kHz, com amostras; duração ≤ 600 s. Outros formatos são recusados nesta entrega.
+3. Formato real: WAV (RIFF/WAVE) PCM, 1 ou 2 canais, 8 a 48 kHz; duração ≤ 600 s. Todas as amostras declaradas precisam existir: um
+   arquivo truncado é `audio_corrompido`. WAV íntegro em codificação conhecida fora do PCM (IEEE float, A-law, mu-law, ADPCM, MP3) é
+   `formato_audio_nao_suportado`. Codificação desconhecida ou estrutura incompleta continua `audio_corrompido`.
 4. **Autorização do servidor** (`PoliticaProcessamentoExterno`): desabilitada por padrão. Com
    `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias`, só sai do servidor o áudio cujo **SHA-256 observado**
    consta do registro `FIXTURES_FICTICIAS` (hoje só a QA-ENT-02). Nome, MIME ou qualquer campo enviado pelo usuário
@@ -103,8 +117,18 @@ marcações temporais, ou segmentar o áudio localmente para obter os intervalos
 Texto bruto e tratado preservados. Segmentos com início/fim não numéricos, invertidos, fora da duração
 local (+0,5 s de tolerância), fora de ordem ou sem texto são **descartados** (`segmento_invalido`) e
 nunca reconstruídos. Sem segmentos válidos → `sem_segmentos` (`parcial`), e nenhum campo pode ser
-localizado. Resposta sem `text` ou com tipos inesperados → `provedor_resposta_malformada`.
+localizado. Sem nenhum trecho com fala utilizável → `sem_fala_utilizavel`: estado `falha` quando não há texto nem segmentos, `parcial`
+quando há segmentos ilegíveis com intervalo real. Resposta sem `text` ou com tipos inesperados → `provedor_resposta_malformada`.
 Métricas (`avg_logprob`, `no_speech_prob`, `compression_ratio`) só classificam o trecho como `incerta`/`sem_fala`.
+
+### Evidência textual dos campos
+O adaptador recusa, com `ValueError`:
+- campo `a_confirmar` apoiado em segmento `ilegivel`; nesse caso só cabe campo `ilegivel`, com valor nulo;
+- valor que não conste do texto do segmento de origem, como sequência de palavras inteiras.
+
+A comparação ignora caixa, acentos, pontuação e espaços, e converte números por extenso até 999 999 ("dois mil e vinte e sete" = 2027) e
+separador de milhar. Não corrige erros de reconhecimento nem infere sinônimos: "27" não é aceito a partir de "2027", e um número
+dividido entre dois segmentos não fundamenta o valor completo. Constar do texto não confirma o valor: ele segue `a_confirmar`.
 
 ### Privacidade e logs
 Os logs (`eduorienta.ia03.audio`) registram apenas o ID da execução, o tipo de falha, o número da tentativa, o
@@ -131,7 +155,7 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   O teste verifica os conceitos `matrícula` e `2027`, os estados `a_confirmar` e a ausência de identificação
   inventada do estudante. Sem credencial, o teste é ignorado.
   **Resultado em 15/12/2026: reprovado.** Detalhes em `evidencias/IA03/execucao.md`, seção 6. O critério não foi afrouxado e o gabarito
-  não foi enviado como `prompt`.
+  não foi enviado como `prompt`. O teste agora registra texto, segmentos, métricas e parâmetros antes das asserções.
 
 - **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
   armazenamento privado reais em diretório temporário, com as fixtures QA-ENT-02 e QA-ENT-05. O provedor é simulado e a
@@ -170,7 +194,9 @@ oficial é WAV. A solução proporcional tem três partes, e só a primeira foi 
 
 Restringir a API06 a WAV não é recomendado: impediria guardar um original que o revisor consegue ouvir.
 
-## 7. Nova tentativa após falha persistida (a alinhar com o Dev 3)
+## 7. Decisões que dependem da equipe (a alinhar com o Dev 3)
+
+### 7.1 Nova tentativa após falha persistida
 
 **Comportamento atual.** `extracoes` tem unicidade em (`anexo_id`, `versao`). Os adaptadores usam `versao` como versão fixa do extrator
 (IA02: 3; IA03 e DAT01: 1) e cada execução gera um `id` novo. Assim, o primeiro resultado gravado, mesmo `falha`, bloqueia os
@@ -195,7 +221,27 @@ Decisões pedidas ao Dev 3: (1) adotar A ou B; (2) nome e conteúdo do evento de
 Para a opção A, são passageiras: `provedor_timeout`, `provedor_falha_conexao`, `provedor_limite_requisicoes`, `provedor_erro_provedor`,
 `provedor_credencial_invalida`, `credencial_ausente`, `dependencia_ausente` e `processamento_externo_desabilitado`. As três
 últimas e a credencial inválida dependem de correção do servidor, sem repetição automática. Falhas de formato, integridade e limites são definitivas
-para o mesmo arquivo e extrator.
+para o mesmo arquivo e extrator. `sem_fala_utilizavel` também é definitiva e pede escuta humana.
+
+### 7.2 Metadados técnicos da transcrição
+**Situação.** `ExtracaoV1` guarda método, campos, intervalos, alertas e erro. Parâmetros, versão do SDK, duração, tentativas, métricas por segmento
+e a transcrição integral existem só em memória e se perdem ao fim da execução. Não é possível auditar depois por que um trecho ficou incerto.
+
+**Proposta.** (A, recomendada agora) O orquestrador grava no evento `extracao_registrada` um resumo técnico **sem texto**: modelo, parâmetros, SDK,
+duração, número de tentativas e contagem de segmentos por qualidade. Não exige migração nem mudança do contrato v1. (B, posterior) Guardar o
+artefato completo na raiz privada, como `persistir_anexo` da IA02. Contém a fala da pessoa, portanto exige regra de acesso e retenção.
+
+**Decisão pedida:** o Dev 3 aceita as chaves novas em `detalhes` do evento e a auditoria (API08) pode exibi-las?
+
+### 7.3 Disparo da extração após o upload
+**Situação.** O upload guarda o anexo e termina. Nada chama IA02, IA03 ou DAT01 na aplicação.
+
+**Proposta.** Um serviço interno único, `processar_anexo`, escrito pelo Dev 2, com a sequência da seção 4 e escolha do extrator pelo formato. O Dev 3
+decide o ponto de chamada: recomenda-se uma tarefa em segundo plano do FastAPI, agendada depois do commit do upload, e uma rota autenticada para
+repetir. A falha da extração não pode desfazer nem atrasar o upload. Antes de extrair, consultar se já existe resultado para o anexo. Depende da
+decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira falha passageira.
+
+**Decisão pedida:** responsável e prazo, ponto de chamada e se o resultado aparece para o cidadão ou só para o revisor.
 
 ## 8. Dependências
 - DOCX: nenhuma (biblioteca padrão).

@@ -18,6 +18,7 @@ import logging
 import math
 import os
 import re
+import struct
 import time
 import unicodedata
 import wave
@@ -50,6 +51,8 @@ FIXTURES_FICTICIAS = {
 }
 NOME_ENVIO = "audio.wav"  # nunca o nome original
 MIME_ENVIO = "audio/wav"
+CODIFICACOES_WAV = {2: "ADPCM", 3: "IEEE float", 6: "A-law", 7: "mu-law", 0x11: "IMA ADPCM", 0x55: "MP3"}
+SUFIXO_GUID_WAV = bytes.fromhex("000000001000800000aa00389b71")  # WAVE_FORMAT_EXTENSIBLE
 VAR_POLITICA = "EDUORIENTA_ASR_EXTERNO"
 VAR_CHAVE = "OPENAI_API_KEY"
 
@@ -139,6 +142,29 @@ def _contem_mp3_ou_m4a(dados):
         or dados[4:8] == b"ftyp")
 
 
+def _wav_nao_pcm_integro(dados):
+    """Codificação WAV conhecida, fora do PCM, com ``fmt`` e ``data`` completos; senão ``None``."""
+    pos, fmt, tamanho_audio = 12, None, None
+    while pos + 8 <= len(dados):
+        nome, tamanho = dados[pos:pos + 4], int.from_bytes(dados[pos + 4:pos + 8], "little")
+        corpo = pos + 8
+        if corpo + tamanho > len(dados):
+            return None
+        if nome == b"fmt " and tamanho >= 16:
+            fmt = dados[corpo:corpo + tamanho]
+        elif nome == b"data":
+            tamanho_audio = tamanho
+        pos = corpo + tamanho + (tamanho & 1)
+    if fmt is None or not tamanho_audio:
+        return None
+    codigo, canais, taxa, _, bloco = struct.unpack("<HHIIH", fmt[:14])
+    if codigo == 0xFFFE and len(fmt) >= 40 and fmt[26:40] == SUFIXO_GUID_WAV:
+        codigo = int.from_bytes(fmt[24:26], "little")
+    if not canais or not taxa or not bloco or tamanho_audio % bloco:
+        return None
+    return CODIFICACOES_WAV.get(codigo)
+
+
 def _validar_wav(dados, limites):
     if _contem_mp3_ou_m4a(dados):
         raise _nao_suportado("Assinatura de MP3 ou M4A: a transcrição automática aceita somente WAV PCM.")
@@ -147,15 +173,17 @@ def _validar_wav(dados, limites):
     try:
         with wave.open(BytesIO(dados)) as w:
             canais, largura, taxa, quadros = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-            amostra = w.readframes(min(quadros, taxa))
+            lidos = len(w.readframes(quadros))
     except (wave.Error, EOFError):
+        codificacao = _wav_nao_pcm_integro(dados)
+        if codificacao:
+            raise _nao_suportado(f"WAV em codificação {codificacao}: a transcrição aceita somente PCM.") from None
         raise AnexoRecusado("audio_corrompido", "WAV corrompido ou em codificação não suportada.") from None
     if not (1 <= canais <= 2 and largura in {1, 2, 3, 4} and 8000 <= taxa <= 48000):
         raise _nao_suportado("Canais, amostra ou taxa do WAV fora do suportado (1 ou 2 canais, 8 a 48 kHz).")
-    if quadros == 0 or not amostra:
+    if quadros == 0 or not lidos:
         raise AnexoRecusado("audio_vazio", "WAV sem amostras de áudio.")
-    esperado = quadros * canais * largura
-    if esperado > len(dados):
+    if lidos != quadros * canais * largura:
         raise AnexoRecusado("audio_corrompido", "WAV declara mais amostras do que contém.")
     duracao = quadros / taxa
     if duracao > limites.duracao_s:
@@ -171,6 +199,10 @@ def _tratar(texto):
 
 def _numero(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _tem_fala(texto):
+    return any(c.isalnum() for c in texto)
 
 
 def _qualidade(seg):
@@ -210,17 +242,21 @@ def _interpretar(doc, resposta, limites):
             id=f"s{len(doc.segmentos) + 1}", ordem=len(doc.segmentos) + 1, inicio_s=float(inicio),
             fim_s=float(min(fim, doc.duracao_local_s)),
             texto_bruto=bruto, texto_tratado=tratado, qualidade=qualidade, metricas=metricas,
-            confirmacao="ilegivel" if qualidade == "sem_fala" or not tratado else "a_confirmar"))
+            confirmacao="ilegivel" if qualidade == "sem_fala" or not _tem_fala(tratado) else "a_confirmar"))
     if segmentos and len(segmentos) > limites.segmentos:
         doc.diagnosticos.append(problema("limite_segmentos", "Segmentos acima do limite foram ignorados."))
     if descartados:
         doc.diagnosticos.append(problema("segmento_invalido",
                                          f"{descartados} segmento(s) com intervalo ou texto inválido descartado(s); "
                                          "nenhum intervalo foi reconstruído."))
-    if not doc.segmentos and doc.texto_tratado:
+    tem_texto = _tem_fala(doc.texto_tratado)
+    if (doc.segmentos or not tem_texto) and not any(s.confirmacao == "a_confirmar" for s in doc.segmentos):
+        doc.diagnosticos.append(problema("sem_fala_utilizavel",
+                                         "Nenhum trecho com fala utilizável. Encaminhe para escuta humana."))
+    elif not doc.segmentos:
         doc.diagnosticos.append(problema("sem_segmentos",
                                          "Transcrição sem segmentos temporais válidos; trechos não localizáveis."))
-    if not doc.texto_tratado:
+    if not tem_texto:
         doc.alertas.append("O provedor não reconheceu fala no áudio.")
     if any(s.qualidade != "reconhecivel" for s in doc.segmentos):
         doc.alertas.append("Há trechos com transcrição incerta ou sem fala, a confirmar.")
@@ -291,7 +327,10 @@ def transcrever_anexo(caminho, anexo, *, politica=None, cliente=None, fabrica_cl
         log.info("ia03.audio envio_externo execucao=%s fixture=%s bytes=%d", doc.execucao_id,
                  doc.fixture_autorizada, doc.tamanho_bytes)
         _interpretar(doc, _chamar(doc, cliente, dados, limites, dormir), limites)
-        doc.estado = "parcial" if doc.diagnosticos else "concluida"
+        if not doc.segmentos and not _tem_fala(doc.texto_tratado):
+            doc.estado = "falha"  # nada foi extraído; segmentos ilegíveis, com intervalo real, ficam "parcial"
+        else:
+            doc.estado = "parcial" if doc.diagnosticos else "concluida"
     except (AnexoRecusado, OSError) as exc:
         _limpar(doc)()
         registrar_recusa(doc, exc)
@@ -307,6 +346,75 @@ def transcrever_anexo(caminho, anexo, *, politica=None, cliente=None, fabrica_cl
     return finalizar(doc, caminho, limites.bytes_audio, _limpar(doc))
 
 
+# --------------------------------------------------------------------------- evidência textual
+
+_UNIDADES = {n: i for i, n in enumerate("zero um dois tres quatro cinco seis sete oito nove dez onze doze treze "
+                                        "quatorze quinze dezesseis dezessete dezoito dezenove".split())}
+_UNIDADES.update(uma=1, duas=2, catorze=14)
+_DEZENAS = {n: i * 10 for i, n in enumerate("vinte trinta quarenta cinquenta sessenta setenta oitenta noventa".split(), 2)}
+_CENTENAS = {n: i * 100 for i, n in enumerate("cento duzentos trezentos quatrocentos quinhentos seiscentos setecentos "
+                                              "oitocentos novecentos".split(), 1)}
+
+
+def _menor_que_mil(p, i):
+    """Lê um número por extenso abaixo de mil a partir de ``p[i]``; devolve ``(valor, próximo)`` ou ``None``."""
+    def apos_e(j):
+        return p[j + 1] if j + 1 < len(p) and p[j] == "e" else None
+
+    if i >= len(p):
+        return None
+    if p[i] == "cem":
+        return 100, i + 1
+    total, teto = 0, 1000
+    atual, avanco = p[i], 1
+    while atual is not None:
+        if atual in _CENTENAS and teto == 1000:
+            total, teto = total + _CENTENAS[atual], 100
+        elif atual in _DEZENAS and teto >= 100:
+            total, teto = total + _DEZENAS[atual], 10
+        elif atual in _UNIDADES and _UNIDADES[atual] < min(teto, 20) and (teto == 1000 or _UNIDADES[atual]):
+            return total + _UNIDADES[atual], i + avanco
+        else:
+            break
+        i, avanco = i + avanco, 2
+        atual = apos_e(i)
+    return (total, i) if teto < 1000 else None
+
+
+def _palavras(texto):
+    """Palavras sem acento nem caixa; números por extenso e com separador de milhar viram algarismos."""
+    plano = "".join(c for c in unicodedata.normalize("NFKD", texto.casefold()) if not unicodedata.combining(c))
+    p = [t.replace(".", "") if re.fullmatch(r"[1-9][0-9]{0,2}(?:\.[0-9]{3})+", t) else t
+         for t in re.findall(r"[0-9]+(?:[.,][0-9]+)+|[^\W_]+", plano)]
+    saida, i = [], 0
+    while i < len(p):
+        lido = (1, i) if p[i] == "mil" else _menor_que_mil(p, i)
+        if lido is None:
+            saida.append(p[i])
+            i += 1
+            continue
+        valor, fim = lido
+        if valor and fim < len(p) and p[fim] == "mil":
+            valor, fim = valor * 1000, fim + 1
+            resto = _menor_que_mil(p, fim + (fim < len(p) and p[fim] == "e"))
+            if resto and resto[0]:
+                valor, fim = valor + resto[0], resto[1]
+        # "um"/"uma" isolado costuma ser artigo, não quantidade.
+        saida.append(p[i] if p[i:fim] in (["um"], ["uma"]) else str(valor))
+        i = fim
+    return saida
+
+
+def _fundamentado(valor, texto):
+    """O valor consta do texto, como sequência de palavras inteiras, após normalização legítima."""
+    if isinstance(valor, bool) or not isinstance(valor, (str, int)):
+        return False
+    procurado = [str(valor)] if isinstance(valor, int) else _palavras(valor)
+    palavras = _palavras(texto)
+    return bool(procurado) and any(palavras[i:i + len(procurado)] == procurado
+                                   for i in range(len(palavras) - len(procurado) + 1))
+
+
 # --------------------------------------------------------------------------- contrato v1
 
 def adaptar_anexo_audio(doc, anexo, campos=()):
@@ -319,6 +427,10 @@ def adaptar_anexo_audio(doc, anexo, campos=()):
             raise ValueError("Segmento de origem inexistente; intervalo não é inventado.")
         if c.estado not in {EstadoCampo.A_CONFIRMAR, EstadoCampo.ILEGIVEL}:
             raise ValueError("Conteúdo de ASR exige estado a_confirmar ou ilegivel.")
+        if seg.confirmacao == "ilegivel" and c.estado != EstadoCampo.ILEGIVEL:
+            raise ValueError("Segmento ilegível não fundamenta campo a confirmar.")
+        if c.valor is not None and not _fundamentado(c.valor, seg.texto_tratado):
+            raise ValueError("Valor sem evidência textual no segmento de origem.")
         return campo_v1(c, OrigemExtracaoV1(
             anexo_id=anexo.id, formato=FormatoEntrada.AUDIO, inicio_segundos=seg.inicio_s, fim_segundos=seg.fim_s,
             localizador=f"segmento {seg.id}, {seg.inicio_s:.2f}–{seg.fim_s:.2f} s, {MODELO}"))

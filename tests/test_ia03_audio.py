@@ -41,6 +41,39 @@ def wav(segundos=2.0, taxa=16000):
     return buffer.getvalue()
 
 
+def wav_codificado(codigo, largura=4, quadros=800, extensivel=False):
+    """WAV mono de 8 kHz com ``fmt`` arbitrário, que o módulo ``wave`` não escreve."""
+    audio_bruto = bytes(quadros * largura)
+    fmt = struct.pack("<HHIIHH", 0xFFFE if extensivel else codigo, 1, 8000, 8000 * largura, largura, 8 * largura)
+    if extensivel:
+        fmt += struct.pack("<HHIH", 22, 8 * largura, 4, codigo) + bytes.fromhex("000000001000800000aa00389b71")
+    corpo = (b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(audio_bruto)) + audio_bruto)
+    return b"RIFF" + struct.pack("<I", len(corpo)) + corpo
+
+
+def evidencia_sanitizada(doc):
+    """Registro técnico de uma execução com fixture fictícia: sem credencial, IDs de anexo, protocolo ou nome."""
+    return {"fixture": doc.fixture_autorizada, "estado": doc.estado, "duracao_local_s": doc.duracao_local_s,
+            "parametros": doc.parametros_provedor, "sdk": doc.extratores.get("openai"),
+            "tentativas": doc.tentativas_provedor, "idioma_detectado": doc.idioma_detectado,
+            "diagnosticos": [d.tipo for d in doc.diagnosticos], "texto": doc.texto_tratado,
+            "segmentos": [{"id": s.id, "inicio_s": s.inicio_s, "fim_s": s.fim_s, "texto": s.texto_tratado,
+                           "qualidade": s.qualidade, "confirmacao": s.confirmacao, "metricas": s.metricas}
+                          for s in doc.segmentos],
+            "conceitos": {c.nome: c.valor for c in conceitos_audio_qa01(doc)}}
+
+
+def conferir_transcricao_qa02(caso, doc, anexo, saida):
+    """Registra a evidência ANTES das asserções, para que uma reprovação também fique documentada."""
+    print("EVIDENCIA_QA_ENT_02 " + json.dumps(evidencia_sanitizada(doc), ensure_ascii=False), file=saida, flush=True)
+    caso.assertTrue(doc.processamento_externo)
+    caso.assertIn(doc.estado, {"concluida", "parcial"}, [d.tipo for d in doc.diagnosticos])
+    ex = adaptar_anexo_audio(doc, anexo, conceitos_audio_qa01(doc))
+    caso.assertTrue({"servico_mencionado", "ciclo"} <= {c.nome for c in ex.campos}, doc.texto_tratado)
+    caso.assertTrue(all(c.estado == EstadoCampo.A_CONFIRMAR for c in ex.campos))
+    caso.assertNotRegex(doc.texto_tratado, r"EST-TESTE-[0-9]+")
+
+
 def anexo_de(dados, nome="LAB-EDU-0002 Maria da Silva.wav", **troca):
     base = dict(id="anexo-audio", protocolo="LAB-EDU-0002", formato=FormatoEntrada.AUDIO, nome_original=nome,
                 tipo_mime="audio/wav", tamanho_bytes=max(1, len(dados)), sha256=hashlib.sha256(dados).hexdigest(),
@@ -154,6 +187,47 @@ class TestSegmentos(BaseAudio):
         self.assertEqual([(s.qualidade, s.confirmacao) for s in doc.segmentos],
                          [("incerta", "a_confirmar"), ("sem_fala", "ilegivel")])
         self.assertTrue(any("incerta" in a for a in doc.alertas))
+
+    def test_segmento_ilegivel_nao_fundamenta_campo(self):
+        r = resposta((0.0, 1.0, "matrícula para 2027"))
+        r["segments"][0].update(no_speech_prob=0.9, avg_logprob=-1.6)
+        doc, anexo = self.executar(wav(), ClienteFalso(r))
+        self.assertEqual((doc.estado, [d.tipo for d in doc.diagnosticos]), ("parcial", ["sem_fala_utilizavel"]))
+        self.assertEqual(conceitos_audio_qa01(doc), [])
+        for valor in (2027, None):
+            with self.assertRaisesRegex(ValueError, "ilegível"):
+                adaptar_anexo_audio(doc, anexo, [CampoMidia("ciclo", valor, EstadoCampo.A_CONFIRMAR, "s1")])
+        ex = adaptar_anexo_audio(doc, anexo, [CampoMidia("ciclo", None, EstadoCampo.ILEGIVEL, "s1")])
+        self.assertEqual((ex.campos[0].valor, ex.campos[0].origem.fim_segundos), (None, 1.0))
+
+    def test_valor_exige_evidencia_textual_no_segmento(self):
+        def campo(texto, valor):
+            doc, anexo = self.executar(wav(), ClienteFalso(resposta((0.0, 1.0, texto), (1.0, 2.0, "outro trecho"))))
+            return adaptar_anexo_audio(doc, anexo, [CampoMidia("x", valor, EstadoCampo.A_CONFIRMAR, "s1")]).campos[0]
+        for texto, valor in (("para dois mil e vinte e sete.", 2027), ("ciclo dois mil vinte e sete", "2027"),
+                             ("em 2027,", 2027), ("em 2.027", 2027), ("Solicito MATRICULA", "matrícula"),
+                             ("mil novecentos e noventa e nove", 1999), ("cento e vinte alunos", 120),
+                             ("a rede estadual de ensino", "Rede  estadual"), ("código SED10", "SED10")):
+            with self.subTest(texto=texto, valor=valor):
+                obtido = campo(texto, valor)
+                self.assertEqual((obtido.valor, obtido.estado), (valor, EstadoCampo.A_CONFIRMAR))
+        for texto, valor in (("Causa de testes, solícito matricula paradoismi vivinci e saci.", 2027),
+                             ("dois mil e vinte e sete", 27), ("dois mil e vinte e seis", 2027), ("12027", 2027),
+                             ("vinte e sete", 2027), ("uma matrícula", 1), ("dois e três", 5), ("rematrícula", "matrícula"),
+                             ("bom dia", "outro trecho"), ("bom dia", ""), ("bom dia", "..."), ("1", True)):
+            with self.subTest(texto=texto, valor=valor), self.assertRaisesRegex(ValueError, "evidência textual"):
+                campo(texto, valor)
+
+    def test_resposta_sem_fala_utilizavel_nao_e_concluida(self):
+        for r in ({"text": "", "segments": []}, {"text": "  "}, {"text": "...", "segments": []}):
+            with self.subTest(r=r):
+                doc, anexo = self.executar(wav(), ClienteFalso(r))
+                self.assertEqual((doc.estado, [d.tipo for d in doc.diagnosticos]), ("falha", ["sem_fala_utilizavel"]))
+                ex = adaptar_anexo_audio(doc, anexo)
+                self.assertEqual((ex.estado, ex.campos, ex.erro.codigo), ("falha", [], ErroCodigo.EXTRACAO_INCOMPLETA))
+                ExtracaoV1.model_validate(json.loads(ex.model_dump_json()))
+        doc, _ = self.executar(wav(), ClienteFalso(resposta((0.0, 1.0, "..."))))
+        self.assertEqual((doc.estado, doc.segmentos[0].confirmacao), ("parcial", "ilegivel"))
 
     def test_resposta_sem_segmentos(self):
         doc, anexo = self.executar(wav(), ClienteFalso({"text": "Solicito matrícula para 2027."}))
@@ -288,6 +362,25 @@ class TestBarreirasAntesDaChamada(BaseAudio):
                 doc, anexo = self.executar(dados, cliente)
                 self.assert_falha_sem_chamada(doc, anexo, cliente, "formato_audio_invalido", ErroCodigo.ARQUIVO_INVALIDO)
 
+    def test_wav_truncado_no_final_e_corrompido(self):
+        for corte in (1, 2, 20, 44):
+            with self.subTest(corte=corte):
+                cliente = ClienteFalso()
+                doc, anexo = self.executar(wav()[:-corte], cliente)
+                self.assert_falha_sem_chamada(doc, anexo, cliente, "audio_corrompido", ErroCodigo.ARQUIVO_INVALIDO)
+
+    def test_wav_em_codificacao_nao_pcm_difere_de_corrompido(self):
+        cliente = ClienteFalso()
+        for nome, dados in (("float", wav_codificado(3)), ("float_extensivel", wav_codificado(3, extensivel=True)),
+                            ("mu_law", wav_codificado(7, largura=1))):
+            with self.subTest(nome=nome):
+                doc, anexo = self.executar(dados, cliente)
+                self.assert_falha_sem_chamada(doc, anexo, cliente, "formato_audio_nao_suportado")
+        for nome, dados in (("float_truncado", wav_codificado(3)[:-10]), ("codigo_desconhecido", wav_codificado(0x7777))):
+            with self.subTest(nome=nome):
+                doc, anexo = self.executar(dados, cliente)
+                self.assert_falha_sem_chamada(doc, anexo, cliente, "audio_corrompido", ErroCodigo.ARQUIVO_INVALIDO)
+
     def test_limites(self):
         cliente = ClienteFalso()
         doc, anexo = self.executar(wav(3.0), cliente, limites=LimitesAudio(duracao_s=2.0))
@@ -375,6 +468,22 @@ class TestQAENT02Simulado(BaseAudio):
         self.assertEqual({c.nome for c in ex.campos}, {"servico_mencionado", "ciclo"})
         self.assertNotIn("estudante", {c.nome for c in ex.campos})
 
+    def test_reprovacao_registra_evidencia_sanitizada_antes_de_falhar(self):
+        """Reencena, com cliente simulado, o texto obtido na execução real de 15/12/2026."""
+        dados = WAV_QA.read_bytes()
+        anexo = anexo_de(dados, nome="LAB-EDU-0002 Maria da Silva.wav")
+        politica = PoliticaProcessamentoExterno.do_ambiente({"EDUORIENTA_ASR_EXTERNO": "fixtures_ficticias"})
+        cliente = ClienteFalso(resposta((0.0, 7.4, "Causa de testes, solícito matricula paradoismi vivinci e saci.")))
+        doc, _ = self.executar(dados, cliente, anexo=anexo, politica=politica, ambiente={"OPENAI_API_KEY": SEGREDO})
+        saida = io.StringIO()
+        with self.assertRaises(AssertionError):
+            conferir_transcricao_qa02(self, doc, anexo, saida)
+        registro = json.loads(saida.getvalue().removeprefix("EVIDENCIA_QA_ENT_02 "))
+        self.assertEqual(registro["conceitos"], {"servico_mencionado": "matrícula"})
+        self.assertEqual(registro["segmentos"][0]["metricas"]["avg_logprob"], -0.2)
+        for proibido in (SEGREDO, "Maria", "LAB-EDU", anexo.id, anexo.sha256):
+            self.assertNotIn(proibido, saida.getvalue())
+
 
 @unittest.skipUnless(os.environ.get("EDUORIENTA_ASR_EXTERNO") == "fixtures_ficticias"
                      and os.environ.get("OPENAI_API_KEY") and importlib.util.find_spec("openai"),
@@ -383,17 +492,7 @@ class TestQAENT02Real(unittest.TestCase):
     def test_transcricao_real_controlada(self):
         dados = WAV_QA.read_bytes()
         anexo = anexo_de(dados, nome=WAV_QA.name)
-        doc = transcrever_anexo(WAV_QA, anexo)
-        self.assertTrue(doc.processamento_externo)
-        self.assertIn(doc.estado, {"concluida", "parcial"}, [d.tipo for d in doc.diagnosticos])
-        ex = adaptar_anexo_audio(doc, anexo, conceitos_audio_qa01(doc))
-        nomes = {c.nome for c in ex.campos}
-        self.assertTrue({"servico_mencionado", "ciclo"} <= nomes, doc.texto_tratado)
-        self.assertTrue(all(c.estado == EstadoCampo.A_CONFIRMAR for c in ex.campos))
-        self.assertNotRegex(doc.texto_tratado, r"EST-TESTE-[0-9]+")
-        print(json.dumps({"texto": doc.texto_tratado, "segmentos": [(s.inicio_s, s.fim_s, s.texto_tratado)
-                          for s in doc.segmentos], "campos": [c.model_dump(mode="json") for c in ex.campos]},
-                         ensure_ascii=False), file=sys.stderr)
+        conferir_transcricao_qa02(self, transcrever_anexo(WAV_QA, anexo), anexo, sys.stderr)
 
 
 if __name__ == "__main__":

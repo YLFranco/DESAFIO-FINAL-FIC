@@ -263,6 +263,11 @@ def _valor(el, caminho):
     return alvo.get(W + "val") if alvo is not None else None
 
 
+def _excluido(el, propriedades, marca):
+    """Linha (``trPr/del``) ou célula (``tcPr/cellDel``) removida por revisão controlada."""
+    return el.find(f"{W}{propriedades}/{W}{marca}") is not None
+
+
 def _texto_celula(tc, ctx, local):
     partes = []
     for el in _filhos_bloco(tc):
@@ -270,8 +275,21 @@ def _texto_celula(tc, ctx, local):
             partes.append(_texto_paragrafo(el, ctx, local))
         elif el.tag == W + "tbl":
             ctx.aninhadas += 1
-            linhas = [" | ".join(_texto_celula(c, ctx, local) for c in _filhos_bloco(tr) if c.tag == W + "tc")
-                      for tr in _filhos_bloco(el) if tr.tag == W + "tr"]
+            linhas = []
+            for tr in _filhos_bloco(el):
+                if tr.tag != W + "tr":
+                    continue
+                if _excluido(tr, "trPr", "del"):
+                    ctx.excluidos += 1
+                    continue
+                celulas = []
+                for c in _filhos_bloco(tr):
+                    if c.tag == W + "tc":
+                        if _excluido(c, "tcPr", "cellDel"):
+                            ctx.excluidos += 1
+                        else:
+                            celulas.append(_texto_celula(c, ctx, local))
+                linhas.append(" | ".join(celulas))
             partes.append("\n".join(linhas))
         elif el.tag in NAO_SUPORTADOS:
             ctx.nao_suportado(NAO_SUPORTADOS[el.tag], local)
@@ -279,12 +297,15 @@ def _texto_celula(tc, ctx, local):
 
 
 def _tabela(tbl, indice, ctx):
+    """Grade da tabela. Linha excluída por revisão vira ``[]``: mantém a numeração física das vigentes."""
     ativos, grade, alertas = {}, [], []
     linhas = [tr for tr in _filhos_bloco(tbl) if tr.tag == W + "tr"]
     for i, tr in enumerate(linhas, 1):
         trpr = tr.find(W + "trPr")
         coluna = 1 + int(_valor(trpr, W + "gridBefore") or 0)
         linha, cobertas = [], set()
+        linha_excluida = _excluido(tr, "trPr", "del")
+        ctx.excluidos += linha_excluida
         for tc in _filhos_bloco(tr):
             if tc.tag != W + "tc":
                 continue
@@ -293,10 +314,22 @@ def _tabela(tbl, indice, ctx):
             vmerge_el = tcpr.find(W + "vMerge") if tcpr is not None else None
             vmerge = None if vmerge_el is None else (vmerge_el.get(W + "val") or "continue")
             local = f"corpo, tabela {indice}, linha {i}, coluna {coluna}"
-            texto = _texto_celula(tc, ctx, local)
             ctx.celulas += span
             if ctx.celulas > ctx.limites.celulas_tabela:
                 raise AnexoRecusado("limite_celulas", "Quantidade de células excede o limite.")
+            if linha_excluida or _excluido(tc, "tcPr", "cellDel"):
+                # Conteúdo excluído não é lido nem serve de origem de mescla; só encerra as que interrompia.
+                if not (vmerge == "continue" and coluna in ativos):
+                    for k in range(span):
+                        ativos.pop(coluna + k, None)
+                if not linha_excluida:
+                    ctx.excluidos += 1
+                    linha.extend(CelulaDocx(linha=i, coluna=coluna + k, texto_bruto=None, texto_tratado=None)
+                                 for k in range(span))
+                cobertas.update(range(coluna, coluna + span))
+                coluna += span
+                continue
+            texto = _texto_celula(tc, ctx, local)
             if vmerge == "continue" and coluna in ativos:
                 origem = ativos[coluna]
                 if tratar(texto):
@@ -347,9 +380,11 @@ def _ler_corpo(doc, raiz, ctx):
                                               texto_bruto=bruto, texto_tratado=tratar(bruto)))
         elif el.tag == W + "tbl":
             tabelas += 1
-            ordem += 1
             grade, alertas = _tabela(el, tabelas, ctx)
-            bruto = "\n".join(" | ".join(c.texto_bruto or "" for c in linha) for linha in grade)
+            if grade and not any(grade):
+                continue  # todas as linhas foram excluídas por revisão; o índice da tabela é mantido
+            ordem += 1
+            bruto = "\n".join(" | ".join(c.texto_bruto or "" for c in linha) for linha in grade if linha)
             doc.elementos.append(ElementoDocx(id=f"t{tabelas}", tipo="tabela", ordem=ordem, indice_tipo=tabelas,
                                               localizador=f"corpo, tabela {tabelas}",
                                               estilo=_valor(el, f"{W}tblPr/{W}tblStyle"),
@@ -454,7 +489,7 @@ def _localizar(doc, elemento):
     lin, col = int(achado[2]), int(achado[3])
     celula = next((c for linha in el.celulas for c in linha if (c.linha, c.coluna) == (lin, col)), None)
     if celula is None or celula.texto_tratado is None:
-        raise ValueError("Célula inexistente ou coberta por mescla.")
+        raise ValueError("Célula inexistente, excluída por revisão ou coberta por mescla.")
     return celula.texto_tratado, f"{el.localizador}, linha {lin}, coluna {col} [{elemento}]"
 
 

@@ -1,7 +1,7 @@
 # Evidências — IA03 (Issue #12)
 
 As seções 1 a 4 registram a execução de 14/12/2026, anterior à integração da IA02 e da API06. A seção 5 registra a execução de
-15/12/2026 sobre a `release` integrada, a seção 6 registra a transcrição real e a correção de diagnóstico, e a seção 7 traz as pendências atuais.
+15/12/2026 sobre a `release` integrada, a seção 6 registra a transcrição real e a correção de diagnóstico, a seção 7 registra as correções após a auditoria e a seção 8 traz as pendências atuais.
 
 Data: 14/12/2026, cerca de 20h55 (-04). Ambiente: WSL2, Python 3.12.3 (`.venv` do projeto), Tesseract 5.3.4.
 Branch `feat/12-ia03-audio-docx`, criada a partir de `origin/feat/11-ia02-extracao-pdf-ocr` em `08844f2`, que contém a
@@ -131,10 +131,55 @@ gabarito não foi enviado ao modelo e o teste não foi repetido em busca de outr
 Suíte completa após a correção, com OCR obrigatório e sem chave no ambiente: **618 executados, 617 aprovados, 1 ignorado, 0 falhas**.
 O ignorado é o teste real, que fica fora da suíte e foi executado à parte com o resultado acima.
 
-## 7. Pendências
+## 7. Correções após a auditoria independente — 15/12/2026
 
-- Transcrição real fiel ao gabarito: decidir sobre fixture com fala mais clara, outro modelo ou aceite do limite.
+Auditoria do Codex sobre `e01317f`, com parecer NÃO APTO. Cada caso foi reproduzido nesse commit antes da correção.
+
+| Apontamento | Antes | Depois |
+|---|---|---|
+| Linha DOCX excluída por `w:trPr/w:del` | `2026` como `apresentado_legivel` | `2027`, em `[t1:l2:c2]` |
+| Célula excluída por `w:cellDel` (variante encontrada na correção) | Conteúdo lido | Conteúdo ignorado, colunas preservadas |
+| Campo `a_confirmar` em segmento `ilegivel` | Aceito | Recusado |
+| Valor sem evidência no texto do segmento | Aceito | Recusado |
+| Resposta vazia do provedor | `concluida` | `falha`, `sem_fala_utilizavel` |
+| WAV PCM truncado no final | `concluida` | `falha`, `audio_corrompido`, sem chamada externa |
+| WAV IEEE float íntegro | `audio_corrompido` | `formato_audio_nao_suportado` |
+
+Os testes novos falham em `e01317f` e passam com as correções. A fixture QA-ENT-05 e o gabarito não mudaram.
+
+Suíte completa com OCR obrigatório e sem chave no ambiente: **629 executados, 628 aprovados, 1 ignorado (teste real), 0 falhas**. Inclui os 45
+testes da IA02 e os 11 de integração com a API06. Os 13 contratos v1.0.0 foram conferidos sem alteração.
+
+### Investigação da transcrição real
+Nenhuma chamada externa nova foi feita nesta etapa.
+
+- **Fixture:** WAV PCM íntegro, mono, 16 kHz, 16 bits, 7,525 s, sem saturação (pico 0,998; RMS −15,7 dBFS). 95% da energia está abaixo de 850 Hz e 99% abaixo
+  de 2,5 kHz. A fala é quase contínua, sem pausas nítidas. O próprio gabarito registra "pronúncia aproximada".
+- **Parâmetros:** modelo, idioma `pt`, temperatura 0 e segmentos conferem com a documentação. Nenhum `prompt` foi enviado.
+- **Implementação:** nenhum defeito encontrado que explique o resultado. Os bytes enviados são os do arquivo, conferidos por hash, e o texto recebido não é
+  alterado além de espaços e Unicode.
+- **Causa provável, ainda não provada:** baixa inteligibilidade da voz sintética para o modelo. A execução anterior não guardou segmentos nem métricas; o teste foi corrigido para
+  registrá-los antes das asserções.
+
+### Proposta de execução controlada (aguarda autorização)
+Duas chamadas únicas, sem repetição, com os bytes originais da QA-ENT-02, sem `prompt` nem `keywords` e com o gabarito atual:
+
+1. `whisper-1`, configuração atual: obtém os segmentos e as métricas que faltaram. Mostra se o modelo sinalizou incerteza.
+2. `gpt-transcribe`, com `languages=["pt"]`, em um script de sondagem fora do adaptador: indica se o limite é do modelo ou da fixture.
+
+| Resultado | Encaminhamento |
+|---|---|
+| `gpt-transcribe` reconhece `matrícula` e `2027` | Propor a migração com intervalos medidos localmente |
+| Os dois falham | A fixture é a causa mais provável: propor à QA01 uma fixture **adicional**, com fala mais clara, mantendo a original |
+| `whisper-1` passa na segunda vez | Registrar como instável, não como aprovado |
+
+Os dois resultados serão registrados, qualquer que seja o desfecho. Custo: `gpt-transcribe` custa US$ 0,0045 por minuto, menos de US$ 0,001 neste áudio. O preço do
+`whisper-1` não consta das páginas consultadas.
+
+## 8. Pendências
+
+- Transcrição real fiel ao gabarito: autorizar a execução proposta na seção 7.
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
-- Aviso de formatos na UI02 e nova tentativa após falha: impacto e propostas em `docs/extracao-audio-docx.md`, seções 6 e 7.
+- Aviso de formatos na UI02 (`docs/extracao-audio-docx.md`, seção 6) e decisões com o Dev 3: nova tentativa, metadados técnicos e disparo da extração (seção 7).
 - Build da imagem Docker com a nova dependência não executado localmente; o CI do PR fará o build.
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").

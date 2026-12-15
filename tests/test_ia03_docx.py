@@ -34,6 +34,14 @@ def tc(texto, props=""):
     return f"<w:tc><w:tcPr>{props}</w:tcPr>{p(texto)}</w:tc>"
 
 
+def tr(*celulas, props=""):
+    return f"<w:tr>{props}{''.join(celulas)}</w:tr>"
+
+
+EXCLUIDA = '<w:trPr><w:del w:id="1" w:author="x"/></w:trPr>'
+CELULA_EXCLUIDA = '<w:cellDel w:id="2" w:author="x"/>'
+
+
 def documento(corpo, prologo='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'):
     return f'{prologo}<w:document {NS}><w:body>{corpo}<w:sectPr/></w:body></w:document>'
 
@@ -176,6 +184,63 @@ class TestEstrutura(BaseDocx):
         self.assertNotIn("MOVIDO_ORIGEM", doc.texto_bruto)
         self.assertTrue(any("removido" in a for a in doc.alertas))
         self.assertTrue(any("inserido" in a for a in doc.alertas))
+
+    def test_linha_excluida_por_revisao_nao_fornece_valor(self):
+        """Caso da auditoria: Ciclo 2026 em linha com ``w:trPr/w:del`` e Ciclo 2027 na linha vigente."""
+        doc, anexo = self.ler(pacote(f"<w:tbl>{tr(tc('Ciclo'), tc('2026'), props=EXCLUIDA)}"
+                                     f"{tr(tc('Ciclo'), tc('2027'))}</w:tbl>"))
+        ex = adaptar_anexo_docx(doc, anexo, campos_docx_qa01(doc))
+        self.assertEqual([(c.nome, c.valor, c.estado, c.origem.localizador) for c in ex.campos],
+                         [("ciclo", 2027, EstadoCampo.APRESENTADO_LEGIVEL,
+                           "corpo, tabela 1, linha 2, coluna 2 [t1:l2:c2]")])
+        # Só o conteúdo: datas de execução e identificadores podem conter "2026".
+        for conteudo in (doc.texto_bruto, doc.texto_tratado, *(e.model_dump_json() for e in doc.elementos),
+                         *(c.model_dump_json() for c in ex.campos)):
+            self.assertNotIn("2026", conteudo)
+        self.assertTrue(any("removido" in a for a in ex.alertas))
+        for elemento in ("t1:l1:c1", "t1:l1:c2"):
+            with self.assertRaisesRegex(ValueError, "excluída"):
+                adaptar_anexo_docx(doc, anexo, [CampoMidia("ciclo", None, EstadoCampo.A_CONFIRMAR, elemento)])
+        # Se a única linha com o valor foi excluída, o campo fica ausente.
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr(tc('Ciclo'), tc('2026'), props=EXCLUIDA)}</w:tbl>{p('fim')}"
+                                 f"<w:tbl>{tr(tc('outra'))}</w:tbl>"))
+        self.assertEqual((campos_docx_qa01(doc), doc.texto_tratado), ([], "fim\n\noutra"))
+        self.assertEqual([(e.id, e.ordem) for e in doc.elementos], [("p1", 1), ("t2", 2)])
+
+    def test_celula_excluida_mantem_colunas_sem_conteudo(self):
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr(tc('a'), tc('APAGADA', CELULA_EXCLUIDA), tc('c'))}</w:tbl>"))
+        self.assertEqual([(c.coluna, c.texto_tratado) for c in doc.elementos[0].celulas[0]],
+                         [(1, "a"), (2, None), (3, "c")])
+        self.assertNotIn("APAGADA", doc.model_dump_json())
+
+    def test_linha_excluida_entre_celulas_mescladas(self):
+        inicio, continua = '<w:vMerge w:val="restart"/>', "<w:vMerge/>"
+        # Linha do meio excluída: a continuação segue apontando para a origem vigente.
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr(tc('Origem', inicio), tc('a'))}"
+                                 f"{tr(tc('', continua), tc('APAGADA'), props=EXCLUIDA)}"
+                                 f"{tr(tc('', continua), tc('c'))}</w:tbl>"))
+        grade = doc.elementos[0].celulas
+        self.assertEqual((grade[1], grade[2][0].origem, grade[2][1].texto_tratado), ([], (1, 1), "c"))
+        # Origem excluída: a continuação não herda o conteúdo dela nem o de uma mescla anterior.
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr(tc('Anterior', inicio), tc('a'))}"
+                                 f"{tr(tc('APAGADA', inicio), tc('b'), props=EXCLUIDA)}"
+                                 f"{tr(tc('', continua), tc('c'))}</w:tbl>"))
+        grade = doc.elementos[0].celulas
+        self.assertEqual((grade[2][0].origem, grade[2][0].texto_tratado, grade[2][1].linha), (None, "", 3))
+        self.assertTrue(any("sem célula de origem" in a for a in doc.elementos[0].alertas))
+        self.assertNotIn("APAGADA", doc.model_dump_json())
+
+    def test_revisao_em_tabela_aninhada(self):
+        interna = (f"<w:tbl>{tr(tc('APAGADA'), props=EXCLUIDA)}{tr(tc('vigente'), tc('SUMIU', CELULA_EXCLUIDA))}</w:tbl>")
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr('<w:tc>' + interna + p('fim') + '</w:tc>')}</w:tbl>"))
+        self.assertEqual(doc.elementos[0].celulas[0][0].texto_tratado, "vigente\nfim")
+        # Tabela aninhada dentro de linha excluída também não é lida.
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr('<w:tc>' + interna + '</w:tc>', props=EXCLUIDA)}{tr(tc('x'))}</w:tbl>"))
+        self.assertEqual(doc.texto_tratado, "x")
+
+    def test_linha_inserida_por_revisao_permanece(self):
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr(tc('nova'), props=EXCLUIDA.replace('w:del', 'w:ins'))}</w:tbl>"))
+        self.assertEqual(doc.texto_tratado, "nova")
 
     def test_campos_nao_executados(self):
         corpo = ('<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> INCLUDETEXT "http://x.invalid"'
