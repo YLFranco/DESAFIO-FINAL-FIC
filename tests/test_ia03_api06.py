@@ -303,15 +303,17 @@ class IA03ComAPI06Tests(unittest.TestCase):
     def test_divergencia_conhecida_de_formatos_de_audio_falha_sem_envio_externo(self):
         """Registra a divergencia atual API06 x IA03; nao a resolve. Ver docs/extracao-audio-docx.md."""
         token = self.login(self.a.id)
-        for nome, dados, tipo in (
-            ("relato-ficticio.mp3", b"ID3\x04" + bytes(64), "formato_audio_invalido"),
-            ("relato-ficticio.m4a", b"\x00\x00\x00\x18ftypM4A " + bytes(64), "formato_audio_invalido"),
-            ("longo-ficticio.wav", wav_silencioso(601), "limite_duracao"),
+        for nome, dados, tipo, codigo in (
+            ("relato-ficticio.mp3", b"ID3\x04" + bytes(64), "formato_audio_nao_suportado",
+             ErroCodigo.EXTRACAO_INCOMPLETA),
+            ("relato-ficticio.m4a", b"\x00\x00\x00\x18ftypM4A " + bytes(64), "formato_audio_nao_suportado",
+             ErroCodigo.EXTRACAO_INCOMPLETA),
+            ("longo-ficticio.wav", wav_silencioso(601), "limite_duracao", ErroCodigo.ARQUIVO_INVALIDO),
         ):
             with self.subTest(nome=nome):
                 anexo = self.anexar(token, self.protocolo, nome, "audio", dados)
                 _, extracao = self.processar(self.a, anexo.id)
-                self.assertEqual((extracao.estado, extracao.erro.codigo), ("falha", ErroCodigo.ARQUIVO_INVALIDO))
+                self.assertEqual((extracao.estado, extracao.erro.codigo), ("falha", codigo))
                 self.assertEqual([d.tipo for d in extracao.erro.detalhes], [tipo])
         self.assertEqual(self.provedor.chamadas, [])
 

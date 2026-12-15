@@ -274,6 +274,20 @@ class TestBarreirasAntesDaChamada(BaseAudio):
             self.assertEqual(adaptar_anexo_audio(doc, anexo).estado, "falha")
         self.assertEqual(cliente.chamadas, [])
 
+    def test_formato_valido_nao_suportado_difere_de_arquivo_invalido(self):
+        cliente = ClienteFalso()
+        for nome, dados in (("id3", b"ID3\x04" + bytes(64)), ("quadro_mp3", b"\xff\xfb\x90\x00" + bytes(64)),
+                            ("m4a", b"\x00\x00\x00\x18ftypM4A " + bytes(64)), ("wav_96khz", wav(0.1, 96000))):
+            with self.subTest(nome=nome):
+                doc, anexo = self.executar(dados, cliente)
+                ex = self.assert_falha_sem_chamada(doc, anexo, cliente, "formato_audio_nao_suportado")
+                self.assertIn("leitura humana", ex.erro.detalhes[0].mensagem)
+        # Conteúdo irreconhecível, inclusive UTF-16 (FF FE) e ID3 sem versão, continua inválido.
+        for dados in (b"texto qualquer, sem audio", b"\xff\xfe" + "texto".encode("utf-16-le") * 4, b"ID3" + bytes(64)):
+            with self.subTest(dados=dados[:4]):
+                doc, anexo = self.executar(dados, cliente)
+                self.assert_falha_sem_chamada(doc, anexo, cliente, "formato_audio_invalido", ErroCodigo.ARQUIVO_INVALIDO)
+
     def test_limites(self):
         cliente = ClienteFalso()
         doc, anexo = self.executar(wav(3.0), cliente, limites=LimitesAudio(duracao_s=2.0))

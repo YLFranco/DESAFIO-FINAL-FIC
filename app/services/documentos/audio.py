@@ -125,7 +125,23 @@ def _versao_sdk():
 
 # --------------------------------------------------------------------------- validação local
 
+def _nao_suportado(mensagem):
+    # Arquivo reconhecido, porém fora do que a IA03 transcreve: não é defeito do arquivo.
+    return AnexoRecusado("formato_audio_nao_suportado", mensagem + " Encaminhe para leitura humana.",
+                         ErroCodigo.EXTRACAO_INCOMPLETA)
+
+
+def _contem_mp3_ou_m4a(dados):
+    """Só a assinatura: ID3v2.2 a v2.4, quadro MPEG Layer III ou caixa ``ftyp``. Não atesta integridade."""
+    return len(dados) >= 16 and (
+        dados[:3] == b"ID3" and dados[3] in {2, 3, 4}
+        or dados[0] == 0xFF and dados[1] & 0xE6 == 0xE2
+        or dados[4:8] == b"ftyp")
+
+
 def _validar_wav(dados, limites):
+    if _contem_mp3_ou_m4a(dados):
+        raise _nao_suportado("Assinatura de MP3 ou M4A: a transcrição automática aceita somente WAV PCM.")
     if len(dados) < 44 or dados[:4] != b"RIFF" or dados[8:12] != b"WAVE":
         raise AnexoRecusado("formato_audio_invalido", "O conteúdo não é um WAV (RIFF/WAVE).")
     try:
@@ -135,7 +151,7 @@ def _validar_wav(dados, limites):
     except (wave.Error, EOFError):
         raise AnexoRecusado("audio_corrompido", "WAV corrompido ou em codificação não suportada.") from None
     if not (1 <= canais <= 2 and largura in {1, 2, 3, 4} and 8000 <= taxa <= 48000):
-        raise AnexoRecusado("formato_audio_invalido", "Parâmetros do WAV fora do suportado.")
+        raise _nao_suportado("Canais, amostra ou taxa do WAV fora do suportado (1 ou 2 canais, 8 a 48 kHz).")
     if quadros == 0 or not amostra:
         raise AnexoRecusado("audio_vazio", "WAV sem amostras de áudio.")
     esperado = quadros * canais * largura

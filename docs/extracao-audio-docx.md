@@ -8,7 +8,7 @@ Situação em 15/12/2026:
 - A branch foi regularizada: a implementação está no commit `80bf3d4` e o merge `4affe27` trouxe a `release` em `ad4e0f0`
   (API06 a API09 e DAT01).
 - DOCX e áudio funcionam sobre anexos guardados pela API06, conforme `tests/test_ia03_api06.py` (seção 5).
-- A transcrição real **não foi executada**. Só o fluxo com provedor simulado está comprovado.
+- A transcrição real foi executada uma vez e **não atendeu ao gabarito**: a chamada funcionou, mas o ciclo 2027 não foi reconhecido (seção 5).
 - Nenhuma rota ou serviço da aplicação dispara a extração. Ver as pendências na seção 9.
 
 Módulos:
@@ -68,7 +68,7 @@ pacote com a biblioteca padrão dá controle sobre todas as barreiras abaixo, se
 
 ### Formatos efetivamente suportados
 **Somente WAV PCM**, com 1 ou 2 canais, 8 a 48 kHz e até 600 s. MP3 e M4A são aceitos no envio pela UI02 e pela API06, mas a
-IA03 não os transcreve. A seção 6 trata dessa divergência, que continua **aberta**.
+IA03 não os transcreve e devolve `formato_audio_nao_suportado`. A seção 6 trata dessa divergência.
 A IA03 admite até 25 MB, mas o limite efetivo é o da API06: 10 MiB por arquivo.
 
 ### Modelo e parâmetros
@@ -129,40 +129,43 @@ credencial, nome original, protocolo ou hash (verificado em teste).
 - **Real controlado (QA-ENT-02)**, fora do CI:
   `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias OPENAI_API_KEY=<chave autorizada> python -m unittest -v tests.test_ia03_audio.TestQAENT02Real`.
   O teste verifica os conceitos `matrícula` e `2027`, os estados `a_confirmar` e a ausência de identificação
-  inventada do estudante. Sem credencial, o teste é ignorado e fica **pendente**.
+  inventada do estudante. Sem credencial, o teste é ignorado.
+  **Resultado em 15/12/2026: reprovado.** Detalhes em `evidencias/IA03/execucao.md`, seção 6. O critério não foi afrouxado e o gabarito
+  não foi enviado como `prompt`.
 
 - **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
   armazenamento privado reais em diretório temporário, com as fixtures QA-ENT-02 e QA-ENT-05. O provedor é simulado e a
   construção do cliente real da OpenAI derruba o teste. A sequência autorizar, conferir, extrair e gravar é composta pelo próprio
   teste, pois a aplicação ainda não tem um orquestrador.
 
-## 6. Divergência de formatos entre API06 e IA03 (aberta)
+## 6. Divergência de formatos entre API06 e IA03 (parcialmente tratada)
 
 Comportamento conferido por execução em 15/12/2026. O envio é aceito e a extração posterior falha:
 
 | Entrada | UI02/API06 | IA03 |
 |---|---|---|
-| MP3, M4A | Aceita (confere só a assinatura inicial) | `falha`, `formato_audio_invalido` |
+| MP3, M4A | Aceita (confere só a assinatura inicial) | `falha`, `formato_audio_nao_suportado` (`EXTRACAO_INCOMPLETA`) |
 | WAV acima de 600 s | Aceita, se couber em 10 MiB | `falha`, `limite_duracao` |
-| WAV fora de 8 a 48 kHz | Aceita | `falha`, `formato_audio_invalido` |
+| WAV fora de 8 a 48 kHz | Aceita | `falha`, `formato_audio_nao_suportado` (`EXTRACAO_INCOMPLETA`) |
 | DOCX com mais de 300 membros ou membro com compressão acima de 120:1 | Aceita (até 2048 membros, 50 MiB) | `falha`, `limite_membros` ou `razao_compressao` |
 
 **Impacto**
 - A pessoa recebe confirmação do envio e só depois o pedido fica sem transcrição. Gravações de celular costumam ser M4A, portanto
   seria o caso comum com usuários reais.
-- O código `ARQUIVO_INVALIDO` e a mensagem "não é um WAV" sugerem defeito em um arquivo que pode estar íntegro.
+- WAV longo e DOCX acima dos limites ainda recebem `ARQUIVO_INVALIDO`, embora o tipo do diagnóstico identifique o limite.
 - Se a falha for gravada, ela ocupa a única versão de extração do anexo (seção 7). Adicionar suporte depois não permitiria regravar.
 - Não há perda do original nem envio externo: o revisor autorizado pode baixar e ouvir o áudio. Como anexos reais não são
   transcritos hoje em nenhum formato, o impacto atual é de expectativa e diagnóstico.
 
 **Recomendação.** A Issue #12 exige transcrição de áudio fictício, limites e diagnóstico de falhas. Não exige MP3 ou M4A, e a fixture
-oficial é WAV. A solução proporcional tem três partes, nenhuma aplicada ainda:
+oficial é WAV. A solução proporcional tem três partes, e só a primeira foi aplicada:
 
-1. **IA03 (Dev 2):** devolver para MP3/M4A um diagnóstico próprio, `formato_audio_nao_suportado`, com `EXTRACAO_INCOMPLETA` e
-   orientação para revisão humana, em vez de `ARQUIVO_INVALIDO`. Não muda o contrato v1.
-2. **UI02:** avisar no envio que só WAV de até 10 minutos está previsto para transcrição automática e que MP3/M4A ficam guardados
+1. **IA03 (aplicada):** MP3, M4A e WAV com parâmetros fora do suportado recebem `formato_audio_nao_suportado`, com o código existente
+   `EXTRACAO_INCOMPLETA` e orientação para leitura humana. O contrato v1 não mudou. O reconhecimento usa só a assinatura e não atesta
+   que o arquivo esteja íntegro. Conteúdo irreconhecível ou WAV corrompido continua `ARQUIVO_INVALIDO`.
+2. **UI02 (pendente):** avisar no envio que só WAV de até 10 minutos está previsto para transcrição automática e que MP3/M4A ficam guardados
    para leitura humana. A API06 continua aceitando e guardando os três formatos, sem mudança.
-3. **Suporte real a MP3/M4A:** tarefa separada, junto da liberação de anexos reais. O provedor aceita os formatos, mas a IA03 precisa
+3. **Suporte real a MP3/M4A (fora desta entrega):** tarefa separada, junto da liberação de anexos reais. O provedor aceita os formatos, mas a IA03 precisa
    medir a duração localmente para aplicar o limite e validar os segmentos. Isso pede `ffprobe` na imagem, ou leitor equivalente, e fixtures próprias.
 
 Restringir a API06 a WAV não é recomendado: impediria guardar um original que o revisor consegue ouvir.
@@ -202,8 +205,9 @@ para o mesmo arquivo e extrator.
   O SDK só é importado na chamada real.
 
 ## 9. Pendências de integração
-- Transcrição real da QA-ENT-02, com credencial autorizada. Até lá o critério de áudio da Issue #12 está comprovado só com provedor simulado.
+- Transcrição real fiel ao gabarito. A QA-ENT-02 tem pronúncia sintética aproximada, e o `whisper-1` não reconheceu o ciclo. A equipe
+  precisa decidir se gera uma fixture fictícia com fala mais clara (QA01, com novo hash no registro do servidor), avalia outro modelo ou aceita o limite.
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
-- Divergência de formatos (seção 6) e nova tentativa após falha (seção 7).
+- Aviso de formatos na UI02 (seção 6) e nova tentativa após falha (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.
 - Build da imagem Docker com `openai`, a conferir no CI do PR.
