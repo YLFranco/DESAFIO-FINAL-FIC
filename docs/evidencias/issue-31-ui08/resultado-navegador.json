@@ -1,0 +1,95 @@
+{
+  "QA-C09": {
+    "protocolo": "LAB-EDU-0001",
+    "originais_listados": [
+      "QA-ENT-09_pdf_digitalizado_ilegivel.pdf",
+      "QA-ENT-04_pdf_digitalizado_legivel.pdf"
+    ],
+    "pendencia": "Complemento enviado · aguardando conferência",
+    "chat_mesmo_protocolo": true,
+    "resposta_individual_liberada": false,
+    "mensagem_com_instrucao_quando_falta_tipo_pdf": true,
+    "captura": "qa-c09-complemento.png"
+  },
+  "QA-C12": {
+    "contextos_separados": true,
+    "lista_b": [
+      "LAB-EDU-0002"
+    ],
+    "consulta_a_negada": true,
+    "atalhos_privilegiados_visiveis_a_b": false,
+    "captura": "qa-c12-consulta-negada.png"
+  },
+  "QA-C17": {
+    "sha256_download_corresponde_ao_qa_ent_09": true,
+    "versoes": {
+      "1": "correção",
+      "2": "aprovada",
+      "3": "pendente"
+    },
+    "texto_da_versao_2_na_previa": "DADO FICTÍCIO — SEM VALIDADE. Versão 2 conferida no ensaio da UI08.",
+    "previa_preservada_apos_versao_3": true,
+    "entrega_real_ao_titular": false,
+    "captura": "qa-c17-versao-individual-aprovada.png"
+  },
+  "QA-C19": {
+    "recorte": "QA-IND-01/0.1",
+    "protocolos_distintos": 4,
+    "entregues": 2,
+    "versao_1_bloqueada": true,
+    "versao_publicada_em_simulacao": 2,
+    "b_apos_publicacao": {
+      "situacao": "Aguardando complemento",
+      "resposta_liberada": false
+    },
+    "captura": "qa-c19-trilha-gerencial.png"
+  },
+  "Teclado": {
+    "cidadão": {
+      "visivel": true,
+      "estilo": "solid",
+      "largura": "3px",
+      "cor": "rgb(0, 117, 173)",
+      "tabulacoes": 6
+    },
+    "revisor": {
+      "visivel": true,
+      "estilo": "solid",
+      "largura": "3px",
+      "cor": "rgb(0, 117, 173)",
+      "tabulacoes": 5
+    },
+    "gestor": {
+      "visivel": true,
+      "estilo": "solid",
+      "largura": "3px",
+      "cor": "rgb(0, 117, 173)",
+      "tabulacoes": 5
+    },
+    "captura": "qa-c12-foco-teclado.png"
+  },
+  "Reinício local": {
+    "protocolo_fixture": "LAB-EDU-0001",
+    "anexo_fixture": "QA-ENT-09_pdf_digitalizado_ilegivel.pdf",
+    "complemento_da_sessao": "descartado",
+    "decisao_individual": "descartada",
+    "previa_gerencial": "descartada",
+    "observacao": "O reinício repõe os dados fictícios iniciais. Persistência operacional pendente."
+  },
+  "Ambiente": {
+    "data": "2026-12-14",
+    "navegador": "Chromium 158.0.8127.0",
+    "viewport": "1440 × 960",
+    "playwright": "1.62.0",
+    "streamlit": "1.68.0",
+    "ui07": "1a18323c5787604aacdf5357bf74a01cc73a0a15",
+    "ui05": "1e0a1ce084f83cf752bf2be14ddf4937ae776463 com ajuste local do PR #45",
+    "rotas_da_api": [
+      "/api/v1/contratos",
+      "/api/v1/contratos/{nome}/exemplo",
+      "/api/v1/contratos/{nome}/schema",
+      "/api/v1/contratos/{nome}/validar",
+      "/health"
+    ]
+  }
+}

@@ -82,7 +82,15 @@ async def criar_solicitacao(request: Request, response: Response, pessoa=Depends
     entrada = await ler_json(request, SolicitacaoCriarV1)
     if Perfil.CIDADAO not in pessoa.perfis or entrada.solicitante_id != pessoa.id:
         raise recusar(403, "A solicitacao precisa ser registrada pela pessoa autenticada.")
-    resultado = await run_in_threadpool(RepositorioOperacional(db, registrar_recebimentos=True).criar_solicitacao, entrada)
+    credencial = token(request)
+
+    def autorizar_criacao(session, dados):
+        atual = auth.autenticar_em_sessao(session, credencial)
+        if Perfil.CIDADAO not in atual.perfis or dados.solicitante_id != atual.id:
+            raise auth.AcessoRecusado("A solicitacao precisa ser registrada pela pessoa autenticada.", 403)
+
+    repo = RepositorioOperacional(db, registrar_recebimentos=True, autorizar_criacao=autorizar_criacao)
+    resultado = await run_in_threadpool(repo.criar_solicitacao, entrada)
     response.headers["Idempotency-Replayed"] = str(resultado.repetida).lower()
     response.headers["Cache-Control"] = "no-store"
     return resultado.dados
