@@ -436,8 +436,13 @@ def _palavras(texto):
             t = FIM_DE_FRASE
         elif t in {",", ":"}:
             continue
-        if t[0].isdigit() and len(final) > 1 and final[-1] in {"virgula", "ponto"} and final[-2].isdigit():
-            final[-2:] = [f"{final[-2]},{t}"]
+        numero, artigo = t[0].isdigit(), t in {"um", "uma"}
+        if len(final) > 1 and final[-1] in {"virgula", "ponto"} and (
+                final[-2][0].isdigit() and (numero or artigo) or final[-2] in {"um", "uma"} and numero):
+            # Ao lado do separador decimal, "um"/"uma" é algarismo; na dúvida, o inteiro não é extraído.
+            final[-2:] = [f"{'1' if final[-2] in {'um', 'uma'} else final[-2]},{'1' if artigo else t}"]
+        elif t in {"meio", "meia"} and len(final) > 1 and final[-1] == "e" and final[-2].isdigit():
+            final[-2:] = [f"{final[-2]},5"]
         else:
             final.append(t)
     return final

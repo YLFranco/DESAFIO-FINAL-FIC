@@ -187,6 +187,10 @@ Três apontamentos residuais, reproduzidos nesse commit antes da correção e se
 
 Suíte completa com OCR obrigatório: **632 executados, 631 aprovados, 1 ignorado (teste real), 0 falhas**. Os 13 contratos v1.0.0 seguem sem alteração.
 
+Terceira auditoria, sobre `61313ed`: "dois mil e vinte e sete vírgula um" ainda fundamentava 2027, porque "um" era mantido como artigo. Reproduzido e corrigido:
+"um" e "uma" ao lado de "vírgula" ou "ponto" contam como algarismo, e o inteiro é recusado. Coberto em
+`test_mapeador_e_adaptador_usam_a_mesma_fundamentacao_numerica`. Suíte completa com OCR obrigatório: 632 executados, 631 aprovados, 1 ignorado (teste real), 0 falhas.
+
 ## 8. Experimentos reais com a QA-ENT-02 — 15/12/2026, 14h09 (-04)
 
 Duas chamadas no total, uma por modelo, autorizadas pelo responsável da IA03. Sem repetição automática, com os bytes originais (SHA-256

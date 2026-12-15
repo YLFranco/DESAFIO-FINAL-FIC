@@ -207,7 +207,7 @@ class TestSegmentos(BaseAudio):
         for texto, valor in (("para dois mil e vinte e sete.", 2027), ("ciclo dois mil vinte e sete", "2027"),
                              ("em 2027,", 2027), ("em 2.027", 2027), ("Solicito MATRICULA", "matrícula"),
                              ("mil novecentos e noventa e nove", 1999), ("cento e vinte alunos", 120),
-                             ("a rede estadual de ensino", "Rede  estadual"), ("código SED10", "SED10")):
+                             ("a rede estadual de ensino", "Rede  estadual"), ("em um ponto uma vaga", "uma vaga"), ("código SED10", "SED10")):
             with self.subTest(texto=texto, valor=valor):
                 obtido = campo(texto, valor)
                 self.assertEqual((obtido.valor, obtido.estado), (valor, EstadoCampo.A_CONFIRMAR))
@@ -223,6 +223,14 @@ class TestSegmentos(BaseAudio):
             ("Vieram dois. Mil e vinte e sete faltaram.", False), ("Vieram dois, mil e vinte e sete faltaram.", False),
             ("São dois mil. E vinte e sete.", False), ("Custa 2027,50 reais.", False), ("Custa 2.027,50 reais.", False),
             ("Nota 2027.5", False), ("dois mil e vinte e sete vírgula cinco", False), ("2 mil e vinte e seis", False),
+            # Terceira auditoria: "um"/"uma" e frações maiores depois do separador decimal.
+            ("dois mil e vinte e sete vírgula um", False), ("dois mil e vinte e sete ponto uma", False),
+            ("2027 vírgula um", False), ("2027 ponto um", False), ("2.027 vírgula um", False),
+            ("2027 vírgula, um", False), ("2027 vírgula zero um", False), ("2027 ponto vinte e cinco", False),
+            ("2027 vírgula cinquenta", False), ("2027 vírgula 125", False), ("2027 vírgula um dois", False),
+            ("um vírgula dois mil e vinte e sete", False), ("2027 e meio", False),
+            ("Uma vaga para 2027", True), ("2027, uma vaga", True), ("2027. Um aluno", True),
+            ("um ponto: uma vaga em 2027", True), ("Ciclo 2.027", True), ("2027", True),
             ("Ciclo 2027.", True), ("Ciclo 2027, por favor", True), ("para dois mil e vinte e sete.", True),
             ("2 mil e vinte e sete", True), ("Vieram dois. Ciclo dois mil e vinte e sete.", True),
         ):

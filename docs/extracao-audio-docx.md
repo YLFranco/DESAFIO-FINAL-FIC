@@ -143,8 +143,8 @@ O adaptador recusa, com `ValueError`:
 - valor que não conste do texto do segmento de origem, como sequência de palavras inteiras.
 
 A comparação ignora caixa, acentos, pontuação e espaços, e converte números por extenso até 999 999 ("dois mil e vinte e sete" = 2027) e
-separador de milhar. Nenhum número atravessa pontuação: "dois. Mil e vinte e sete" não fundamenta 2027. Decimais, como "2027,50" ou "2027 vírgula 5",
-não valem como o inteiro. O mapeador da QA01 usa esta mesma regra. Não corrige erros de reconhecimento nem infere sinônimos: "27" não é aceito a partir de "2027", e um número
+separador de milhar. Nenhum número atravessa pontuação: "dois. Mil e vinte e sete" não fundamenta 2027. Decimais, como "2027,50", "2027 vírgula um" ou
+"2027 e meio", não valem como o inteiro. O mapeador da QA01 usa esta mesma regra. Não corrige erros de reconhecimento nem infere sinônimos: "27" não é aceito a partir de "2027", e um número
 dividido entre dois segmentos não fundamenta o valor completo. Constar do texto não confirma o valor: ele segue `a_confirmar`.
 
 ### Privacidade e logs
