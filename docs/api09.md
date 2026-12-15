@@ -1,8 +1,8 @@
 # API09 — Indicadores reproduzíveis e cinco pares tabela/gráfico
 
-Entrega de código da [Issue #25](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/25), baseada na `release` 48d73fc. O motor usa Python e aritmética determinística, com `statistics.median`, `Counter` e `zoneinfo`; não utiliza um modelo de linguagem para calcular números. `tzdata==2026.6` está fixada para disponibilizar America/Cuiaba também no Windows, com a mesma versão do manifesto UI.
+Entrega de código da [Issue #25](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/25), baseada na `release` 48d73fc e integrada aos códigos da autenticação #8 e da revisão #13. O motor usa Python e aritmética determinística, com `statistics.median`, `Counter` e `zoneinfo`; não utiliza um modelo de linguagem para calcular números. `tzdata==2026.6` está fixada para disponibilizar America/Cuiaba também no Windows, com a mesma versão do manifesto UI.
 
-Esta branch fornece funções puras, leitura consistente de SQLite e uma factory de rotas. A inclusão em `app/main.py` depende da integração das identidades da #8 e dos eventos da #13. Não representa publicação na VPS nem aceite das jornadas ainda dependentes dessas tarefas.
+Esta branch fornece funções puras, leitura consistente de SQLite e rotas montadas em `app/main.py`, após as rotas de revisão, com as dependências reais de identidade e banco da #8. O OpenAPI exportado inclui as duas consultas de indicadores. Não representa publicação na VPS nem execução dos workflows externos de IA/n8n.
 
 ## Uso e integração
 
@@ -26,7 +26,7 @@ visoes = montar_visoes(painel)      # todas derivadas do mesmo snapshot
 painel_sqlite = ler_painel(database, ator, recorte, gerados_em=datetime.now(timezone.utc))
 ```
 
-Integração explícita após disponibilizar #8:
+Integração já montada em `app/main.py`:
 
 ```python
 from app.indicators.router import build_indicators_router
@@ -102,6 +102,6 @@ python scripts/check_repository.py
 python -m unittest discover -s tests -q
 ```
 
-Testes específicos cobrem QA01 e seus três recortes, limites exclusivos de período/corte, última decisão, repetição/conflito, amostra ativa inválida, cinco pares com os mesmos dados/filtros, fuso histórico, SQLite real e receipt concorrente, fluxo persistido com o contrato API07, papel revogado e HTTP real com uvicorn em porta temporária. O servidor HTTP de teste injeta identidade simulada exclusivamente no teste; não representa conclusão da autenticação integrada da #8. Nenhuma mudança foi feita em `main`, configuração, modelos ou repositório compartilhados.
+Testes específicos cobrem QA01 e seus três recortes, limites exclusivos de período/corte, última decisão, repetição/conflito, amostra ativa inválida, cinco pares com os mesmos dados/filtros, fuso histórico, SQLite real e receipt concorrente, fluxo persistido com o contrato API07, papel revogado e HTTP real com uvicorn em porta temporária. Os testes da factory usam `FastAPI` isolado com identidade simulada. Um teste integrado separado usa `create_app(Settings(database_path=temporário, private_path=temporário))`, provisionamento e login reais da #8, quatro solicitações e um replay criados pelo repositório com receipts, processamento e decisões/entregas gravados pelos serviços #13. Sem adicionar outro router à aplicação integrada, comprova cidadão/revisor 403, gestor 200, cinco pares iguais às tabelas e totais `4/5`, taxas `1/2` e `2/3`, medianas `180/22,5` minutos. O cenário integrado mantém `reprovada` como situação canônica da decisão API07; o adapter tabular preserva o alias `em_correcao` do gabarito QA01, sem alterar seus originais.
 
-Execução local com Python 3.12.14: 21 testes API09 aprovados; suíte integral com 332 testes sem falhas e 44 skips de interface por Streamlit ausente. `scripts/check_repository.py` conferiu 64 arquivos Python sem erros; `git diff --check` também passou. Os skips não são apresentados como validação visual da UI ou execução na VPS.
+Execução local com Python 3.12.14: 22 testes API09 aprovados, incluindo autenticação integrada. A árvore integrada com API06/API07 executou 379 testes sem falhas, com 44 skips de interface por Streamlit ausente. Estilo e OpenAPI exportado foram conferidos. Os skips não são apresentados como validação visual da UI ou execução na VPS; o CI Linux deverá executar também as dependências da interface.

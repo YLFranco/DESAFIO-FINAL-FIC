@@ -135,5 +135,140 @@ class Api09HTTPTests(unittest.TestCase):
         self.assertNotIn("protocolos_distintos", dados)
 
 
+class Api09SessaoRealTests(unittest.TestCase):
+    def test_login_real_receipts_e_eventos_api07_alimentam_indicadores_montados(self):
+        from threading import Thread
+        import uvicorn
+
+        from app.core.config import Settings
+        from app.main import create_app
+        from app.operational.auth import Actor, provisionar
+        from app.operational.review import ServicoProcessamento, ServicoRevisao, fingerprint
+        from tests import test_repository as support
+
+        c = support.RepositorioTests()
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        senha = "DADO-FICTICIO-indicadores-2026"
+        for usuario, perfil in (("A", "cidadao"), ("R", "revisor_individual"), ("G", "gestor")):
+            provisionar(c.db, usuario, "Pessoa ficticia " + usuario, [perfil], senha)
+        c.repo = RepositorioOperacional(c.db, registrar_recebimentos=True)
+        worker = ServicoProcessamento(c.db)
+        revisor = ServicoRevisao(c.db, Actor("R", "Pessoa ficticia R", frozenset({Perfil.REVISOR_INDIVIDUAL})))
+
+        def no_instante(hora, funcao, *args, **kwargs):
+            instante = datetime.fromisoformat("2026-12-11T" + hora + "-04:00")
+            with patch("app.persistence.repository.agora", return_value=instante), patch("app.operational.review.agora", return_value=instante):
+                return funcao(*args, **kwargs)
+
+        a = no_instante("08:00:00", c.pedido, "pedido-a", "A")
+        no_instante("08:08:00", c.pedido, "pedido-a", "A")
+        b = no_instante("08:30:00", c.pedido, "pedido-b", "B")
+        d_c = no_instante("09:30:00", c.pedido, "pedido-c", "A", categoria="SED04")
+        d = no_instante("10:30:00", c.pedido, "pedido-d", "B", categoria="SED07")
+
+        def transicionar(hora, pedido, destino):
+            atual = c.repo.obter_solicitacao(pedido.protocolo)
+            return no_instante(hora, worker.transicionar, pedido.protocolo, atual.versao, destino)
+
+        def minuta(hora, pedido, identificador):
+            instante = datetime.fromisoformat("2026-12-11T" + hora + "-04:00")
+            entrada = c.minuta(pedido, identifier=identificador, criada_em=instante)
+            return no_instante(hora, worker.salvar_minuta, entrada)
+
+        def decidir(hora, entrada, decisao):
+            return no_instante(hora, revisor.revisar, entrada.id, entrada.versao, decisao,
+                               "Conferencia humana ficticia", fingerprint(entrada), "decidir-" + entrada.id,
+                               protocolo=entrada.protocolo)
+
+        def entregar(hora, entrada):
+            return no_instante(hora, revisor.liberar, entrada.id, entrada.versao,
+                               fingerprint(entrada), "entregar-" + entrada.id, protocolo=entrada.protocolo)
+
+        transicionar("08:05:00", a, "em_processamento")
+        transicionar("08:15:00", a, "aguardando_complementacao")
+        transicionar("08:40:00", b, "em_processamento")
+        transicionar("08:45:00", b, "aguardando_complementacao")
+        transicionar("09:05:00", a, "em_processamento")
+        minuta_a = minuta("09:25:00", a, "MIN-A")
+        transicionar("09:35:00", d_c, "em_processamento")
+        minuta_c = minuta("09:40:00", d_c, "MIN-C")
+        decidir("10:00:00", minuta_c, "reprovada")
+        transicionar("10:35:00", d, "em_processamento")
+        minuta_d = minuta("10:50:00", d, "MIN-D")
+        decidir("11:50:00", minuta_a, "aprovada")
+        entregar("12:00:00", minuta_a)
+        decidir("12:25:00", minuta_d, "aprovada")
+        entregar("12:30:00", minuta_d)
+
+        app = create_app(Settings(database_path=c.db.path, private_path=Path(c.directory.name) / "privado"))
+        self.addCleanup(app.state.operational_database.close)
+        self.assertIn("/api/v1/indicadores", app.openapi()["paths"])
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(128)
+        servidor = uvicorn.Server(uvicorn.Config(app, log_level="critical", lifespan="off"))
+        thread = Thread(target=lambda: servidor.run(sockets=[listener]), daemon=True)
+        thread.start()
+
+        def parar():
+            servidor.should_exit = True
+            thread.join(timeout=5)
+            listener.close()
+
+        self.addCleanup(parar)
+        for _ in range(150):
+            if servidor.started:
+                break
+            time.sleep(0.02)
+        self.assertTrue(servidor.started)
+        base = f"http://127.0.0.1:{listener.getsockname()[1]}/api/v1"
+
+        def chamada(rota, token=None, dados=None):
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            corpo = json.dumps(dados).encode() if dados is not None else None
+            try:
+                resposta = urlopen(Request(base + rota, headers=headers, data=corpo), timeout=5)
+            except HTTPError as erro:
+                resposta = erro
+            with resposta:
+                return resposta.status, json.loads(resposta.read()), resposta.headers
+
+        tokens = {}
+        for usuario in ("A", "R", "G"):
+            status, login, _ = chamada("/auth/login", dados={"usuario_id": usuario, "senha": senha})
+            self.assertEqual(status, 200)
+            tokens[usuario] = login["access_token"]
+        filtros = urlencode(dict(inicio="2026-12-11T00:00:00-04:00", fim="2026-12-13T00:00:00-04:00",
+                                 corte="2026-12-13T00:00:00-04:00"))
+        rota = "/indicadores?" + filtros
+        self.assertEqual(chamada(rota)[0], 401)
+        for usuario in ("A", "R"):
+            self.assertEqual(chamada(rota, tokens[usuario])[0], 403)
+            self.assertEqual(chamada("/indicadores/visoes?" + filtros, tokens[usuario])[0], 403)
+        status, dados, headers = chamada(rota, tokens["G"])
+        self.assertEqual(status, 200)
+        self.assertEqual(dados["protocolos_distintos"], 4)
+        self.assertEqual(dados["recebimentos_incluindo_reenvio"], 5)
+        self.assertEqual(dados["reenvios_idempotentes"], 1)
+        self.assertEqual(dados["taxa_pendencia_documental_sed10"]["valor"], 0.5)
+        self.assertEqual(dados["taxa_aprovacao_individual"]["valor"], 2 / 3)
+        self.assertEqual(dados["tempo_total"]["valor"], 180)
+        self.assertEqual(dados["tempo_ativo"]["valor"], 22.5)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(headers["X-Indicadores-Versao"], dados["versao_dados"])
+        status, visoes, h_visoes = chamada("/indicadores/visoes?" + filtros, tokens["G"])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(visoes["visoes"]), 5)
+        self.assertEqual(h_visoes["X-Indicadores-Versao"], dados["versao_dados"])
+        for campo in dados:
+            if campo != "gerados_em":
+                self.assertEqual(dados[campo], visoes["indicadores"][campo])
+        for visao in visoes["visoes"]:
+            self.assertEqual(visao["tabela"], visao["grafico"]["data"]["values"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,9 +79,16 @@ def situacao_decidida(decisao):
 
 
 class RepositorioOperacional:
-    def __init__(self, database: Database, *, fault_hook=None):
+    def __init__(self, database: Database, *, fault_hook=None, registrar_recebimentos=False):
         self.database = database
         self.fault_hook = fault_hook
+        self.registrar_recebimentos = registrar_recebimentos
+
+    def _recebimento(self, session, operacao, chave, resultado, repetida, ator_id):
+        if self.registrar_recebimentos and operacao == "criar_solicitacao":
+            self._evento(session, "solicitacao_recebida", protocolo=resultado["protocolo"],
+                         ator_id=resultado["solicitante_id"],
+                         detalhes={"chave_idempotencia": chave, "reenvio": repetida})
 
     def _checkpoint(self, session, nome):
         session.flush()
@@ -122,6 +129,7 @@ class RepositorioOperacional:
             if row is not None:
                 if row.payload_sha256 != digest:
                     raise ConflitoPersistencia("Chave de reenvio ja usada com outro conteudo")
+                self._recebimento(session, operacao, chave, row.resultado, True, titular_id)
                 return ResultadoOperacao(json.loads(canonico(row.resultado)), True)
             resultado, repetida = efeito(session)
             session.add(Idempotencia(
@@ -129,6 +137,7 @@ class RepositorioOperacional:
                 payload_sha256=digest, resultado=resultado, concluida_em=agora(),
             ))
             self._checkpoint(session, "apos_idempotencia")
+            self._recebimento(session, operacao, chave, resultado, repetida, titular_id)
             return ResultadoOperacao(resultado, repetida)
 
     def registrar_usuario(self, id, nome, perfis):
@@ -199,7 +208,8 @@ class RepositorioOperacional:
             session.add(row)
             self._checkpoint(session, "apos_solicitacao")
             self._evento(session, "solicitacao_criada", protocolo=row.protocolo,
-                         ator_id=entrada.solicitante_id)
+                         ator_id=entrada.solicitante_id,
+                         detalhes={"categoria": entrada.categoria, "situacao_nova": Situacao.RECEBIDA})
             return self._solicitacao_contrato(row).model_dump(mode="json"), False
 
         result = self._idempotente(entrada.titular_id, "criar_solicitacao", entrada.chave_idempotencia,
@@ -337,6 +347,11 @@ class RepositorioOperacional:
             if existente is not None:
                 self._igual_ou_conflito(existente, payload)
                 return entrada
+            escopo = (classe_versao.id == entrada.artefato_id if gerencial else
+                      classe_versao.protocolo == entrada.protocolo)
+            vigente = session.scalar(select(func.max(classe_versao.versao)).where(escopo))
+            if entrada.versao != vigente:
+                raise ConflitoPersistencia("Revisao exige a versao mais recente")
             novo = dict(versao.payload, revisao=payload,
                         situacao=situacao_decidida(entrada.decisao))
             atualizado = contrato_versao.model_validate(novo)

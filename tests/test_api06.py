@@ -1,0 +1,403 @@
+"""API06: identidades reais de teste, isolamento e originais privados."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+import hashlib
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from uuid import uuid4
+import zipfile
+
+from sqlalchemy import delete, func, select
+
+from app.contracts.v1 import SolicitacaoCriarV1
+from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil, Vinculo
+from app.operational import auth
+from app.operational.files import ArquivoInvalido, ArquivosPrivados, LIMITE_BYTES, guardar_anexo, validar_arquivo
+from app.operational.permissions import autorizar_solicitacao
+from app.persistence import Database
+from app.persistence.models import Anexo, CredencialUsuario, Evento, PapelUsuario, SessaoAutenticada, Usuario, utc_now
+from app.persistence.repository import RepositorioOperacional
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests/qa01/originais"
+SENHA_TESTE = "DADO-FICTICIO-apenas-testes-2026"
+
+
+def preparar(db, identificador="QA-ATOR-A", perfil=Perfil.CIDADAO):
+    auth.provisionar(db, identificador, "Pessoa ficticia " + identificador, [perfil], SENHA_TESTE)
+    if perfil == Perfil.CIDADAO:
+        RepositorioOperacional(db).registrar_vinculo(identificador, identificador,
+                                                    Vinculo.ESTUDANTE_MAIOR, verificado=True)
+    return auth.Actor(identificador, "Pessoa ficticia " + identificador, frozenset([perfil]))
+
+
+def pedido(db, pessoa):
+    return RepositorioOperacional(db).criar_solicitacao(SolicitacaoCriarV1(
+        titular_id=pessoa.id, solicitante_id=pessoa.id, vinculo=Vinculo.ESTUDANTE_MAIOR,
+        mensagem="DADO FICTICIO - historico", categoria=Categoria.SED04, ano_letivo=None,
+        chave_idempotencia=str(uuid4()),
+    )).dados
+
+
+class AuthTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self.tmp.name) / "operacional.sqlite3")
+        self.db.migrate()
+        self.a = preparar(self.db)
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def entrar(self, **kwargs):
+        return auth.entrar(self.db, self.a.id, SENHA_TESTE, "cliente-ficticio", **kwargs)
+
+    def test_hash_com_salt_e_token_nao_sao_credenciais_em_texto_aberto(self):
+        a, b = auth.derivar_senha(SENHA_TESTE), auth.derivar_senha(SENHA_TESTE)
+        self.assertNotEqual(a, b)
+        self.assertNotIn(SENHA_TESTE, a)
+        self.assertTrue(auth.conferir_senha(SENHA_TESTE, a))
+        self.assertFalse(auth.conferir_senha("senha incorreta", a))
+        token, pessoa, _ = self.entrar()
+        with self.db.session() as session:
+            row = session.scalar(select(SessaoAutenticada))
+            self.assertNotEqual(row.token_sha256, token)
+            self.assertEqual(row.token_sha256, hashlib.sha256(token.encode()).hexdigest())
+            self.assertNotIn(SENHA_TESTE, session.get(CredencialUsuario, pessoa.id).senha_hash)
+
+    def test_recebimento_identifica_representante_autenticado_e_preserva_titular(self):
+        representante = preparar(self.db, "QA-ATOR-REP")
+        repo = RepositorioOperacional(self.db, registrar_recebimentos=True)
+        repo.registrar_vinculo(self.a.id, representante.id, Vinculo.REPRESENTANTE, verificado=True)
+        entrada = SolicitacaoCriarV1(
+            titular_id=self.a.id, solicitante_id=representante.id, vinculo=Vinculo.REPRESENTANTE,
+            mensagem="DADO FICTICIO - representacao verificada", categoria=Categoria.SED04,
+            ano_letivo=None, chave_idempotencia="recebimento-representado")
+        primeiro = repo.criar_solicitacao(entrada)
+        repo.criar_solicitacao(entrada)
+        with self.db.session() as session:
+            eventos = list(session.scalars(select(Evento).where(
+                Evento.tipo == "solicitacao_recebida", Evento.protocolo == primeiro.dados.protocolo
+            ).order_by(Evento.id)))
+            self.assertEqual([e.ator_id for e in eventos], [representante.id, representante.id])
+            self.assertEqual([e.detalhes["reenvio"] for e in eventos], [False, True])
+        self.assertEqual(primeiro.dados.titular_id, self.a.id)
+
+    def test_sessao_sobrevive_reabertura_e_logout_revoga_token(self):
+        token, _, _ = self.entrar()
+        outra = Database(self.db.path)
+        try:
+            self.assertEqual(auth.autenticar(outra, token).id, self.a.id)
+            auth.sair(outra, token)
+            with self.assertRaises(auth.AcessoRecusado):
+                auth.autenticar(self.db, token)
+        finally:
+            outra.close()
+
+    def test_expiracao_inatividade_e_revogacao_de_perfil_sao_verificadas_no_servidor(self):
+        instante = utc_now()
+        token, _, _ = self.entrar(agora=lambda: instante)
+        with self.assertRaises(auth.AcessoRecusado):
+            auth.autenticar(self.db, token, agora=lambda: instante + timedelta(hours=9))
+        with self.db.transaction() as session:
+            session.get(Usuario, self.a.id).ativo = False
+        with self.assertRaises(auth.AcessoRecusado):
+            auth.autenticar(self.db, token)
+        with self.db.transaction() as session:
+            session.get(Usuario, self.a.id).ativo = True
+            session.execute(delete(PapelUsuario).where(PapelUsuario.usuario_id == self.a.id))
+        with self.assertRaises(auth.AcessoRecusado):
+            auth.autenticar(self.db, token)
+
+    def test_troca_de_senha_invalida_sessoes_anteriores(self):
+        token, _, _ = self.entrar()
+        auth.provisionar(self.db, self.a.id, self.a.nome, self.a.perfis, SENHA_TESTE + "-nova")
+        with self.assertRaises(auth.AcessoRecusado):
+            auth.autenticar(self.db, token)
+
+    def test_tentativas_falhas_persistem_e_expiram_sem_expor_conta(self):
+        instante = utc_now()
+        for _ in range(8):
+            with self.assertRaises(auth.AcessoRecusado) as erro:
+                auth.entrar(self.db, "conta-inexistente", SENHA_TESTE, "origem", agora=lambda: instante)
+            self.assertEqual(erro.exception.status, 401)
+        with self.assertRaises(auth.AcessoRecusado) as erro:
+            auth.entrar(self.db, self.a.id, SENHA_TESTE, "origem", agora=lambda: instante)
+        self.assertEqual(erro.exception.status, 429)
+        token, _, _ = auth.entrar(self.db, self.a.id, SENHA_TESTE, "origem",
+                                  agora=lambda: instante + timedelta(minutes=16))
+        self.assertTrue(token)
+
+    def test_login_proprio_nao_zera_orcamento_de_palpite_contra_terceiro(self):
+        for _ in range(7):
+            with self.assertRaises(auth.AcessoRecusado):
+                auth.entrar(self.db, "outra-conta", SENHA_TESTE, "origem")
+        auth.entrar(self.db, self.a.id, SENHA_TESTE, "origem")
+        with self.assertRaises(auth.AcessoRecusado):
+            auth.entrar(self.db, "outra-conta", SENHA_TESTE, "origem")
+        with self.assertRaises(auth.AcessoRecusado) as erro:
+            auth.entrar(self.db, self.a.id, SENHA_TESTE, "origem")
+        self.assertEqual(erro.exception.status, 429)
+
+
+class ArquivosTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Database(Path(self.tmp.name) / "operacional.sqlite3")
+        self.db.migrate()
+        self.a = preparar(self.db)
+        self.p = pedido(self.db, self.a)
+        self.files = ArquivosPrivados(Path(self.tmp.name) / "privado")
+        self.dados = (FIXTURES / "QA-ENT-03_pdf_textual.pdf").read_bytes()
+        self.sha = hashlib.sha256(self.dados).hexdigest()
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def guardar(self, chave="reenvio-1", pessoa=None):
+        return guardar_anexo(self.db, self.files, pessoa or self.a, self.p.protocolo,
+                              "original.pdf", FormatoEntrada.PDF_TEXTUAL, self.dados, self.sha, chave)
+
+    def test_reenvios_concorrentes_nao_duplicam_original_ou_metadados(self):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            resultados = list(pool.map(lambda _: self.guardar(), range(3)))
+        self.assertEqual(len({r[0].id for r in resultados}), 1)
+        self.assertEqual(sum(not r[1] for r in resultados), 1)
+        with self.db.session() as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(Anexo)), 1)
+        self.assertEqual(self.files.ler(resultados[0][0]), self.dados)
+        self.assertEqual(len(list((self.files.raiz / "anexos").iterdir())), 1)
+
+    def test_b_nao_acessa_pedido_ou_adiciona_anexo_de_a_e_gestor_nao_le_originais(self):
+        b = preparar(self.db, "QA-ATOR-B")
+        gestor = preparar(self.db, "QA-ATOR-G", Perfil.GESTOR)
+        for pessoa in (b, gestor):
+            with self.assertRaises(auth.AcessoRecusado):
+                self.guardar(pessoa=pessoa)
+            with self.db.session() as session, self.assertRaises(auth.AcessoRecusado):
+                autorizar_solicitacao(session, pessoa, self.p.protocolo)
+
+    def test_vinculo_revogado_bloqueia_pedido_mesmo_com_sessao_valida(self):
+        from app.persistence.models import VinculoUsuario
+        with self.db.transaction() as session:
+            session.get(VinculoUsuario, (self.a.id, self.a.id, Vinculo.ESTUDANTE_MAIOR)).ativo = False
+        with self.assertRaises(auth.AcessoRecusado):
+            self.guardar()
+
+    def test_multiperfil_nao_transforma_revisor_em_titular_de_outro_pedido(self):
+        b = preparar(self.db, "QA-ATOR-B")
+        with self.db.transaction() as session:
+            session.add(PapelUsuario(usuario_id=b.id, perfil=Perfil.REVISOR_INDIVIDUAL))
+        with self.db.session() as session:
+            self.assertEqual(autorizar_solicitacao(session, b, self.p.protocolo).protocolo, self.p.protocolo)
+            with self.assertRaises(auth.AcessoRecusado):
+                autorizar_solicitacao(session, b, self.p.protocolo, permitir_revisor=False)
+
+    def test_original_imutavel_e_tamper_detectado_no_download(self):
+        anexo, _ = self.guardar()
+        with self.assertRaises(FileExistsError):
+            self.files.gravar(anexo.id, b"outro")
+        self.files.caminho_anexo(anexo.id).write_bytes(b"alteracao simulada")
+        with self.assertRaises(ArquivoInvalido):
+            self.files.ler(anexo)
+
+    def test_hash_formato_tamanho_e_nome_sao_validados_antes_de_gravar(self):
+        for nome, formato, dados, sha in (
+            ("../fora.pdf", FormatoEntrada.PDF_TEXTUAL, self.dados, self.sha),
+            ("ok.pdf", FormatoEntrada.PDF_TEXTUAL, self.dados, "0" * 64),
+            ("ok.pdf", FormatoEntrada.JSON, self.dados, self.sha),
+            ("ok.pdf", FormatoEntrada.PDF_TEXTUAL, b"", hashlib.sha256(b"").hexdigest()),
+            ("ok.pdf", FormatoEntrada.PDF_TEXTUAL, b"x" * (LIMITE_BYTES + 1), "0" * 64),
+        ):
+            with self.subTest(nome=nome, formato=formato), self.assertRaises(ArquivoInvalido):
+                validar_arquivo(nome, formato, dados, sha)
+        self.assertFalse(self.files.raiz.exists())
+
+    def test_tipos_originais_ficticios_e_malformados(self):
+        for arquivo, formato in (
+            ("QA-ENT-01_texto_digitado.txt", FormatoEntrada.TEXTO),
+            ("QA-ENT-02_audio_sintetico.wav", FormatoEntrada.AUDIO),
+            ("QA-ENT-04_pdf_digitalizado_legivel.pdf", FormatoEntrada.PDF_DIGITALIZADO),
+            ("QA-ENT-05_documento.docx", FormatoEntrada.DOCX),
+            ("QA-ENT-06_entrada_estruturada.json", FormatoEntrada.JSON),
+            ("QA-ENT-07_planilha.xlsx", FormatoEntrada.XLSX),
+            ("QA-ENT-08_registros.csv", FormatoEntrada.CSV),
+        ):
+            dados = (FIXTURES / arquivo).read_bytes()
+            with self.subTest(arquivo=arquivo):
+                self.assertTrue(validar_arquivo(arquivo, formato, dados, hashlib.sha256(dados).hexdigest()))
+        for nome, formato, dados in (
+            ("a.json", FormatoEntrada.JSON, b'{"a":1,"a":2}'),
+            ("a.json", FormatoEntrada.JSON, b'{"a":NaN}'),
+            ("a.csv", FormatoEntrada.CSV, b'a,b\n1,2,3'),
+            ("a.pdf", FormatoEntrada.PDF_TEXTUAL, b'%PDF-1.4\n%%EOF'),
+        ):
+            with self.subTest(nome=nome), self.assertRaises(ArquivoInvalido):
+                validar_arquivo(nome, formato, dados, hashlib.sha256(dados).hexdigest())
+
+    def test_zip_com_travessia_e_recusado_e_root_publica_e_recusada(self):
+        with BytesIO() as buffer:
+            with zipfile.ZipFile(buffer, "w") as pacote:
+                pacote.writestr("../fora", "nao extrair")
+            dados = buffer.getvalue()
+        with self.assertRaises(ArquivoInvalido):
+            validar_arquivo("a.docx", FormatoEntrada.DOCX, dados, hashlib.sha256(dados).hexdigest())
+        with self.assertRaises(ArquivoInvalido):
+            ArquivosPrivados(ROOT / "app/static/anexos")
+
+    def test_zip_deflate_corrompido_e_xml_entidade_geram_recusa_controlada(self):
+        for xml, corromper in ((b"<workbook/>", True), (b'<!DOCTYPE a [<!ENTITY x "a">]><workbook/>', False)):
+            with BytesIO() as buffer:
+                with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as pacote:
+                    pacote.writestr("xl/workbook.xml", xml)
+                    pacote.writestr("[Content_Types].xml", "<Types/>")
+                dados = bytearray(buffer.getvalue())
+            if corromper:
+                comeco = 30 + len("xl/workbook.xml")
+                dados[comeco:comeco+4] = b"\xff" * 4
+            dados = bytes(dados)
+            with self.assertRaises(ArquivoInvalido):
+                validar_arquivo("a.xlsx", FormatoEntrada.XLSX, dados, hashlib.sha256(dados).hexdigest())
+
+
+class Api06HTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.db = Database(Path(cls.tmp.name) / "operacional.sqlite3")
+        cls.db.migrate()
+        a = preparar(cls.db)
+        preparar(cls.db, "QA-ATOR-B")
+        preparar(cls.db, "QA-ATOR-R", Perfil.REVISOR_INDIVIDUAL)
+        preparar(cls.db, "QA-ATOR-G", Perfil.GESTOR)
+        cls.protocolo = pedido(cls.db, a).protocolo
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        cls.base = f"http://127.0.0.1:{port}"
+        env = os.environ.copy()
+        env.update(EDUORIENTA_APP_ENV="homologacao", EDUORIENTA_DATABASE_PATH=str(cls.db.path),
+                   EDUORIENTA_PRIVATE_PATH=str(Path(cls.tmp.name) / "privado"))
+        cls.log = tempfile.TemporaryFile()
+        cls.process = subprocess.Popen([sys.executable, "-B", "-m", "uvicorn", "app.main:app", "--host",
+                                        "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+                                       cwd=ROOT, env=env, stdout=cls.log, stderr=subprocess.STDOUT)
+        limite = time.monotonic() + 15
+        while time.monotonic() < limite:
+            try:
+                with urlopen(cls.base + "/health", timeout=0.5):
+                    break
+            except (URLError, OSError):
+                if cls.process.poll() is not None:
+                    break
+                time.sleep(0.05)
+        else:
+            cls.process.terminate()
+        if cls.process.poll() is not None:
+            cls.log.seek(0)
+            raise RuntimeError(cls.log.read().decode(errors="replace"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.process.terminate()
+        cls.process.wait(timeout=5)
+        cls.log.close()
+        cls.db.close()
+        cls.tmp.cleanup()
+
+    def chamada(self, rota, *, dados=None, token=None, metodo=None, headers=None):
+        cabecalhos = dict(headers or {})
+        if isinstance(dados, dict):
+            cabecalhos["Content-Type"] = "application/json"
+            dados = json.dumps(dados).encode()
+        if token:
+            cabecalhos["Authorization"] = "Bearer " + token
+        pedido_http = Request(self.base + "/api/v1" + rota, data=dados, headers=cabecalhos, method=metodo)
+        try:
+            resposta = urlopen(pedido_http, timeout=10)
+        except HTTPError as erro:
+            resposta = erro
+        with resposta:
+            corpo = resposta.read()
+            return resposta.status, corpo, resposta.headers
+
+    def login(self, identificador):
+        status, corpo, _ = self.chamada("/auth/login", dados={"usuario_id": identificador, "senha": SENHA_TESTE})
+        self.assertEqual(status, 200, corpo)
+        return json.loads(corpo)["access_token"]
+
+    def test_upload_download_isolamento_e_logout_reais(self):
+        a, b, revisor, gestor = [self.login(id) for id in ("QA-ATOR-A", "QA-ATOR-B", "QA-ATOR-R", "QA-ATOR-G")]
+        dados = (FIXTURES / "QA-ENT-03_pdf_textual.pdf").read_bytes()
+        rota = f"/solicitacoes/{self.protocolo}/anexos?" + urlencode({"nome": "original.pdf", "formato": "pdf_textual"})
+        headers = {"X-Content-SHA256": hashlib.sha256(dados).hexdigest(), "Idempotency-Key": str(uuid4())}
+        status, corpo, _ = self.chamada(rota, dados=dados, token=a, headers=headers)
+        self.assertEqual(status, 200, corpo)
+        anexo = json.loads(corpo)
+        self.assertNotIn("caminho", anexo)
+        for credencial in (b, gestor):
+            for recurso in (f"/solicitacoes/{self.protocolo}", f"/anexos/{anexo['id']}", f"/anexos/{anexo['id']}/conteudo"):
+                self.assertEqual(self.chamada(recurso, token=credencial)[0], 404)
+        self.assertEqual(self.chamada(f"/anexos/{anexo['id']}/conteudo")[0], 401)
+        for credencial in (a, revisor):
+            self.assertEqual(self.chamada(f"/anexos/{anexo['id']}/conteudo", token=credencial)[1], dados)
+        self.assertEqual(self.chamada("/auth/logout", token=a, metodo="POST")[0], 204)
+        self.assertEqual(self.chamada("/auth/me", token=a)[0], 401)
+        self.assertEqual(self.chamada(f"/solicitacoes/{self.protocolo}/resposta", token=b)[0], 404)
+
+    def test_criacao_usa_solicitante_da_sessao_e_reenvio_retorna_mesmo_protocolo(self):
+        token = self.login("QA-ATOR-A")
+        dados = dict(titular_id="QA-ATOR-A", solicitante_id="QA-ATOR-A", vinculo="estudante_maior",
+                     mensagem="DADO FICTICIO - pedido HTTP", categoria="SED04", ano_letivo=None,
+                     chave_idempotencia=str(uuid4()))
+        a = self.chamada("/solicitacoes", token=token, dados=dados)
+        b = self.chamada("/solicitacoes", token=token, dados=dados)
+        self.assertEqual(a[0], 200, a[1])
+        self.assertEqual(json.loads(a[1])["protocolo"], json.loads(b[1])["protocolo"])
+        self.assertEqual(b[2]["Idempotency-Replayed"], "true")
+        with self.db.session() as session:
+            receipts = list(session.scalars(select(Evento).where(
+                Evento.protocolo == json.loads(a[1])["protocolo"], Evento.tipo == "solicitacao_recebida"
+            ).order_by(Evento.id)))
+            self.assertEqual([e.detalhes["reenvio"] for e in receipts], [False, True])
+        dados["solicitante_id"] = "QA-ATOR-B"
+        self.assertEqual(self.chamada("/solicitacoes", token=token, dados=dados)[0], 403)
+
+    def test_arquivo_ruim_e_credenciais_invalidas_nao_expoem_dados_nem_impedem_novo_envio(self):
+        token = self.login("QA-ATOR-A")
+        rota = f"/solicitacoes/{self.protocolo}/anexos?nome=ruim.pdf&formato=pdf_textual"
+        status, corpo, _ = self.chamada(rota, token=token, dados=b"nao e PDF", headers={
+            "X-Content-SHA256": hashlib.sha256(b"nao e PDF").hexdigest(), "Idempotency-Key": str(uuid4())})
+        self.assertEqual(status, 422, corpo)
+        self.assertEqual(json.loads(corpo)["codigo"], "ARQUIVO_INVALIDO")
+        status, corpo, _ = self.chamada("/auth/login", dados={"usuario_id": "inexistente", "senha": SENHA_TESTE})
+        self.assertEqual(status, 401)
+        self.assertNotIn(SENHA_TESTE.encode(), corpo)
+        self.assertEqual(self.chamada("/auth/me", token=token)[0], 200)
+
+    def test_cabecalho_de_idempotencia_vazio_tem_erro_de_validacao(self):
+        token = self.login("QA-ATOR-A")
+        dados = (FIXTURES / "QA-ENT-03_pdf_textual.pdf").read_bytes()
+        status, corpo, _ = self.chamada(f"/solicitacoes/{self.protocolo}/anexos?nome=original.pdf&formato=pdf_textual",
+                                       token=token, dados=dados, headers={
+                                           "X-Content-SHA256": hashlib.sha256(dados).hexdigest(),
+                                           "Idempotency-Key": "   "})
+        self.assertEqual(status, 422, corpo)
+
+
+if __name__ == "__main__":
+    unittest.main()
