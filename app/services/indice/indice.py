@@ -211,7 +211,7 @@ class IndiceAcervo:
             if set(anterior["ids"]) == set(ids) and all(m["impressao"] == impressao for m in anterior["metadatas"]):
                 return {"fonte_id": fonte.id, "acao": "inalterada", "trechos": len(ids)}
 
-        # Uma autorização cobre uma requisição. O provedor a confere novamente por lote e tentativa.
+        # O provedor confere a autorização em cada lote e tentativa e a retém só durante o envio do corpo.
         vetores = self.provedor.gerar(
             [f"{fonte.titulo} | {m['secao']}\n{texto}" for _, texto, m in registros],
             autorizar=lambda: self._autorizar_gravacao((fonte,), inicio))

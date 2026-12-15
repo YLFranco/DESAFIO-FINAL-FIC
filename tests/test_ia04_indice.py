@@ -8,7 +8,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import wait as aguardar_tarefas
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from io import StringIO
@@ -751,6 +754,196 @@ class TestBloqueiosAuditoria(BaseIndice):
                 self.assertEqual(linha["titulo"], politica.vigentes()["F99"].titulo)
             with self.assertRaises(ErroAutorizacao):
                 politica.vigentes()
+
+
+class ProvedorBloqueado:
+    """HTTP simulado: registra a entrada de cada chamada e segura as respostas até liberar o grupo."""
+
+    LIMITE_S = 5  # Só impede que uma falha prenda o teste.
+
+    def __init__(self):
+        self.liberar = {"busca": threading.Event(), "indexacao": threading.Event()}
+        self.status_indexacao = 200
+        self._mudou = threading.Condition()
+        self._entradas = []
+        self._vetores = EmbeddingSimulado(dimensao=16)
+        self.embedding = EmbeddingOpenAI(dimensao=16, espera_s=0, transporte=httpx.MockTransport(self._responder))
+
+    def _responder(self, requisicao):
+        textos = json.loads(requisicao.content)["input"]
+        grupo = "busca" if textos[0].startswith("consulta") else "indexacao"
+        with self._mudou:
+            self._entradas.append(grupo)
+            self._mudou.notify_all()
+        self.liberar[grupo].wait(4 * self.LIMITE_S)
+        if grupo == "indexacao" and self.status_indexacao != 200:
+            return httpx.Response(self.status_indexacao)
+        return httpx.Response(200, json={"data": [
+            {"index": i, "embedding": v} for i, v in enumerate(self._vetores.gerar(textos))]})
+
+    def total(self, grupo=None):
+        with self._mudou:
+            return len(self._entradas) if grupo is None else self._entradas.count(grupo)
+
+    def chegaram(self, grupo, total):
+        with self._mudou:
+            return self._mudou.wait_for(lambda: self._entradas.count(grupo) >= total, self.LIMITE_S)
+
+    def segurar(self):
+        for evento in self.liberar.values():
+            evento.clear()
+
+    def soltar(self):
+        for evento in self.liberar.values():
+            evento.set()
+
+
+class TestConcorrenciaComProvedorLento(BaseIndice):
+    def setUp(self):
+        super().setUp()
+        ambiente = patch.dict(os.environ, {"OPENAI_API_KEY": "chave-ficticia"})
+        ambiente.start()
+        self.addCleanup(ambiente.stop)
+        self.http = ProvedorBloqueado()
+        self.http.soltar()
+
+    def test_quatro_buscas_aguardam_o_provedor_ao_mesmo_tempo(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        # Uma instância por busca reproduz processos distintos que dividem o mesmo diretório.
+        indices = [self.abrir(politica, provedor=self.http.embedding) for _ in range(4)]
+        indices[0].sincronizar([documento(f)])
+        self.http.segurar()
+        with ThreadPoolExecutor(4) as tarefas:
+            try:
+                buscas = [tarefas.submit(self.ids_fontes, i, "consulta QA-COR") for i in indices]
+                chegaram = self.http.chegaram("busca", 4)
+                simultaneas = self.http.total("busca")
+                concluidas = sum(b.done() for b in buscas)
+            finally:
+                self.http.soltar()
+        self.assertEqual((True, 4, 0), (chegaram, simultaneas, concluidas),
+                         "(chegaram, chamadas simultâneas, buscas concluídas) antes de liberar as respostas")
+        self.assertEqual([{f.id}] * 4, [b.result() for b in buscas])
+
+    def test_revogacao_sob_carga_nao_espera_respostas_antigas(self):
+        for operacao in ("sincronizar", "reconstruir"):
+            for status in (429, 200):
+                with self.subTest(operacao=operacao, status=status):
+                    self.pasta = self.pasta.with_name(f"{operacao}-{status}")
+                    self.http = ProvedorBloqueado()
+                    self.http.soltar()
+                    self.revogar_sob_carga(operacao, status)
+
+    def revogar_sob_carga(self, operacao, status):
+        a, b = fonte("F90"), fonte("F91", servicos=("SED01", "SED10"))
+        politica = PoliticaFicticia(a, b)
+        indice = self.abrir(politica, provedor=self.http.embedding)
+        indice.sincronizar([documento(a), documento(b)])
+        # Sem a revogação, o recorte que só tem F91 chama o provedor: o zero conferido adiante não é trivial.
+        antes = self.http.total()
+        self.assertEqual({b.id}, self.ids_fontes(indice, "consulta QA-COR", servico="SED01"))
+        self.assertEqual(antes + 1, self.http.total())
+
+        nova = fonte("F91", servicos=("SED01", "SED10"), titulo="Título pendente — DADO FICTÍCIO")
+        politica.fontes[b.id] = nova
+        registros, colecao = self.registros(indice), indice._colecao().id
+        buscas_antes, indexacoes_antes = self.http.total("busca"), self.http.total("indexacao")
+        self.http.status_indexacao = status
+        self.http.segurar()
+        with ThreadPoolExecutor(5) as tarefas:
+            try:
+                indexacao = tarefas.submit(getattr(indice, operacao), [documento(nova)])
+                em_voo = self.http.chegaram("indexacao", indexacoes_antes + 1)
+                buscas = [tarefas.submit(self.ids_fontes, indice, "consulta QA-COR") for _ in range(3)]
+                em_voo = self.http.chegaram("busca", buscas_antes + 3) and em_voo
+                revogacao = tarefas.submit(indice.revogar, b.id, *DECISAO)
+                confirmada = bool(aguardar_tarefas([revogacao], ProvedorBloqueado.LIMITE_S).done)
+                pendentes = sum(not t.done() for t in (indexacao, *buscas))
+                self.assertEqual((True, True, 4), (em_voo, confirmada, pendentes),
+                                 "(chamadas em voo, revogação confirmada, operações pendentes)")
+                self.assertTrue(revogacao.result())
+
+                antes = self.http.total()
+                self.assertEqual(set(), self.ids_fontes(indice, "consulta QA-COR", servico="SED01"))
+                self.assertEqual(antes, self.http.total())
+
+                self.http.liberar["indexacao"].set()
+                with self.assertRaises(ErroAutorizacao):
+                    indexacao.result(ProvedorBloqueado.LIMITE_S)
+                self.assertEqual(indexacoes_antes + 1, self.http.total("indexacao"))
+            finally:
+                self.http.soltar()
+        # As buscas enviadas antes da retirada também perdem F91 na conferência final.
+        self.assertEqual([{a.id}] * 3, [t.result() for t in buscas])
+        self.assertEqual((registros, colecao), (self.registros(indice), indice._colecao().id))
+
+        with self.assertRaises(ErroAutorizacao):
+            getattr(indice, operacao)([documento(nova)])
+        self.assertEqual(indexacoes_antes + 1, self.http.total("indexacao"))
+        self.assertEqual({a.id}, self.ids_fontes(indice, "consulta QA-COR"))
+        self.assertEqual(set(), self.ids_fontes(indice, "consulta QA-COR", servico="SED01"))
+
+    def test_revogacao_espera_o_envio_do_corpo_e_nao_a_resposta(self):
+        f = fonte()
+        eventos = []
+
+        class Transporte(httpx.BaseTransport):
+            def handle_request(self, requisicao):
+                eventos.append("conexão aberta")
+                corpo = iter(requisicao.stream)
+                next(corpo)
+                tarefa = tarefas.submit(indice.revogar, f.id, *DECISAO)
+                eventos.append(("durante o envio", bool(aguardar_tarefas([tarefa], 0.3).done)))
+                next(corpo, None)
+                eventos.append(("antes da resposta", bool(
+                    aguardar_tarefas([tarefa], ProvedorBloqueado.LIMITE_S).done)))
+                return httpx.Response(429)
+
+        indice = self.abrir(PoliticaFicticia(f), provedor=EmbeddingOpenAI(
+            dimensao=16, espera_s=0, transporte=Transporte()))
+        with ThreadPoolExecutor(1) as tarefas, self.assertRaises(ErroAutorizacao):
+            indice.sincronizar([documento(f)])
+        # Uma só conexão: a nova tentativa após o HTTP 429 é recusada antes de chegar ao provedor.
+        self.assertEqual(["conexão aberta", ("durante o envio", False), ("antes da resposta", True)], eventos)
+
+    def test_revogacao_durante_a_conexao_impede_o_envio_do_corpo(self):
+        f = fonte()
+        enviados = []
+
+        class Transporte(httpx.BaseTransport):
+            def handle_request(self, requisicao):
+                tarefa = tarefas.submit(indice.revogar, f.id, *DECISAO)
+                aguardar_tarefas([tarefa], ProvedorBloqueado.LIMITE_S)
+                enviados.extend(requisicao.stream)
+                return httpx.Response(429)
+
+        indice = self.abrir(PoliticaFicticia(f), provedor=EmbeddingOpenAI(
+            dimensao=16, espera_s=0, transporte=Transporte()))
+        with ThreadPoolExecutor(1) as tarefas, self.assertRaises(ErroAutorizacao):
+            indice.sincronizar([documento(f)])
+        self.assertEqual([], enviados)
+
+    def test_falha_no_envio_libera_a_trava(self):
+        f = fonte()
+
+        class Transporte(httpx.BaseTransport):
+            def handle_request(self, requisicao):
+                corpo = iter(requisicao.stream)  # A variável mantém a escrita interrompida viva no traceback.
+                next(corpo)
+                raise httpx.WriteTimeout("envio simulado sem progresso")
+
+        indice = self.abrir(PoliticaFicticia(f), provedor=EmbeddingOpenAI(
+            dimensao=16, espera_s=0, transporte=Transporte()))
+        # assertRaises limparia os quadros da exceção, que são o que pode reter o envio interrompido.
+        try:
+            indice.sincronizar([documento(f)])
+            self.fail("O envio interrompido deveria falhar.")
+        except ErroEmbedding as erro:
+            retida = erro
+        self.assertIsNotNone(retida.__traceback__)
+        with trava(indice.revogacoes.caminho.with_suffix(".lock"), aguardar=False):
+            pass
 
 
 class TestEmbeddingOpenAI(unittest.TestCase):

@@ -29,3 +29,17 @@ Nove testes de reprodução foram executados na base antes da implementação. T
 | Recorte vazio | Duas consultas sem vetores elegíveis geraram duas chamadas de embedding | As mesmas consultas retornaram vazias com zero chamadas |
 
 A suíte focada da IA04 passou com **47 testes**. A regressão completa com OCR obrigatório em português passou com **602 testes**, zero falhas e zero skips. A exportação dos **13 contratos v1.0.0** e a verificação do repositório passaram.
+
+## Correção da fila de buscas após a revisão de `26886de`
+
+A trava exclusiva de revogações ficava retida durante toda a chamada HTTP. Os testes usam ChromaDB temporário, fontes fictícias, HTTP simulado e nenhuma conexão externa.
+
+| Caso | Antes | Depois |
+|---|---|---|
+| Quatro buscas simultâneas, respostas bloqueadas | Uma chamada chegou ao provedor | As quatro chegaram antes de qualquer resposta |
+| Revogar F91 com três buscas e uma indexação em andamento | A revogação não terminou com as respostas bloqueadas | Terminou com as quatro operações ainda pendentes |
+| Busca nova só com F91, após a revogação | Não avaliado: o teste parou no caso anterior | Vazia, com zero chamadas |
+| Indexação antiga liberada com HTTP 429 ou 200 | Não avaliado: o teste parou no caso anterior | Sem nova tentativa, gravação ou publicação, em `sincronizar` e `reconstruir` |
+| Revogação confirmada durante a conexão | O corpo foi enviado | O corpo não é enviado |
+
+A suíte focada da IA04 passou com **52 testes**. A regressão completa com OCR obrigatório passou com **607 testes**, zero falhas e zero skips.

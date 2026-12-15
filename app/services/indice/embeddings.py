@@ -1,11 +1,13 @@
 """Provedores de embedding reaproveitados do desafio de IA Generativa (RF17)."""
 
 import hashlib
+import json
 import math
 import os
 import re
 import time
 import unicodedata
+import weakref
 from contextlib import nullcontext
 
 import httpx
@@ -13,6 +15,7 @@ import httpx
 from .modelos import ErroIndice
 
 ENDPOINT = "https://api.openai.com/v1/embeddings"
+LIMITE_ENVIO_S = 5.0  # A autorização fica retida durante a escrita do corpo; um envio parado não pode segurá-la.
 
 
 class ErroEmbedding(ErroIndice):
@@ -22,6 +25,33 @@ class ErroEmbedding(ErroIndice):
 def _normalizar(vetor):
     norma = math.sqrt(sum(v * v for v in vetor))
     return [v / norma for v in vetor] if norma else vetor
+
+
+class _Envio:
+    """Corpo da requisição, entregue ao cliente HTTP somente sob a autorização vigente.
+
+    A conexão acontece antes e a espera pela resposta depois: a autorização cobre só a escrita do corpo.
+    """
+
+    def __init__(self, dados, autorizar):
+        self._dados, self._autorizar = dados, autorizar
+        self._envio = None
+
+    def _enviar(self):
+        with self._autorizar():
+            yield self._dados
+
+    def __iter__(self):
+        envio = self._enviar()
+        # Referência fraca: se o cliente abandona a escrita e segue para a resposta, a trava sai na hora.
+        self._envio = weakref.ref(envio)
+        return envio
+
+    def fechar(self):
+        """Libera a autorização mesmo que uma exceção ainda retenha a escrita interrompida."""
+        envio = self._envio and self._envio()
+        if envio is not None:
+            envio.close()
 
 
 class EmbeddingOpenAI:
@@ -37,17 +67,24 @@ class EmbeddingOpenAI:
         self._transporte = transporte
 
     def _chamar(self, cliente, textos, autorizar):
-        corpo = {"model": self.modelo, "input": textos, "dimensions": self.dimensao}
+        corpo = json.dumps({"model": self.modelo, "input": textos, "dimensions": self.dimensao},
+                           ensure_ascii=False).encode()
+        cabecalhos = {"Content-Type": "application/json", "Content-Length": str(len(corpo))}
         for ultima in (False, True):
+            envio = _Envio(corpo, autorizar)
             try:
+                # Recusa a tentativa antes de abrir conexão; o envio confere de novo, com a trava retida.
                 with autorizar():
-                    resposta = cliente.post(ENDPOINT, json=corpo)
+                    pass
+                resposta = cliente.post(ENDPOINT, content=envio, headers=cabecalhos)
             except httpx.TimeoutException:
                 if ultima:
                     raise ErroEmbedding("Tempo limite do provedor de embedding excedido.") from None
                 continue
             except httpx.RequestError:
                 raise ErroEmbedding("Falha de conexão com o provedor de embedding.") from None
+            finally:
+                envio.fechar()
             codigo = resposta.status_code
             if codigo == 200:
                 return self._vetores(resposta, len(textos))
@@ -75,7 +112,8 @@ class EmbeddingOpenAI:
         if not chave:
             raise ErroEmbedding("OPENAI_API_KEY não configurada.")
         vetores = []
-        with httpx.Client(timeout=self.timeout_s, transport=self._transporte,
+        limites = httpx.Timeout(self.timeout_s, write=min(self.timeout_s, LIMITE_ENVIO_S))
+        with httpx.Client(timeout=limites, transport=self._transporte,
                           headers={"Authorization": f"Bearer {chave}"}) as cliente:
             for i in range(0, len(textos), self.lote):
                 vetores.extend(self._chamar(cliente, textos[i:i + self.lote], autorizar))
