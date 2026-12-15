@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -416,7 +417,8 @@ class Api06HTTPTests(unittest.TestCase):
                    EDUORIENTA_PRIVATE_PATH=str(Path(cls.tmp.name) / "privado"))
         cls.log = tempfile.TemporaryFile()
         cls.process = subprocess.Popen([sys.executable, "-B", "-m", "uvicorn", "app.main:app", "--host",
-                                        "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+                                        "127.0.0.1", "--port", str(port), "--workers", "1",
+                                        "--log-level", "warning"],
                                        cwd=ROOT, env=env, stdout=cls.log, stderr=subprocess.STDOUT)
         limite = time.monotonic() + 15
         while time.monotonic() < limite:
@@ -439,7 +441,16 @@ class Api06HTTPTests(unittest.TestCase):
         cls.process.wait(timeout=5)
         cls.log.close()
         cls.db.close()
-        cls.tmp.cleanup()
+        prazo = time.monotonic() + 5
+        while True:
+            try:
+                cls.tmp.cleanup()
+                return
+            except PermissionError as erro:
+                # O arquivo pode permanecer ocupado momentaneamente no Windows.
+                if getattr(erro, "winerror", None) != 32 or time.monotonic() >= prazo:
+                    raise
+                time.sleep(0.25)
 
     def chamada(self, rota, *, dados=None, token=None, metodo=None, headers=None):
         cabecalhos = dict(headers or {})
@@ -519,6 +530,36 @@ class Api06HTTPTests(unittest.TestCase):
                                            "X-Content-SHA256": hashlib.sha256(dados).hexdigest(),
                                            "Idempotency-Key": "   "})
         self.assertEqual(status, 422, corpo)
+
+
+class LimpezaApi06HTTPTests(unittest.TestCase):
+    def test_repete_limpeza_apos_erro_de_compartilhamento(self):
+        fixture = Mock()
+        ocupado = PermissionError("Arquivo temporário ocupado")
+        ocupado.winerror = 32
+        fixture.tmp.cleanup.side_effect = [ocupado, None]
+
+        with patch.object(time, "sleep") as espera:
+            Api06HTTPTests.tearDownClass.__func__(fixture)
+
+        self.assertEqual(fixture.mock_calls, [
+            call.process.terminate(), call.process.wait(timeout=5), call.log.close(), call.db.close(),
+            call.tmp.cleanup(), call.tmp.cleanup(),
+        ])
+        espera.assert_called_once_with(0.25)
+
+    def test_falha_de_limpeza_persistente_e_reportada(self):
+        fixture = Mock()
+        ocupado = PermissionError("Arquivo temporário ocupado")
+        ocupado.winerror = 32
+        fixture.tmp.cleanup.side_effect = ocupado
+
+        with patch.object(time, "monotonic", side_effect=[0, 0, 5]), patch.object(time, "sleep"):
+            with self.assertRaises(PermissionError) as erro:
+                Api06HTTPTests.tearDownClass.__func__(fixture)
+
+        self.assertIs(erro.exception, ocupado)
+        self.assertEqual(fixture.tmp.cleanup.call_count, 2)
 
 
 if __name__ == "__main__":
