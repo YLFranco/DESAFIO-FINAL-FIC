@@ -22,6 +22,7 @@ from ui.sessao import (  # noqa: E402
 )
 from ui.tela_acompanhamento import pagina_minhas_solicitacoes  # noqa: E402
 from ui.tela_assistente import pagina_assistente  # noqa: E402
+from ui.tela_revisao import pagina_fila_revisao  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
 
 
@@ -145,7 +146,9 @@ def pagina_revisor() -> None:
         "Área do revisor",
         "Confira extrações, fontes e minutas antes de liberar qualquer resposta individual.",
         "revisor",
-        [("Fila de revisão individual", "Aprovar, reprovar ou pedir correção e complemento.", "UI05 #22")],
+        [("Fila de revisão individual",
+          "Conferir anexo, campos extraídos e fontes, editar a minuta e aprovar, reprovar ou pedir correção.",
+          "fila_revisao")],
     )
 
 
@@ -180,7 +183,10 @@ PAGINAS_AREA = {
         ("minhas_solicitacoes", "Minhas solicitações", pagina_minhas_solicitacoes, ":material/folder_open:"),
         ("assistente", "Assistente virtual", pagina_assistente, ":material/smart_toy:"),
     ],
-    "revisor": [("inicio", "Área do revisor", pagina_revisor, ":material/fact_check:")],
+    "revisor": [
+        ("inicio", "Área do revisor", pagina_revisor, ":material/fact_check:"),
+        ("fila_revisao", "Fila de revisão individual", pagina_fila_revisao, ":material/rule:"),
+    ],
     "gestor": [("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:")],
 }
 
