@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+import asyncio
 import hashlib
 from io import BytesIO
 import json
@@ -23,11 +24,13 @@ from sqlalchemy import delete, func, select
 
 from app.contracts.v1 import SolicitacaoCriarV1
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil, Vinculo
+from app.core.config import Settings
+from app.main import create_app
 from app.operational import auth
 from app.operational.files import ArquivoInvalido, ArquivosPrivados, LIMITE_BYTES, guardar_anexo, validar_arquivo
 from app.operational.permissions import autorizar_solicitacao
 from app.persistence import Database
-from app.persistence.models import Anexo, CredencialUsuario, Evento, PapelUsuario, SessaoAutenticada, Usuario, utc_now
+from app.persistence.models import Anexo, CredencialUsuario, Evento, Idempotencia, PapelUsuario, SessaoAutenticada, Solicitacao, Usuario, utc_now
 from app.persistence.repository import RepositorioOperacional
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -272,6 +275,125 @@ class ArquivosTests(unittest.TestCase):
             dados = bytes(dados)
             with self.assertRaises(ArquivoInvalido):
                 validar_arquivo("a.xlsx", FormatoEntrada.XLSX, dados, hashlib.sha256(dados).hexdigest())
+
+
+class CriacaoDuranteRecebimentoTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.app = create_app(Settings(database_path=Path(tmp.name) / "operacional.sqlite3",
+                                       private_path=Path(tmp.name) / "privado"))
+        self.db = self.app.state.operational_database
+        self.addCleanup(self.db.close)
+        self.db.migrate()
+        self.a = preparar(self.db)
+        with self.db.transaction() as session:
+            session.add(PapelUsuario(usuario_id=self.a.id, perfil=Perfil.GESTOR))
+        self.token, _, _ = auth.entrar(self.db, self.a.id, SENHA_TESTE, "cliente-ficticio")
+        self.entrada = dict(titular_id=self.a.id, solicitante_id=self.a.id, vinculo="estudante_maior",
+                            mensagem="DADO FICTICIO - corpo recebido em partes", categoria="SED04",
+                            ano_letivo=None, chave_idempotencia=str(uuid4()))
+
+    async def criar(self, ao_receber=None):
+        """A primeira leitura ocorre depois da autenticacao da dependencia."""
+        mensagens, recebido = [], False
+
+        async def receive():
+            nonlocal recebido
+            if not recebido:
+                recebido = True
+                if ao_receber is not None:
+                    ao_receber()
+                return {"type": "http.request", "body": json.dumps(self.entrada).encode(), "more_body": False}
+            await asyncio.Future()
+
+        async def send(mensagem):
+            mensagens.append(mensagem)
+
+        scope = dict(type="http", asgi={"version": "3.0", "spec_version": "2.3"}, http_version="1.1",
+                     method="POST", scheme="http", path="/api/v1/solicitacoes", raw_path=b"/api/v1/solicitacoes",
+                     root_path="", query_string=b"", server=("teste", 80), client=("127.0.0.1", 1234),
+                     headers=[(b"content-type", b"application/json"),
+                              (b"authorization", ("Bearer " + self.token).encode())])
+        await asyncio.wait_for(self.app(scope, receive, send), timeout=5)
+        inicio = next(m for m in mensagens if m["type"] == "http.response.start")
+        corpo = b"".join(m.get("body", b"") for m in mensagens if m["type"] == "http.response.body")
+        return inicio["status"], json.loads(corpo)
+
+    def totais(self):
+        with self.db.session() as session:
+            return tuple(session.scalar(select(func.count()).select_from(modelo))
+                         for modelo in (Solicitacao, Idempotencia, Evento))
+
+    async def test_perfil_revogado_durante_corpo_bloqueia_criacao_e_replay(self):
+        def revogar():
+            with self.db.transaction() as session:
+                session.execute(delete(PapelUsuario).where(PapelUsuario.usuario_id == self.a.id,
+                                                            PapelUsuario.perfil == Perfil.CIDADAO))
+
+        status, _ = await self.criar()
+        self.assertEqual(status, 200)
+        antes = self.totais()
+        status, _ = await self.criar(revogar)
+        self.assertEqual(status, 403)
+        self.assertEqual(self.totais(), antes, "Replay recusado nao registra recebimento.")
+        with self.db.transaction() as session:
+            session.add(PapelUsuario(usuario_id=self.a.id, perfil=Perfil.CIDADAO))
+        self.entrada["chave_idempotencia"] = str(uuid4())
+        status, _ = await self.criar(revogar)
+        self.assertEqual(status, 403)
+        self.assertEqual(self.totais(), antes)
+
+    async def test_logout_durante_corpo_bloqueia_criacao(self):
+        antes = self.totais()
+        status, _ = await self.criar(lambda: auth.sair(self.db, self.token))
+        self.assertEqual(status, 401)
+        self.assertEqual(self.totais(), antes)
+
+    async def test_expiracao_durante_corpo_bloqueia_criacao(self):
+        def expirar():
+            with self.db.transaction() as session:
+                row = session.get(SessaoAutenticada, hashlib.sha256(self.token.encode()).hexdigest())
+                row.criada_em = utc_now() - timedelta(hours=1)
+                row.expira_em = utc_now() - timedelta(seconds=1)
+
+        antes = self.totais()
+        status, _ = await self.criar(expirar)
+        self.assertEqual(status, 401)
+        self.assertEqual(self.totais(), antes)
+
+    async def test_representante_desativado_durante_corpo_bloqueia_criacao(self):
+        titular = await asyncio.to_thread(preparar, self.db, "QA-TITULAR")
+        RepositorioOperacional(self.db).registrar_vinculo(titular.id, self.a.id, Vinculo.REPRESENTANTE,
+                                                         verificado=True)
+        self.entrada.update(titular_id=titular.id, vinculo="representante")
+
+        def desativar():
+            with self.db.transaction() as session:
+                session.get(Usuario, self.a.id).ativo = False
+
+        antes = self.totais()
+        status, _ = await self.criar(desativar)
+        self.assertEqual(status, 401)
+        self.assertEqual(self.totais(), antes)
+
+    async def test_representante_ativo_preserva_titular_reenvio_e_auditoria(self):
+        titular = await asyncio.to_thread(preparar, self.db, "QA-TITULAR")
+        RepositorioOperacional(self.db).registrar_vinculo(titular.id, self.a.id, Vinculo.REPRESENTANTE,
+                                                         verificado=True)
+        self.entrada.update(titular_id=titular.id, vinculo="representante")
+        primeiro, original = await self.criar()
+        segundo, replay = await self.criar()
+        self.assertEqual((primeiro, segundo), (200, 200))
+        self.assertEqual(original, replay)
+        self.assertEqual(original["titular_id"], titular.id)
+        self.assertEqual(original["solicitante_id"], self.a.id)
+        with self.db.session() as session:
+            eventos = list(session.scalars(select(Evento).where(
+                Evento.tipo == "solicitacao_recebida", Evento.protocolo == original["protocolo"]
+            ).order_by(Evento.id)))
+            self.assertEqual([e.ator_id for e in eventos], [self.a.id, self.a.id])
+            self.assertEqual([e.detalhes["reenvio"] for e in eventos], [False, True])
 
 
 class Api06HTTPTests(unittest.TestCase):

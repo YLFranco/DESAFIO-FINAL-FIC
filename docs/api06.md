@@ -46,6 +46,8 @@ A validação confere SHA-256, limite, extensão/formato, UTF-8, JSON finito sem
 
 Senhas têm salt aleatório por registro e PBKDF2-HMAC-SHA256 com 600.000 iterações, usando `hashlib`; comparação com `hmac.compare_digest`. Tokens aleatórios de 256 bits têm somente seu SHA-256 no banco, validade de oito horas e revogação no logout/troca de senha. Conta ativa e perfis são relidos no servidor. Nem senha, token ou bytes privados são registrados nos eventos da operação.
 
+Na criação de solicitações, a sessão, sua expiração, a conta ativa e o perfil cidadão são conferidos novamente após a leitura do corpo, na mesma transação que verifica o vínculo e grava o pedido ou seu recebimento idempotente. Revogações durante um envio lento impedem tanto uma nova criação quanto o reenvio de um resultado anterior.
+
 Após oito falhas por origem em quinze minutos, o login retorna 429. Login bem-sucedido não zera o orçamento de palpites da origem. Não confiar em `X-Forwarded-For` recebido do cliente: proxy e terminação HTTPS serão configurados na #6. Sessões/cópias do banco são material privado, fora do Git; a restauração deve invalidar sessões antigas.
 
 Base do curso: validação/exceções e biblioteca padrão de Python, persistência da Aula 11, configuração externa da Aula 17, isolamento de papéis de Agentes e `hashlib`/`hmac` dos exemplos de Dados. A derivação é uma escolha de implementação com esses módulos, não uma alegação de que há um exemplo de login pronto nas aulas. Referências técnicas do método: [Python 3.12 — derivação de chaves](https://docs.python.org/3.12/library/hashlib.html#key-derivation) e [OWASP — armazenamento de senhas](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2).
