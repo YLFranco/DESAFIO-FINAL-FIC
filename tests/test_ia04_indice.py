@@ -1,0 +1,574 @@
+"""IA04 com instância real do ChromaDB. Todas as fontes são fictícias e sem validade."""
+
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from app.contracts.v1.enums import Categoria, EstadoFonte
+from app.contracts.v1.models import FonteV1, RespostaRAGV1
+from app.services.indice import embeddings
+from app.services.indice.chunking import SOBREPOSICAO, TAMANHO, de_extracao, dividir
+from app.services.indice.embeddings import EmbeddingOpenAI, EmbeddingSimulado, ErroEmbedding
+from app.services.indice.indice import IndiceAcervo
+from app.services.indice.modelos import (DocumentoFonte, ErroAutorizacao, ErroIndice, FonteAutorizada,
+                                         IndiceDesatualizado, IndiceIndisponivel, PaginaFonte)
+from app.services.indice.revogacoes import trava
+from scripts import extrair_acervo_pdf as extracao
+from scripts import indexar_acervo as cli
+from tests.test_ia02_regressoes import CAMPOS, acervo_sintetico, gravar_csv
+
+RAIZ = Path(__file__).resolve().parents[1]
+TEXTO = "Art. 1º Para este teste, o marcador QA-COR é ALFA.\nArt. 2º O prazo fictício termina no dia TESTE."
+DECISAO = ("Curador sintético", "Somente teste")
+
+
+def fonte(i="F90", texto=TEXTO, *, versao="v1", ano=2027, servicos=("SED10",), titulo=None):
+    return FonteAutorizada(
+        id=i, titulo=titulo or f"Fonte {i} — DADO FICTÍCIO", orgao="Órgão fictício", versao=versao,
+        sha256=hashlib.sha256(texto.encode()).hexdigest(), servicos=frozenset(map(Categoria, servicos)),
+        ano_letivo=ano, url="https://example.org/fonte", data_acesso=date(2026, 12, 11))
+
+
+def documento(f, texto=TEXTO, **mudancas):
+    paginas = [PaginaFonte(numero=n, texto=t) for n, t in enumerate(texto.split("\f"), 1)]
+    return DocumentoFonte(**{"fonte_id": f.id, "versao": f.versao, "sha256": f.sha256, "versao_extracao": 3,
+                             "paginas": paginas, **mudancas})
+
+
+class PoliticaFicticia:
+    natureza = "ficticio"
+
+    def __init__(self, *fontes):
+        self.fontes = {f.id: f for f in fontes}
+        self.falha = None
+
+    def vigentes(self):
+        if self.falha:
+            raise self.falha
+        return dict(self.fontes)
+
+
+class ProvedorContado(EmbeddingSimulado):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.chamadas = 0
+        self.falhar_em = None
+
+    def gerar(self, textos):
+        self.chamadas += 1
+        if self.chamadas == self.falhar_em:
+            raise ErroEmbedding("falha simulada")
+        return super().gerar(textos)
+
+
+class BaseIndice(unittest.TestCase):
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.pasta = Path(pasta.name) / "indice"
+        self.provedor = ProvedorContado()
+
+    def abrir(self, politica, **kw):
+        indice = IndiceAcervo(self.pasta, kw.pop("provedor", self.provedor), politica, **kw)
+        self.addCleanup(indice.fechar)
+        return indice
+
+    @staticmethod
+    def registros(indice):
+        d = indice._colecao().get(include=["documents", "metadatas"])
+        return {i: (t, m) for i, t, m in zip(d["ids"], d["documents"], d["metadatas"])}
+
+    def buscar(self, indice, consulta="marcador QA-COR", servico="SED10", ano=2027, k=20):
+        return indice.buscar(consulta, servico=servico, ano_letivo=ano, top_k=k)
+
+    def ids_fontes(self, *args, **kw):
+        return {r.fonte.id for r in self.buscar(*args, **kw)}
+
+
+class TestChunking(unittest.TestCase):
+    def trechos(self, texto, **kw):
+        return dividir(documento(fonte(texto=texto), texto), **kw)
+
+    def test_artigos_e_paginas_no_localizador(self):
+        t = self.trechos("Preâmbulo fictício\nCAPÍTULO I\nDAS REGRAS\nArt. 1º Regra um.\nArt. 2º Regra que\fcontinua aqui."
+                         "\nCAPÍTULO II\nDOS PRAZOS\nArt. 3º Regra três.")
+        self.assertEqual(["p. 1", "CAPÍTULO I, Art. 1º, p. 1", "CAPÍTULO I, Art. 2º, p. 1–2",
+                          "CAPÍTULO II, Art. 3º, p. 2"], [x.localizador for x in t])
+        self.assertIn("DAS REGRAS", t[1].texto)
+        self.assertEqual("Art. 2º Regra que continua aqui.", t[2].texto)
+
+    def test_citacao_no_inicio_da_linha_nao_vira_secao(self):
+        t = self.trechos("Art. 1º Aplica-se o disposto no\nArt. 5º da norma fictícia e no\nart. 6º seguinte.")
+        self.assertEqual(["Art. 1º"], [x.secao for x in t])
+
+    def test_tamanho_sobreposicao_e_cobertura(self):
+        paragrafos = [f"§ {n} " + " ".join(f"palavra{n}x{i}" for i in range(40)) for n in range(1, 9)]
+        longo = "§ 9 " + " ".join(f"longa{i}" for i in range(400))
+        texto = "Art. 1º Início fictício.\n" + "\n".join([*paragrafos, longo])
+        t = self.trechos(texto)
+        self.assertGreater(len(t), 3)
+        self.assertTrue(all(len(x.texto) <= TAMANHO for x in t))
+        palavras = set(re.findall(r"\w+", texto))
+        self.assertEqual(palavras, set(re.findall(r"\w+", "\n".join(x.texto for x in t))))
+        for a, b in zip(t, t[1:]):
+            primeira = b.texto.split("\n")[0]
+            if primeira in a.texto:
+                self.assertLessEqual(len(primeira), SOBREPOSICAO)
+        self.assertTrue(any(b.texto.split("\n")[0] in a.texto for a, b in zip(t, t[1:])))
+
+    def test_texto_sem_espacos_termina_e_parametros_invalidos(self):
+        self.assertEqual("x" * 5000, "".join(x.texto for x in self.trechos("x" * 5000, sobreposicao=0)))
+        for tamanho, sobreposicao in ((0, 0), (100, 80), (100, -1)):
+            with self.subTest(tamanho=tamanho), self.assertRaises(ValueError):
+                self.trechos("a", tamanho=tamanho, sobreposicao=sobreposicao)
+
+    def test_tabela_preserva_linhas_e_incerteza_acompanha_trecho(self):
+        f = fonte()
+        d = DocumentoFonte(fonte_id=f.id, versao=f.versao, sha256=f.sha256, versao_extracao=3, paginas=[
+            PaginaFonte(numero=1, texto="Art. 1º Datas\nEtapa | Dia\nUm | TESTE"),
+            PaginaFonte(numero=2, texto="Art. 2º Lido por OCR", requer_confirmacao=True)])
+        a, b = dividir(d)
+        self.assertIn("Etapa | Dia\nUm | TESTE", a.texto)
+        self.assertEqual((False, True), (a.requer_confirmacao, b.requer_confirmacao))
+
+
+class TestIndiceReal(BaseIndice):
+    def test_metadados_e_fonte_v1(self):
+        f = fonte(servicos=("SED01", "SED10"))
+        indice = self.abrir(PoliticaFicticia(f))
+        self.assertEqual("indexada", indice.sincronizar([documento(f)])[0]["acao"])
+        registros = self.registros(indice)
+        self.assertEqual(2, len(registros))
+        for i, (_, m) in registros.items():
+            self.assertRegex(i, r"^F90-p001-t000[12]-[0-9a-f]{16}$")
+            self.assertEqual((f.id, f.versao, f.sha256, 2027, 1, True, True, False),
+                             (m["fonte_id"], m["versao"], m["sha256"], m["ano_letivo"], m["pagina"],
+                              m["servico_SED01"], m["servico_SED10"], m["servico_SED02"]))
+            self.assertEqual((TAMANHO, SOBREPOSICAO, "simulado-hashing-v1", 256),
+                             (m["chunk_tamanho"], m["chunk_sobreposicao"], m["modelo_embedding"], m["dimensao"]))
+        r = self.buscar(indice, k=1)[0]
+        self.assertIn("ALFA", r.texto)
+        self.assertEqual("Art. 1º, p. 1", r.fonte.localizador)
+        self.assertEqual(EstadoFonte.APROVADO, r.fonte.estado)
+        # O contrato público aceita o resultado sem alteração.
+        RespostaRAGV1(resultado="fundamentada", texto="Teste", ano_letivo=2027,
+                      fontes=[FonteV1.model_validate_json(r.fonte.model_dump_json())], requer_revisao=False)
+
+    def test_reindexacao_identica_nao_duplica_nem_chama_provedor(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        antes, chamadas, versao = self.registros(indice), self.provedor.chamadas, indice.estado()["configuracao"]
+        for _ in range(3):
+            self.assertEqual("inalterada", indice.sincronizar([documento(f)])[0]["acao"])
+        self.assertEqual(antes, self.registros(indice))
+        self.assertEqual(chamadas, self.provedor.chamadas)
+        self.assertEqual(versao, indice.estado()["configuracao"])
+
+    def test_ids_iguais_em_outro_diretorio(self):
+        f = fonte()
+        a = self.abrir(PoliticaFicticia(f))
+        a.sincronizar([documento(f)])
+        ids = set(self.registros(a))
+        self.pasta = self.pasta.with_name("outro")
+        b = self.abrir(PoliticaFicticia(f))
+        b.sincronizar([documento(f)])
+        self.assertEqual(ids, set(self.registros(b)))
+
+    def test_textos_iguais_preservam_as_duas_origens(self):
+        a, b = fonte("F90"), fonte("F91")
+        self.assertEqual(a.sha256, b.sha256)
+        indice = self.abrir(PoliticaFicticia(a, b))
+        indice.sincronizar([documento(a), documento(b)])
+        self.assertEqual(4, len(self.registros(indice)))
+        self.assertEqual({"F90", "F91"}, self.ids_fontes(indice))
+
+    def test_trecho_repetido_na_mesma_fonte_mantem_posicoes(self):
+        texto = "Art. 1º Igual.\fArt. 1º Igual."
+        f = fonte(texto=texto)
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f, texto)])
+        self.assertEqual({1, 2}, {m["pagina"] for _, m in self.registros(indice).values()})
+
+    def test_nova_versao_substitui_a_anterior(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        novo = "Art. 1º Para este teste, o marcador QA-COR é BETA."
+        g = fonte(texto=novo, versao="v2")
+        politica.fontes = {g.id: g}
+        # A edição antiga some da busca antes mesmo da sincronização.
+        self.assertEqual([], self.buscar(indice))
+        with self.assertRaises(ErroAutorizacao):
+            indice.sincronizar([documento(f)])
+        indice.sincronizar([documento(g, novo)])
+        self.assertEqual({"v2"}, {m["versao"] for _, m in self.registros(indice).values()})
+        self.assertIn("BETA", self.buscar(indice)[0].texto)
+
+    def test_mudanca_so_de_metadado_atualiza_sem_duplicar(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        ids = set(self.registros(indice))
+        g = fonte(servicos=("SED01", "SED10"))
+        politica.fontes = {g.id: g}
+        self.assertEqual("atualizada", indice.sincronizar([documento(g)])[0]["acao"])
+        self.assertEqual(ids, set(self.registros(indice)))
+        self.assertEqual({"F90"}, self.ids_fontes(indice, servico="SED01"))
+
+    def test_filtros_de_servico_e_ciclo(self):
+        fontes = [fonte("F90"), fonte("F91", ano=2026), fonte("F92", servicos=("SED01",)), fonte("F93", ano=None)]
+        indice = self.abrir(PoliticaFicticia(*fontes))
+        indice.sincronizar([documento(f) for f in fontes])
+        for servico, ano, esperado in (("SED10", 2027, {"F90", "F93"}), ("SED10", 2026, {"F91", "F93"}),
+                                       ("SED01", 2027, {"F92"}), ("SED10", None, {"F93"}), ("SED02", 2027, set()),
+                                       ("SED10", 2028, {"F93"})):
+            with self.subTest(servico=servico, ano=ano):
+                self.assertEqual(esperado, self.ids_fontes(indice, servico=servico, ano=ano))
+        self.assertIsNone(next(r for r in self.buscar(indice) if r.fonte.id == "F93").fonte.ano_letivo)
+        for args in ({"servico": "NAO_CLASSIFICADA"}, {"servico": "SED99"}, {"ano": 0}, {"ano": True},
+                     {"consulta": "  "}, {"k": 0}, {"k": 51}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.buscar(indice, **args)
+
+    def test_configuracao_diferente_exige_reconstrucao(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        self.abrir(politica).sincronizar([documento(f)])
+        for kw in ({"provedor": EmbeddingSimulado(dimensao=64)}, {"tamanho": 400, "sobreposicao": 80}):
+            with self.subTest(kw=kw):
+                outro = self.abrir(politica, **kw)
+                with self.assertRaises(IndiceDesatualizado):
+                    self.buscar(outro)
+                with self.assertRaises(IndiceDesatualizado):
+                    outro.sincronizar([documento(f)])
+        outro.reconstruir([documento(f)])
+        self.assertEqual({"F90"}, self.ids_fontes(outro))
+
+    def test_falha_no_provedor_e_na_gravacao_preservam_versao_anterior(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        antes = self.registros(indice)
+        g = fonte(titulo="Outro título fictício")
+        politica.fontes = {g.id: g}
+        self.provedor.falhar_em = self.provedor.chamadas + 1
+        with self.assertRaises(ErroEmbedding):
+            indice.sincronizar([documento(g)])
+        self.assertEqual(antes, self.registros(indice))
+
+        novo = TEXTO + "\nArt. 3º Artigo novo."
+        with patch.object(IndiceAcervo, "_apagar", side_effect=[None, OSError("disco"), None]):
+            with self.assertRaises(OSError):
+                indice.sincronizar([documento(g, novo)])
+        restaurados = self.registros(indice)
+        self.assertEqual(antes, {i: restaurados[i] for i in antes})
+        # A próxima sincronização limpa qualquer sobra.
+        indice.sincronizar([documento(g)])
+        self.assertEqual(set(antes), set(self.registros(indice)))
+
+    def test_escritas_concorrentes_sao_recusadas(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        with trava(self.pasta / "escrita.lock", aguardar=False), self.assertRaises(ErroIndice):
+            indice.sincronizar([documento(f)])
+        indice.sincronizar([documento(f)])
+
+    def test_busca_sem_indice_nao_parece_ausencia_de_evidencia(self):
+        with self.assertRaises(IndiceIndisponivel):
+            self.buscar(self.abrir(PoliticaFicticia(fonte())))
+
+
+class TestAutorizacao(BaseIndice):
+    def preparar(self):
+        self.a, self.b = fonte("F90"), fonte("F91")
+        self.politica = PoliticaFicticia(self.a, self.b)
+        indice = self.abrir(self.politica)
+        indice.sincronizar([documento(self.a), documento(self.b)])
+        return indice
+
+    def test_fonte_sem_autorizacao_recusa_lote_antes_de_gravar(self):
+        a = fonte("F90")
+        indice = self.abrir(PoliticaFicticia(a))
+        for d in (documento(fonte("F91")), documento(a, sha256="0" * 64), documento(a, versao="v9")):
+            with self.subTest(d=d.chave), self.assertRaises(ErroAutorizacao):
+                indice.sincronizar([documento(a), d] if d.fonte_id != a.id else [d])
+        with self.assertRaises(ErroIndice):
+            indice.sincronizar([documento(a), documento(a)])
+        self.assertEqual(0, self.provedor.chamadas)
+        self.assertFalse(indice.estado()["construido"])
+
+    def test_retirada_na_politica_vale_na_busca_seguinte(self):
+        indice = self.preparar()
+        historico = self.buscar(indice)[0].fonte.model_dump_json()
+        del self.politica.fontes["F90"]
+        self.assertEqual({"F91"}, self.ids_fontes(indice))
+        self.assertEqual(["F90"], indice.estado()["a_expurgar"])
+        self.assertEqual([{"fonte_id": "F90", "acao": "removida", "trechos": 2}], indice.expurgar())
+        self.assertEqual({"F91"}, {m["fonte_id"] for _, m in self.registros(indice).values()})
+        # O snapshot já entregue em resposta anterior não depende do índice.
+        self.assertTrue(FonteV1.model_validate_json(historico).titulo)
+
+    def test_reducao_de_alcance_vale_antes_da_reindexacao(self):
+        indice = self.preparar()
+        for mudanca in ({"servicos": ("SED01",)}, {"ano": 2026}):
+            with self.subTest(mudanca=mudanca):
+                self.politica.fontes["F90"] = fonte("F90", **mudanca)
+                self.assertEqual({"F91"}, self.ids_fontes(indice))
+
+    def test_revogacao_local_bloqueia_busca_cache_e_reindexacao(self):
+        indice = self.preparar()
+        escopo = {"servico": "SED10", "ano_letivo": 2027}
+        cache = {indice.assinatura_cache(**escopo): "resposta"}
+        self.assertIn(indice.assinatura_cache(**escopo), cache)
+        self.assertTrue(indice.revogar("F90", *DECISAO))
+        self.assertFalse(indice.revogar("F90", *DECISAO))
+        self.assertNotIn(indice.assinatura_cache(**escopo), cache)
+        self.assertEqual({"F91"}, self.ids_fontes(indice))
+        for operacao in (indice.sincronizar, indice.reconstruir):
+            with self.assertRaises(ErroAutorizacao):
+                operacao([documento(self.a)])
+        indice.reconstruir([documento(self.b)])
+        self.assertEqual({"F91"}, self.ids_fontes(indice))
+        self.assertTrue(indice.restaurar("F90", *DECISAO))
+        self.assertEqual({"F91"}, self.ids_fontes(indice))
+        indice.sincronizar([documento(self.a), documento(self.b)])
+        self.assertEqual({"F90", "F91"}, self.ids_fontes(indice))
+        self.assertEqual(["revogada", "restaurada"], [e.acao for e in indice.revogacoes.eventos()])
+
+    def test_restaurar_nao_autoriza_fonte_fora_da_politica(self):
+        indice = self.preparar()
+        indice.revogar("F90", *DECISAO)
+        del self.politica.fontes["F90"]
+        indice.restaurar("F90", *DECISAO)
+        self.assertEqual({"F91"}, self.ids_fontes(indice))
+
+    def test_duvida_na_autorizacao_bloqueia_sem_apagar(self):
+        indice = self.preparar()
+        antes = self.registros(indice)
+        self.politica.falha = ErroAutorizacao("catálogo inconsistente")
+        for operacao in (lambda: self.buscar(indice), lambda: indice.sincronizar([]), indice.expurgar,
+                         lambda: indice.reconstruir([])):
+            with self.assertRaises(ErroAutorizacao):
+                operacao()
+        self.politica.falha = None
+        indice.revogacoes.caminho.write_text("{corrompido", encoding="utf-8")
+        with self.assertRaises(ErroAutorizacao):
+            self.buscar(indice)
+        self.assertEqual(antes, self.registros(indice))
+
+    def test_naturezas_nao_dividem_diretorio_nem_embedding_simulado(self):
+        self.preparar()
+        operacional = cli.PoliticaIA01()
+        with self.assertRaises(ErroIndice):
+            self.abrir(operacional)
+        with self.assertRaises(ErroIndice):
+            self.abrir(operacional, provedor=EmbeddingOpenAI())
+        self.pasta = self.pasta.with_name("operacional")
+        self.abrir(operacional, provedor=EmbeddingOpenAI()).sincronizar([])
+        with self.assertRaises(ErroIndice):
+            self.abrir(self.politica)
+        with tempfile.TemporaryDirectory() as outro, self.assertRaises(ErroAutorizacao):
+            cli.PoliticaIA01(outro)
+        with self.assertRaises(ErroAutorizacao):
+            cli.PoliticaIA01(natureza="ficticio")
+
+    def test_acervo_real_nao_libera_nenhuma_fonte(self):
+        """Estado atual da curadoria. Ao aprovar fontes, atualizar junto com a decisão da IA01."""
+        self.assertEqual({}, cli.PoliticaIA01().vigentes())
+
+
+class TestReconstrucao(BaseIndice):
+    def test_equivale_ao_original_e_falha_preserva_indice(self):
+        f, g = fonte("F90"), fonte("F91")
+        indice = self.abrir(PoliticaFicticia(f, g))
+        indice.sincronizar([documento(f), documento(g)])
+        antes = self.registros(indice)
+        versao = indice.estado()["configuracao"]["versao_indice"]
+        self.provedor.falhar_em = self.provedor.chamadas + 2
+        with self.assertRaises(ErroEmbedding):
+            indice.reconstruir([documento(f), documento(g)])
+        self.assertEqual(antes, self.registros(indice))
+        indice.reconstruir([documento(f), documento(g)])
+        self.assertEqual(antes, self.registros(indice))
+        self.assertGreater(indice.estado()["configuracao"]["versao_indice"], versao)
+        self.assertEqual({"acervo_ficticio"}, indice._nomes())
+
+    def test_recupera_perda_total_do_chroma(self):
+        f = fonte()
+        a = self.abrir(PoliticaFicticia(f))
+        a.sincronizar([documento(f)])
+        antes = self.registros(a)
+        self.pasta = self.pasta.with_name("recuperado")
+        b = self.abrir(PoliticaFicticia(f))
+        b.reconstruir([documento(f)])
+        self.assertEqual(antes, self.registros(b))
+
+
+PROCESSO = """
+import json, os, sys
+from tests.test_ia04_indice import *
+f, g = fonte("F90"), fonte("F91")
+i = IndiceAcervo(sys.argv[1], EmbeddingSimulado(), PoliticaFicticia(f, g))
+acao = sys.argv[2]
+if acao == "indexar": i.sincronizar([documento(f), documento(g)])
+if acao == "revogar": i.revogar("F90", "Curador", "Teste"); i.expurgar()
+if acao == "reconstruir": i.reconstruir([documento(g)])
+r = i.buscar("marcador QA-COR", servico="SED10", ano_letivo=2027, top_k=20)
+print(json.dumps(sorted(x.trecho_id for x in r)), flush=True)
+os._exit(0)  # encerramento abrupto, sem fechar o cliente
+"""
+
+
+class TestPersistencia(BaseIndice):
+    def processo(self, acao):
+        r = subprocess.run([sys.executable, "-c", PROCESSO, str(self.pasta), acao], cwd=RAIZ, text=True,
+                           capture_output=True, timeout=120)
+        self.assertEqual(0, r.returncode, r.stderr)
+        return json.loads(r.stdout.splitlines()[-1])
+
+    def test_sobrevive_a_reinicio_abrupto(self):
+        ids = self.processo("indexar")
+        self.assertEqual(4, len(ids))
+        self.assertEqual(ids, self.processo("ler"))
+        self.assertEqual(ids, self.processo("indexar"))
+        self.assertEqual(0o700, stat.S_IMODE(self.pasta.stat().st_mode))
+
+    def test_leitor_aberto_percebe_escritas_de_outro_processo(self):
+        self.processo("indexar")
+        leitor = self.abrir(PoliticaFicticia(fonte("F90"), fonte("F91")))
+        self.assertEqual({"F90", "F91"}, self.ids_fontes(leitor))
+        self.processo("revogar")
+        self.assertEqual({"F91"}, self.ids_fontes(leitor))
+        self.processo("reconstruir")
+        self.assertEqual({"F91"}, self.ids_fontes(leitor))
+
+
+class TestFluxoIA01IA02(BaseIndice):
+    """ZIP e PDF fictícios percorrem validador, extração, comprovante, índice e CLI."""
+
+    def cli(self, politica, *args):
+        saida, erro = StringIO(), StringIO()
+        with redirect_stdout(saida), redirect_stderr(erro):
+            codigo = cli.main(["--indice", str(self.pasta), *map(str, args)], politica=politica, provedor=self.provedor)
+        return codigo, json.loads(saida.getvalue() or erro.getvalue())
+
+    def test_ponta_a_ponta(self):
+        with acervo_sintetico() as (pacote, _, linha):
+            acervo = pacote.parent / "acervo"
+            politica = cli.PoliticaIA01(acervo, natureza="ficticio")
+            codigo, r = self.cli(politica, "sincronizar", pacote)
+            self.assertEqual((0, "indexada"), (codigo, r["fontes"][0]["acao"]))
+            self.assertEqual("inalterada", self.cli(politica, "sincronizar", pacote)[1]["fontes"][0]["acao"])
+            self.assertEqual(0, self.cli(politica, "reconstruir", pacote)[0])
+            indice = self.abrir(politica)
+            achado, = self.buscar(indice, "fonte institucional de teste")
+            self.assertEqual(("F99", "v1", "p. 1", date(2020, 12, 1)), (
+                achado.fonte.id, achado.fonte.versao, achado.fonte.localizador, achado.fonte.data_acesso))
+
+            codigo, r = self.cli(politica, "revogar", "F98", "--responsavel", "Curador", "--justificativa", "Teste")
+            self.assertEqual(1, codigo)
+            codigo, r = self.cli(politica, "revogar", "F99", "--responsavel", "Curador", "--justificativa", "Teste")
+            self.assertEqual((0, 1), (codigo, r["removidas"][0]["trechos"]))
+            self.assertEqual([], self.cli(politica, "sincronizar", pacote)[1]["fontes"])
+            self.assertEqual([], self.buscar(indice, "fonte"))
+            self.cli(politica, "restaurar", "F99", "--responsavel", "Curador", "--justificativa", "Teste")
+            self.cli(politica, "sincronizar", pacote)
+            self.assertEqual(1, len(self.buscar(indice, "fonte")))
+
+            for mudanca in ({"status_autorizacao": "RESTRITO", "responsavel_autorizacao": "",
+                             "data_autorizacao": "", "justificativa_autorizacao": ""},
+                            {"versao": "PENDENTE"}):
+                with self.subTest(mudanca=mudanca):
+                    gravar_csv(acervo, "inventario_fontes", CAMPOS, [{**linha, **mudanca}])
+                    if "versao" in mudanca:
+                        with self.assertRaises(ErroAutorizacao):
+                            self.buscar(indice, "fonte")
+                    else:
+                        self.assertEqual([], self.buscar(indice, "fonte"))
+
+    def test_extracao_nao_liberada_ou_de_anexo_e_recusada(self):
+        with acervo_sintetico() as (pacote, _, _):
+            doc, = extracao.extrair_acervo(pacote)
+            inspecao, = extracao.extrair_acervo(pacote, inspecao=True)
+            de_extracao(doc)
+            for invalido in (inspecao, doc.model_copy(update={"origem": "anexo_particular"}),
+                             doc.model_copy(update={"autorizado_ia01": None})):
+                with self.assertRaises(ErroAutorizacao):
+                    de_extracao(invalido)
+            for mudanca in ({"estado": "falha"}, {"hash_preservado": False}, {"versao_extracao": 1}):
+                with self.subTest(mudanca=mudanca), self.assertRaises(ErroIndice):
+                    de_extracao(doc.model_copy(update=mudanca))
+            politica = cli.PoliticaIA01(pacote.parent / "acervo", natureza="ficticio")
+            doc._comprovante_ia01 = b"forjado"
+            with patch.object(extracao, "extrair_acervo", return_value=[doc]), self.assertRaises(ErroAutorizacao):
+                list(cli.documentos_autorizados(pacote, politica.vigentes().values()))
+
+
+class TestEmbeddingOpenAI(unittest.TestCase):
+    """Transporte simulado: nenhuma chamada real ao provedor."""
+
+    def provedor(self, *respostas):
+        self.pedidos = []
+        fila = list(respostas)
+
+        def responder(pedido):
+            self.pedidos.append(json.loads(pedido.content))
+            r = fila.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        return EmbeddingOpenAI(dimensao=2, lote=2, espera_s=0, transporte=httpx.MockTransport(responder))
+
+    @staticmethod
+    def ok(*vetores):
+        return httpx.Response(200, json={"usage": {"total_tokens": 3}, "data": [
+            {"index": i, "embedding": v} for i, v in reversed(list(enumerate(vetores)))]})
+
+    def gerar(self, provedor, textos=("a",)):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "chave-ficticia"}):
+            return provedor.gerar(list(textos))
+
+    def test_lotes_ordem_e_normalizacao(self):
+        p = self.provedor(self.ok([3.0, 4.0], [0.0, 2.0]), self.ok([1.0, 0.0]))
+        self.assertEqual([[0.6, 0.8], [0.0, 1.0], [1.0, 0.0]], self.gerar(p, "abc"))
+        self.assertEqual(6, p.tokens_usados)
+        self.assertEqual(["a", "b"], self.pedidos[0]["input"])
+
+    def test_uma_nova_tentativa_so_em_falha_transitoria(self):
+        self.assertEqual([[1.0, 0.0]], self.gerar(self.provedor(httpx.Response(429), self.ok([1.0, 0.0]))))
+        for respostas, total in (((httpx.Response(500),) * 2, 2), ((httpx.Response(401),), 1),
+                                 ((httpx.ReadTimeout("x"),) * 2, 2), ((httpx.ConnectError("x"),), 1)):
+            with self.subTest(total=total), self.assertRaises(ErroEmbedding) as erro:
+                self.gerar(self.provedor(*respostas))
+            self.assertEqual(total, len(self.pedidos))
+            self.assertNotIn("chave-ficticia", str(erro.exception))
+
+    def test_resposta_invalida_e_falta_de_chave(self):
+        for r in (self.ok([1.0, 0.0], [1.0, 0.0]), self.ok([1.0]), httpx.Response(200, text="x"),
+                  httpx.Response(200, json=[])):
+            with self.subTest(r=r), self.assertRaises(ErroEmbedding):
+                self.gerar(self.provedor(r))
+        with patch.dict(os.environ, {"OPENAI_API_KEY": " "}), self.assertRaises(ErroEmbedding):
+            embeddings.EmbeddingOpenAI().gerar(["a"])
+
+
+if __name__ == "__main__":
+    unittest.main()
