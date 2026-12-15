@@ -1,0 +1,196 @@
+"""Ferramentas permitidas ao agente coordenador (#17).
+
+O agente escolhe só o nome e os argumentos. O servidor monta o Contexto com a
+credencial da sessão, que é conferida a cada chamada. Autorização, cálculos e
+estados continuam nos serviços existentes; nenhuma ferramenta grava dados.
+"""
+
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import logging
+import re
+from uuid import UUID, uuid4
+
+from pydantic import ValidationError
+
+from app.contracts.v1.enums import ErroCodigo, EstadoFonte, Perfil, Situacao
+from app.contracts.v1.models import AnexoV1, ErroV1, IndicadoresV1, RecorteV1, RespostaRAGV1
+from app.core.errors import validation_details
+from app.indicators.engine import HistoricoInsuficiente
+from app.indicators.sqlite import ler_painel
+from app.operational.auth import AcessoRecusado, Actor, autenticar
+from app.operational.files import ArquivoInvalido, ArquivosPrivados
+from app.operational.permissions import autorizar_solicitacao
+from app.persistence.database import Database, DatabaseError
+from app.persistence.models import Anexo
+from app.persistence.repository import PermissaoPersistencia, RepositorioOperacional
+from app.services.estruturados import extrair_entrada
+from app.services.estruturados.normalizacao import ALIASES
+
+from .contratos import (
+    ConectorRAG, EntradaAnexo, EntradaIndicadores, EntradaSolicitacao, PerguntaRAG,
+    RespostaFerramenta, ResultadoValidacao, ResumoCampo, ResumoSolicitacao,
+)
+
+logger = logging.getLogger(__name__)
+
+# Etapas internas da revisão: o cidadão vê "em revisão" até a liberação
+# (RN-G-06), como na UI03. Só o revisor individual recebe a situação exata.
+ETAPAS_INTERNAS = frozenset({Situacao.APROVADA, Situacao.REPROVADA, Situacao.EM_CORRECAO})
+
+
+@dataclass(frozen=True)
+class Contexto:
+    """Montado pelo servidor, nunca a partir de argumentos ou texto do agente."""
+
+    database: Database
+    arquivos: ArquivosPrivados
+    credencial: str | None = field(repr=False)
+    rag: ConectorRAG | None = None
+    correlacao_id: UUID = field(default_factory=uuid4)
+
+
+class Recusa(Exception):
+    def __init__(self, status, codigo, mensagem, detalhes=()):
+        super().__init__(mensagem)
+        self.status, self.codigo, self.mensagem, self.detalhes = status, codigo, mensagem, list(detalhes)
+
+
+def consultar_solicitacao(contexto: Contexto, pessoa: Actor, entrada: EntradaSolicitacao) -> ResumoSolicitacao:
+    with contexto.database.session() as session:
+        pedido = RepositorioOperacional._solicitacao_contrato(
+            autorizar_solicitacao(session, pessoa, entrada.protocolo))
+    situacao = pedido.situacao
+    if Perfil.REVISOR_INDIVIDUAL not in pessoa.perfis and situacao in ETAPAS_INTERNAS:
+        situacao = Situacao.AGUARDANDO_REVISAO
+    return ResumoSolicitacao(protocolo=pedido.protocolo, categoria=pedido.categoria, ano_letivo=pedido.ano_letivo,
+                             situacao=situacao, criada_em=pedido.criada_em, atualizada_em=pedido.atualizada_em)
+
+
+def _sem_nome_da_aba(detalhe):
+    # O título da aba é texto livre do arquivo: pode ter dado pessoal ou instrução.
+    local = ["(nome omitido)" if i and detalhe.local[i - 1] == "aba" else parte
+             for i, parte in enumerate(detalhe.local)]
+    return detalhe.model_copy(update={"local": local})
+
+
+def validar_entrada(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> ResultadoValidacao:
+    with contexto.database.session() as session:
+        row = session.get(Anexo, entrada.anexo_id)
+        # Anexo inexistente e anexo de outra pessoa têm a mesma resposta.
+        autorizar_solicitacao(session, pessoa, row.protocolo if row is not None else "")
+        anexo = AnexoV1.model_validate(row.payload)
+    contexto.arquivos.ler(anexo)  # API06: recusa link, original ausente ou bytes divergentes.
+    extracao = extrair_entrada(contexto.arquivos.caminho_anexo(anexo.id), anexo)
+    diagnosticos = extracao.erro.detalhes if extracao.erro else []
+    if any(d.tipo == "formato_nao_suportado" for d in diagnosticos):
+        raise Recusa(422, ErroCodigo.VALIDACAO_CONTRATO,
+                     "Esta ferramenta valida texto, JSON, CSV e XLSX. Outros formatos dependem da extração.")
+    registros, campos = set(), defaultdict(Counter)
+    for campo in extracao.campos:
+        partes = re.fullmatch(r"(r[0-9]{6,})_(.+)", campo.nome)
+        if partes:
+            registros.add(partes[1])
+            campos[partes[2] if partes[2] in ALIASES else "outros"][campo.estado] += 1
+    return ResultadoValidacao(
+        anexo_id=anexo.id, protocolo=anexo.protocolo, formato=anexo.formato, estado=extracao.estado,
+        registros=len(registros), campos=[ResumoCampo(campo=c, estados=dict(e)) for c, e in campos.items()],
+        diagnosticos=[_sem_nome_da_aba(d) for d in diagnosticos], alertas=extracao.alertas,
+        requer_revisao=extracao.estado != "concluida")
+
+
+def consultar_indicadores(contexto: Contexto, pessoa: Actor, entrada: EntradaIndicadores):
+    recorte = RecorteV1.model_validate(entrada.model_dump())
+    return ler_painel(contexto.database, pessoa, recorte, gerados_em=datetime.now(timezone.utc)).indicadores()
+
+
+def consultar_rag(contexto: Contexto, pessoa: Actor, entrada: PerguntaRAG) -> RespostaRAGV1:
+    if contexto.rag is None:
+        raise Recusa(503, ErroCodigo.FONTE_INDISPONIVEL, "A consulta ao acervo ainda não está disponível.")
+    # O conector recebe só a pergunta: identidade e dados do protocolo ficam de fora.
+    resposta = contexto.rag.responder(entrada)
+    resposta = RespostaRAGV1.model_validate(
+        resposta.model_dump() if isinstance(resposta, RespostaRAGV1) else resposta)
+    # RespostaRAGV1 admite fonte não aprovada em conflitos; o texto pode reproduzi-la.
+    if any(fonte.estado != EstadoFonte.APROVADO for fonte in resposta.fontes):
+        raise Recusa(503, ErroCodigo.FONTE_INDISPONIVEL, "A resposta citou fonte não autorizada e foi recusada.")
+    return resposta
+
+
+@dataclass(frozen=True)
+class Ferramenta:
+    descricao: str
+    entrada: type
+    saida: type
+    perfis: frozenset[Perfil]
+    funcao: Callable
+
+
+FERRAMENTAS = {
+    "consulta_solicitacao": Ferramenta(
+        "Consulta serviço, ciclo e situação de um protocolo que a pessoa da sessão pode acessar.",
+        EntradaSolicitacao, ResumoSolicitacao, frozenset({Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL}),
+        consultar_solicitacao),
+    "validacao": Ferramenta(
+        "Confere a estrutura de um anexo de texto, JSON, CSV ou XLSX, sem devolver os valores lidos.",
+        EntradaAnexo, ResultadoValidacao, frozenset({Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL}),
+        validar_entrada),
+    "indicadores": Ferramenta(
+        "Lê os indicadores agregados que o código calculou para um período e um corte.",
+        EntradaIndicadores, IndicadoresV1, frozenset({Perfil.GESTOR}), consultar_indicadores),
+    "rag": Ferramenta(
+        "Orientação geral com fontes do acervo autorizado. Não decide pedidos individuais.",
+        PerguntaRAG, RespostaRAGV1, frozenset(Perfil), consultar_rag),
+}
+
+# Previstas na #17, sem execução: docs/ia06.md registra o que falta a cada uma.
+PENDENTES = frozenset({"extracao", "encaminhamento"})
+
+
+def _despachar(nome, argumentos, contexto):
+    pessoa = autenticar(contexto.database, contexto.credencial)
+    if nome in PENDENTES:
+        raise Recusa(503, ErroCodigo.ERRO_INTERNO, "Ferramenta prevista, ainda sem integração autorizada.")
+    if nome is None:
+        raise Recusa(404, ErroCodigo.ROTA_NAO_ENCONTRADA, "Ferramenta não disponível para o agente.")
+    ferramenta = FERRAMENTAS[nome]
+    if not ferramenta.perfis & pessoa.perfis:
+        raise Recusa(403, ErroCodigo.VALIDACAO_CONTRATO, "Perfil sem acesso a esta ferramenta.")
+    try:
+        entrada = ferramenta.entrada.model_validate(argumentos)
+    except ValidationError as erro:
+        raise Recusa(422, ErroCodigo.VALIDACAO_CONTRATO, "A entrada não atende ao contrato da ferramenta.",
+                     validation_details(erro)) from None
+    return ferramenta.funcao(contexto, pessoa, entrada)
+
+
+def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerramenta:
+    """Única entrada do agente. Falhas viram ErroV1, sem exceção nem dado interno."""
+    conhecida = nome if isinstance(nome, str) and (nome in FERRAMENTAS or nome in PENDENTES) else None
+    detalhes = []
+    try:
+        return RespostaFerramenta(ferramenta=conhecida, status=200, correlacao_id=contexto.correlacao_id,
+                                  dados=_despachar(conhecida, argumentos, contexto))
+    except Recusa as erro:
+        status, codigo, mensagem, detalhes = erro.status, erro.codigo, erro.mensagem, erro.detalhes
+    except AcessoRecusado as erro:
+        status, codigo, mensagem = erro.status, ErroCodigo.VALIDACAO_CONTRATO, str(erro)
+    except PermissaoPersistencia:
+        status, codigo, mensagem = 403, ErroCodigo.VALIDACAO_CONTRATO, "Perfil sem acesso a esta ferramenta."
+    except ArquivoInvalido as erro:
+        status, codigo, mensagem = 422, ErroCodigo.ARQUIVO_INVALIDO, str(erro)
+    except HistoricoInsuficiente as erro:
+        status, codigo = 409, ErroCodigo.EXTRACAO_INCOMPLETA
+        mensagem = "Indicadores não calculados: " + erro.codigo
+    except DatabaseError:
+        status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "O serviço operacional não está disponível."
+    except Exception as erro:
+        # Só o tipo: mensagem e traceback podem conter dados particulares.
+        logger.error("Falha na ferramenta %s (%s), correlação %s", conhecida, type(erro).__name__,
+                     contexto.correlacao_id)
+        status, codigo, mensagem = 500, ErroCodigo.ERRO_INTERNO, "Falha interna da aplicação."
+    return RespostaFerramenta(ferramenta=conhecida, status=status, correlacao_id=contexto.correlacao_id,
+                              erro=ErroV1(codigo=codigo, mensagem=mensagem, detalhes=detalhes,
+                                          correlacao_id=contexto.correlacao_id))

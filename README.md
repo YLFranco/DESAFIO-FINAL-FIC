@@ -96,6 +96,7 @@ python scripts/manage_database.py migrate
 app/api/v1/          rotas HTTP de contratos
 app/contracts/v1/    modelos, enumerações e invariantes dos dados
 app/core/           configuração externa e erros padronizados
+app/agente/         ferramentas internas do agente coordenador (IA06)
 app/examples/v1/    payloads fictícios validados, empacotados com a aplicação
 contracts/v1/       JSON Schemas e OpenAPI exportados
 ui/                 interface Streamlit (UI01): sessão, conexão com a API e áreas por perfil
@@ -110,4 +111,4 @@ A validação de um payload comprova sua estrutura e as invariantes locais do co
 
 Branches de tarefa são criadas da release e retornam a ela por PR revisado. A release é destinada à homologação; após validação, um PR de release para main promove a versão destinada à produção. O [CI](docs/ci.md) verifica testes, estilo, contratos, fixtures, acervo e exports n8n. O [CD preparado](docs/deploy.md) publica o mesmo commit validado, verifica `/health`, preserva diretórios persistentes e permite rollback. A ativação e o aceite real na VPS permanecem nas Issues #6 e #14.
 
-Detalhes: [API01 e decisões de contrato](docs/api01.md) · [integração com QA01](docs/api01-qa01.md).
+Detalhes: [API01 e decisões de contrato](docs/api01.md) · [agente coordenador e ferramentas](docs/ia06.md) · [integração com QA01](docs/api01-qa01.md).
