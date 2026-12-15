@@ -79,10 +79,11 @@ def situacao_decidida(decisao):
 
 
 class RepositorioOperacional:
-    def __init__(self, database: Database, *, fault_hook=None, registrar_recebimentos=False):
+    def __init__(self, database: Database, *, fault_hook=None, registrar_recebimentos=False, autorizar_criacao=None):
         self.database = database
         self.fault_hook = fault_hook
         self.registrar_recebimentos = registrar_recebimentos
+        self.autorizar_criacao = autorizar_criacao
 
     def _recebimento(self, session, operacao, chave, resultado, repetida, ator_id):
         if self.registrar_recebimentos and operacao == "criar_solicitacao":
@@ -186,6 +187,10 @@ class RepositorioOperacional:
         entrada = SolicitacaoCriarV1.model_validate(entrada.model_dump())
 
         def preparar(session):
+            # A fronteira HTTP revalida sua credencial antes de efeitos ou replay.
+            # Chamadores internos mantem a interface e sua autorizacao existente.
+            if self.autorizar_criacao is not None:
+                self.autorizar_criacao(session, entrada)
             self._usuario(session, entrada.solicitante_id)
             link = session.get(VinculoUsuario, (entrada.titular_id, entrada.solicitante_id, entrada.vinculo))
             if link is None or not link.ativo or not link.verificado:
