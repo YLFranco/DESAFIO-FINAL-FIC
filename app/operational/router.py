@@ -1,0 +1,180 @@
+"""Rotas operacionais da API06, sem confiar em identidades da interface."""
+
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Header, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+
+from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
+from app.contracts.v1.enums import FormatoEntrada, Perfil, Situacao
+from app.contracts.v1.base import Identificador
+from app.persistence.models import Anexo, EntregaIndividual
+from app.persistence.repository import RepositorioOperacional
+from . import auth
+from .dependencies import actor, database, recusar, token
+from .files import LIMITE_BYTES, ArquivoInvalido, guardar_anexo
+from .permissions import autorizar_solicitacao, listar_solicitacoes
+
+router = APIRouter(prefix="/api/v1", tags=["Operacoes autenticadas"])
+
+
+class Login(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario_id: str = Field(min_length=1, max_length=128)
+    senha: SecretStr
+
+
+async def ler_corpo(request, limite):
+    partes, total = [], 0
+    async for parte in request.stream():
+        total += len(parte)
+        if total > limite:
+            raise recusar(413, "O corpo da requisicao excede o limite permitido.")
+        partes.append(parte)
+    return b"".join(partes)
+
+
+async def ler_json(request, contrato):
+    if request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise recusar(415, "Envie JSON com Content-Type application/json.")
+    dados = await ler_corpo(request, 64 * 1024)
+    try:
+        return contrato.model_validate_json(dados)
+    except (ValidationError, ValueError):
+        raise recusar(422, "A entrada nao atende ao contrato da operacao.") from None
+
+
+def identidade(pessoa):
+    return dict(id=pessoa.id, nome=pessoa.nome, perfis=sorted(pessoa.perfis))
+
+
+@router.post("/auth/login", openapi_extra={"requestBody": {"required": True, "content": {
+    "application/json": {"schema": Login.model_json_schema()}}}})
+async def login(request: Request, response: Response, db=Depends(database)):
+    entrada = await ler_json(request, Login)
+    senha = entrada.senha.get_secret_value()
+    if not 1 <= len(senha) <= 1024:
+        raise recusar(401, "Usuario ou senha invalidos.")
+    valor, pessoa, expira = await run_in_threadpool(auth.entrar, db, entrada.usuario_id, senha,
+                                                   request.client.host if request.client else "sem-origem")
+    response.headers["Cache-Control"] = "no-store"
+    return dict(access_token=valor, token_type="bearer", expira_em=expira, usuario=identidade(pessoa))
+
+
+@router.get("/auth/me")
+def minha_identidade(response: Response, pessoa=Depends(actor)):
+    response.headers["Cache-Control"] = "no-store"
+    return identidade(pessoa)
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(request: Request, pessoa=Depends(actor), db=Depends(database)):
+    auth.sair(db, token(request))
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/solicitacoes", response_model=SolicitacaoV1, openapi_extra={"requestBody": {
+    "required": True, "content": {"application/json": {"schema": SolicitacaoCriarV1.model_json_schema(
+        ref_template="#/components/schemas/{model}")}}}})
+async def criar_solicitacao(request: Request, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    entrada = await ler_json(request, SolicitacaoCriarV1)
+    if Perfil.CIDADAO not in pessoa.perfis or entrada.solicitante_id != pessoa.id:
+        raise recusar(403, "A solicitacao precisa ser registrada pela pessoa autenticada.")
+    credencial = token(request)
+
+    def autorizar_criacao(session, dados):
+        atual = auth.autenticar_em_sessao(session, credencial)
+        if Perfil.CIDADAO not in atual.perfis or dados.solicitante_id != atual.id:
+            raise auth.AcessoRecusado("A solicitacao precisa ser registrada pela pessoa autenticada.", 403)
+
+    repo = RepositorioOperacional(db, registrar_recebimentos=True, autorizar_criacao=autorizar_criacao)
+    resultado = await run_in_threadpool(repo.criar_solicitacao, entrada)
+    response.headers["Idempotency-Replayed"] = str(resultado.repetida).lower()
+    response.headers["Cache-Control"] = "no-store"
+    return resultado.dados
+
+
+@router.get("/solicitacoes", response_model=list[SolicitacaoV1])
+def minhas_solicitacoes(response: Response, pessoa=Depends(actor), db=Depends(database)):
+    response.headers["Cache-Control"] = "no-store"
+    repo = RepositorioOperacional(db)
+    return [repo.obter_solicitacao(p) for p in listar_solicitacoes(db, pessoa)]
+
+
+@router.get("/solicitacoes/{protocolo}", response_model=SolicitacaoV1)
+def obter_solicitacao(protocolo: str, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    with db.session() as session:
+        pedido = autorizar_solicitacao(session, pessoa, protocolo)
+        resultado = RepositorioOperacional._solicitacao_contrato(pedido)
+    response.headers["Cache-Control"] = "no-store"
+    return resultado
+
+
+@router.get("/solicitacoes/{protocolo}/anexos", response_model=list[AnexoV1])
+def listar_anexos(protocolo: str, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    with db.session() as session:
+        autorizar_solicitacao(session, pessoa, protocolo)
+        resultado = [AnexoV1.model_validate(row.payload) for row in session.scalars(
+            select(Anexo).where(Anexo.protocolo == protocolo).order_by(Anexo.recebido_em, Anexo.id))]
+    response.headers["Cache-Control"] = "no-store"
+    return resultado
+
+
+@router.post("/solicitacoes/{protocolo}/anexos", response_model=AnexoV1)
+async def upload_anexo(
+    protocolo: str, nome: str, formato: FormatoEntrada, request: Request, response: Response,
+    x_content_sha256: str = Header(min_length=64, max_length=64),
+    idempotency_key: Identificador = Header(),
+    pessoa=Depends(actor), db=Depends(database),
+):
+    # Autoriza antes de receber o arquivo. O perfil gestor nao le anexos individuais.
+    with db.session() as session:
+        autorizar_solicitacao(session, pessoa, protocolo, escrita=True)
+    dados = await ler_corpo(request, LIMITE_BYTES)
+    item, repetida = await run_in_threadpool(guardar_anexo, db, request.app.state.private_files, pessoa, protocolo,
+                                            nome, formato, dados, x_content_sha256, idempotency_key)
+    response.headers["Idempotency-Replayed"] = str(repetida).lower()
+    response.headers["Cache-Control"] = "no-store"
+    return item
+
+
+def _anexo_autorizado(db, pessoa, anexo_id):
+    with db.session() as session:
+        row = session.get(Anexo, anexo_id)
+        if row is None:
+            raise recusar(404, "Recurso nao encontrado para este usuario.")
+        autorizar_solicitacao(session, pessoa, row.protocolo)
+        return AnexoV1.model_validate(row.payload)
+
+
+@router.get("/anexos/{anexo_id}", response_model=AnexoV1)
+def obter_anexo(anexo_id: str, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    response.headers["Cache-Control"] = "no-store"
+    return _anexo_autorizado(db, pessoa, anexo_id)
+
+
+@router.get("/anexos/{anexo_id}/conteudo")
+def baixar_anexo(anexo_id: str, request: Request, pessoa=Depends(actor), db=Depends(database)):
+    anexo = _anexo_autorizado(db, pessoa, anexo_id)
+    dados = request.app.state.private_files.ler(anexo)
+    return Response(dados, media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(anexo.nome_original, safe=""),
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Content-SHA256": anexo.sha256,
+    })
+
+
+@router.get("/solicitacoes/{protocolo}/resposta")
+def obter_resposta(protocolo: str, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    if Perfil.CIDADAO not in pessoa.perfis:
+        raise recusar(403, "Esta consulta e destinada ao titular ou representante verificado.")
+    with db.session() as session:
+        pedido = autorizar_solicitacao(session, pessoa, protocolo, permitir_revisor=False)
+        entrega = session.scalar(select(EntregaIndividual).where(
+            EntregaIndividual.protocolo == protocolo).order_by(EntregaIndividual.entregue_em.desc()))
+        if pedido.situacao != Situacao.RESPONDIDA or entrega is None:
+            raise recusar(404, "Nao ha resposta liberada para este protocolo.")
+        resposta = entrega.payload["resposta"]
+    response.headers["Cache-Control"] = "no-store"
+    return resposta
