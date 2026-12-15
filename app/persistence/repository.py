@@ -86,7 +86,8 @@ class RepositorioOperacional:
 
     def _recebimento(self, session, operacao, chave, resultado, repetida, ator_id):
         if self.registrar_recebimentos and operacao == "criar_solicitacao":
-            self._evento(session, "solicitacao_recebida", protocolo=resultado["protocolo"], ator_id=ator_id,
+            self._evento(session, "solicitacao_recebida", protocolo=resultado["protocolo"],
+                         ator_id=resultado["solicitante_id"],
                          detalhes={"chave_idempotencia": chave, "reenvio": repetida})
 
     def _checkpoint(self, session, nome):
