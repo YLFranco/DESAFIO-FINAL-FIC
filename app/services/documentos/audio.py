@@ -375,6 +375,7 @@ _CENTENAS = {n: i * 100 for i, n in enumerate("cento duzentos trezentos quatroce
 
 
 FIM_DE_FRASE = "."
+EXPRESSOES_JORNADA = {("meio", "periodo"), ("meia", "jornada")}  # únicas em que "e meio/meia" não é fração
 
 
 def _menor_que_mil(p, i):
@@ -442,7 +443,7 @@ def _palavras(texto):
             # Ao lado do separador decimal, "um"/"uma" é algarismo; na dúvida, o inteiro não é extraído.
             final[-2:] = [f"{'1' if final[-2] in {'um', 'uma'} else final[-2]},{'1' if artigo else t}"]
         elif (t in {"meio", "meia"} and len(final) > 1 and final[-1] == "e" and final[-2].isdigit()
-              and not "".join(saida[k + 1:k + 2]).isalnum()):  # "meio período" não é fração
+              and (t, "".join(saida[k + 1:k + 2])) not in EXPRESSOES_JORNADA):
             final[-2:] = [f"{final[-2]},5"]
         else:
             final.append(t)

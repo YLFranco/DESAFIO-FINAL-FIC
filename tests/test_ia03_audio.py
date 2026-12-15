@@ -230,7 +230,9 @@ class TestSegmentos(BaseAudio):
             ("2027 vírgula cinquenta", False), ("2027 vírgula 125", False), ("2027 vírgula um dois", False),
             ("um vírgula dois mil e vinte e sete", False), ("2027 e meio", False),
             ("2027 e meia.", False), ("Nota 2027 e meio, segundo a fala", False),
-            # "meio"/"meia" seguido de palavra qualifica outro termo e não altera o ano.
+            ("2027 e meio reais", False), ("2027 e meio por cento", False),
+            ("dois mil e vinte e sete e meio por cento", False), ("2027 e meia dúzia", False),
+            # Só uma expressão de jornada reconhecida afasta a leitura como fração.
             ("O ano é 2027 e meio período é a jornada escolhida", True),
             ("O ano é 2027 e meia jornada é a opção escolhida", True),
             ("dois mil e vinte e sete e meio período", True), ("dois mil e vinte e sete", True),
