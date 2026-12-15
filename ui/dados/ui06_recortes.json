@@ -1,0 +1,126 @@
+{
+  "_descricao": "UI06 (#26): recortes simulados de QA-IND-01 enquanto a API09 (#25) nao publica os indicadores. O recorte geral vem de app/examples/v1/indicadores.json; os demais foram transcritos do gabarito (tests/qa01/gabaritos/indicadores.json e LEIA_ME.md) e sao conferidos em tests/test_ui06.py. Dados ficticios.",
+  "recortes": [
+    {
+      "id": "QA-RECORTE-01",
+      "descricao": "SED10, todas as situações",
+      "indicadores": {
+        "versao_contrato": "1.0.0",
+        "versao_dados": "QA-IND-01/0.1",
+        "gerados_em": "2026-12-13T00:01:00-04:00",
+        "recorte": {"inicio": "2026-12-11T00:00:00-04:00", "fim": "2026-12-13T00:00:00-04:00",
+                    "corte": "2026-12-13T00:00:00-04:00", "categoria": "SED10", "situacao": null,
+                    "fuso": "America/Cuiaba"},
+        "protocolos_distintos": 2,
+        "recebimentos_incluindo_reenvio": 3,
+        "reenvios_idempotentes": 1,
+        "protocolos_entregues": 1,
+        "taxa_pendencia_documental_sed10": {"numerador": 1, "denominador": 2, "valor": 0.5},
+        "taxa_aprovacao_individual": {"numerador": 1, "denominador": 1, "valor": 1.0},
+        "tempo_total": {"valor": 240, "quantidade_validos": 1, "quantidade_excluidos": 1, "unidade": "minutos"},
+        "tempo_ativo": {"valor": 30, "quantidade_validos": 1, "quantidade_excluidos": 1, "unidade": "minutos"},
+        "volume_por_dia": [{"dia": "2026-12-11", "quantidade": 2}, {"dia": "2026-12-12", "quantidade": 0}],
+        "servico_por_situacao": [
+          {"categoria": "SED10", "situacao": "respondida", "quantidade": 1},
+          {"categoria": "SED10", "situacao": "aguardando_complementacao", "quantidade": 1}
+        ],
+        "pendencias_por_motivo": [{"motivo": "documental", "quantidade": 1}],
+        "decisoes_individuais": [
+          {"decisao": "aprovada", "quantidade": 1},
+          {"decisao": "reprovada", "quantidade": 0},
+          {"decisao": "solicitar_correcao", "quantidade": 0},
+          {"decisao": null, "quantidade": 1}
+        ],
+        "tempos_por_servico": [
+          {"categoria": "SED10",
+           "total": {"valor": 240, "quantidade_validos": 1, "quantidade_excluidos": 1, "unidade": "minutos"},
+           "ativo": {"valor": 30, "quantidade_validos": 1, "quantidade_excluidos": 1, "unidade": "minutos"}}
+        ]
+      }
+    },
+    {
+      "id": "QA-RECORTE-02",
+      "descricao": "SED10, situação respondida",
+      "indicadores": {
+        "versao_contrato": "1.0.0",
+        "versao_dados": "QA-IND-01/0.1",
+        "gerados_em": "2026-12-13T00:01:00-04:00",
+        "recorte": {"inicio": "2026-12-11T00:00:00-04:00", "fim": "2026-12-13T00:00:00-04:00",
+                    "corte": "2026-12-13T00:00:00-04:00", "categoria": "SED10", "situacao": "respondida",
+                    "fuso": "America/Cuiaba"},
+        "protocolos_distintos": 1,
+        "recebimentos_incluindo_reenvio": 2,
+        "reenvios_idempotentes": 1,
+        "protocolos_entregues": 1,
+        "taxa_pendencia_documental_sed10": {"numerador": 0, "denominador": 1, "valor": 0.0},
+        "taxa_aprovacao_individual": {"numerador": 1, "denominador": 1, "valor": 1.0},
+        "tempo_total": {"valor": 240, "quantidade_validos": 1, "quantidade_excluidos": 0, "unidade": "minutos"},
+        "tempo_ativo": {"valor": 30, "quantidade_validos": 1, "quantidade_excluidos": 0, "unidade": "minutos"},
+        "volume_por_dia": [{"dia": "2026-12-11", "quantidade": 1}, {"dia": "2026-12-12", "quantidade": 0}],
+        "servico_por_situacao": [{"categoria": "SED10", "situacao": "respondida", "quantidade": 1}],
+        "pendencias_por_motivo": [{"motivo": "documental", "quantidade": 0}],
+        "decisoes_individuais": [
+          {"decisao": "aprovada", "quantidade": 1},
+          {"decisao": "reprovada", "quantidade": 0},
+          {"decisao": "solicitar_correcao", "quantidade": 0},
+          {"decisao": null, "quantidade": 0}
+        ],
+        "tempos_por_servico": [
+          {"categoria": "SED10",
+           "total": {"valor": 240, "quantidade_validos": 1, "quantidade_excluidos": 0, "unidade": "minutos"},
+           "ativo": {"valor": 30, "quantidade_validos": 1, "quantidade_excluidos": 0, "unidade": "minutos"}}
+        ]
+      }
+    },
+    {
+      "id": "QA-RECORTE-03",
+      "descricao": "SED04, situação respondida (amostra vazia)",
+      "indicadores": {
+        "versao_contrato": "1.0.0",
+        "versao_dados": "QA-IND-01/0.1",
+        "gerados_em": "2026-12-13T00:01:00-04:00",
+        "recorte": {"inicio": "2026-12-11T00:00:00-04:00", "fim": "2026-12-13T00:00:00-04:00",
+                    "corte": "2026-12-13T00:00:00-04:00", "categoria": "SED04", "situacao": "respondida",
+                    "fuso": "America/Cuiaba"},
+        "protocolos_distintos": 0,
+        "recebimentos_incluindo_reenvio": 0,
+        "reenvios_idempotentes": 0,
+        "protocolos_entregues": 0,
+        "taxa_pendencia_documental_sed10": {"numerador": 0, "denominador": 0, "valor": null},
+        "taxa_aprovacao_individual": {"numerador": 0, "denominador": 0, "valor": null},
+        "tempo_total": {"valor": null, "quantidade_validos": 0, "quantidade_excluidos": 0, "unidade": "minutos"},
+        "tempo_ativo": {"valor": null, "quantidade_validos": 0, "quantidade_excluidos": 0, "unidade": "minutos"},
+        "volume_por_dia": [{"dia": "2026-12-11", "quantidade": 0}, {"dia": "2026-12-12", "quantidade": 0}],
+        "servico_por_situacao": [],
+        "pendencias_por_motivo": [],
+        "decisoes_individuais": [],
+        "tempos_por_servico": []
+      }
+    },
+    {
+      "id": "QA-PERIODO-VAZIO",
+      "descricao": "Somente 12/12/2026, dia sem solicitações",
+      "indicadores": {
+        "versao_contrato": "1.0.0",
+        "versao_dados": "QA-IND-01/0.1",
+        "gerados_em": "2026-12-13T00:01:00-04:00",
+        "recorte": {"inicio": "2026-12-12T00:00:00-04:00", "fim": "2026-12-13T00:00:00-04:00",
+                    "corte": "2026-12-13T00:00:00-04:00", "categoria": null, "situacao": null,
+                    "fuso": "America/Cuiaba"},
+        "protocolos_distintos": 0,
+        "recebimentos_incluindo_reenvio": 0,
+        "reenvios_idempotentes": 0,
+        "protocolos_entregues": 0,
+        "taxa_pendencia_documental_sed10": {"numerador": 0, "denominador": 0, "valor": null},
+        "taxa_aprovacao_individual": {"numerador": 0, "denominador": 0, "valor": null},
+        "tempo_total": {"valor": null, "quantidade_validos": 0, "quantidade_excluidos": 0, "unidade": "minutos"},
+        "tempo_ativo": {"valor": null, "quantidade_validos": 0, "quantidade_excluidos": 0, "unidade": "minutos"},
+        "volume_por_dia": [{"dia": "2026-12-12", "quantidade": 0}],
+        "servico_por_situacao": [],
+        "pendencias_por_motivo": [],
+        "decisoes_individuais": [],
+        "tempos_por_servico": []
+      }
+    }
+  ]
+}

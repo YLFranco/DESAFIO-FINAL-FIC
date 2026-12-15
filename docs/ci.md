@@ -4,10 +4,10 @@ O workflow [CI](../.github/workflows/ci.yml) executa em PRs para `release` e `ma
 
 ## Verificações
 
-1. Python 3.12, instalação das versões de `requirements.txt` e `pip check`.
+1. Python 3.12, instalação das versões de `requirements-ui.txt` (que inclui `requirements.txt`) e `pip check`. O runner também instala `tesseract-ocr` e `tesseract-ocr-por`.
 2. Sintaxe e indentação com `compile`, `tokenize` e `tabnanny`; sem tabs de indentação, espaços ao final ou falta de quebra de linha final nos arquivos Python em `app/`, `scripts/` e `tests/`. Os arquivos são lidos e compilados em memória, sem executar seu código.
 3. Integridade e padrões conhecidos de segredos dos exports em `workflows/n8n/**/*.json`.
-4. `python -m unittest discover -s tests -v`, incluindo testes HTTP locais e dados fictícios, sem API de IA ou serviço institucional externo.
+4. `EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1 python -m unittest discover -s tests -v`, incluindo testes HTTP locais, OCR real em português e dados fictícios, sem API de IA ou serviço institucional externo. A ausência do executável Tesseract ou do idioma `por` gera falha nos testes de OCR, em vez de skip.
 5. `python scripts/export_contracts.py --check`.
 6. `python tests/qa01/validar_offline.py`, explicitamente: esse arquivo não é descoberto pelo padrão `test*.py` do unittest.
 7. `python scripts/validar_acervo.py --estrutural`. Confere metadados e governança; não baixa as fontes, não abre o ZIP controlado e não comprova a integridade dos binários.
@@ -16,7 +16,7 @@ QA01 e IA01 estão integradas à base deste workflow. Os dois validadores são o
 
 O runner baixa Python e dependências públicas durante a preparação. As verificações da aplicação usam fixtures e processos locais; não recebem secrets nem credenciais de produção. A permissão do token é apenas `contents: read` e o checkout não preserva suas credenciais. Não se usa `pull_request_target`. Execuções antigas do mesmo PR são canceladas; pushes não interrompem uma implantação em andamento.
 
-O check **Container e persistencia** constrói a imagem e simula uma implantação no runner Linux, confere o commit e ambiente em `/health`, grava um marcador fictício e um usuário fictício no banco operacional da API05, recria o contêiner e confirma a persistência do arquivo e do registro SQLite. Isso testa a API mínima e não comprova uma VPS pública ou a infraestrutura completa da #6.
+O check **Container e persistencia** constrói a imagem e simula uma implantação no runner Linux, confere o commit e ambiente em `/health`, grava um marcador fictício e um usuário fictício no banco operacional da API05, recria o contêiner e confirma a persistência do arquivo e do registro SQLite. Na mesma imagem de runtime, executa também os cinco testes `tests.test_extracao_pdf.TestOCRReal`, com OCR obrigatório, usuário sem privilégios, raiz somente leitura e `/tmp` gravável conforme o Compose. As fixtures fictícias são montadas somente para leitura durante o teste e não são incluídas na imagem. Isso testa a API mínima, a persistência e o OCR local no runner; não comprova uma VPS pública ou a infraestrutura completa da #6.
 
 O job `deploy` depende do sucesso dos jobs `ci` e `container`, executa somente em push e chama o workflow reutilizável `deploy.yml`. A publicação de `release` exige a variável de repositório `DEPLOY_HOMOLOGACAO_ENABLED=true`; a de `main` exige `DEPLOY_PRODUCAO_ENABLED=true`. O ambiente é, respectivamente, `homologacao` ou `producao`, e o commit enviado é `github.sha`. A ativação depende da configuração e validação da VPS descritas em [deploy.md](deploy.md). Variáveis ausentes ou diferentes de `true` deixam o deploy desativado; isso não significa que houve uma publicação. PRs nunca recebem o job de implantação nem seus segredos.
 
@@ -31,10 +31,12 @@ Se não há export, o log registra **zero exports**, sem alegar que um workflow 
 ## Reprodução local
 
 ```sh
-python -m pip install -r requirements.txt
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por
+python -m pip install -r requirements-ui.txt
 python -m pip check
 python scripts/check_repository.py
-python -m unittest discover -s tests -v
+EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1 python -m unittest discover -s tests -v
 python scripts/export_contracts.py --check
 python tests/qa01/validar_offline.py
 python scripts/validar_acervo.py --estrutural
