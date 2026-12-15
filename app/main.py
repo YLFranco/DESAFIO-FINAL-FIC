@@ -25,6 +25,7 @@ from app.operational.router import router as operational_router
 from app.operational.router_review import build_review_router
 from app.operational.dependencies import actor, database
 from app.indicators.router import build_indicators_router
+from app.operational.router_audit import build_audit_router
 
 
 class HealthCheck(BaseModel):
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     instance.include_router(operational_router)
     instance.include_router(build_review_router(actor, database))
     instance.include_router(build_indicators_router(actor, database))
+    instance.include_router(build_audit_router(actor, database))
 
     def openapi_with_contracts():
         if instance.openapi_schema is None:

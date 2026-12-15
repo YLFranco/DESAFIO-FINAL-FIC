@@ -4,6 +4,12 @@ Entrega de código da [Issue #25](https://github.com/YLFranco/DESAFIO-FINAL-FIC/
 
 Esta branch fornece funções puras, leitura consistente de SQLite e rotas montadas em `app/main.py`, após as rotas de revisão, com as dependências reais de identidade e banco da #8. O OpenAPI exportado inclui as duas consultas de indicadores. Não representa publicação na VPS nem execução dos workflows externos de IA/n8n.
 
+Para conferir a composição das entregas Dev 3, a branch também concilia a DAT01
+do PR #51 e a auditoria do PR #54, além das dependências #50/#52. A ordem de
+integração é #50, #51, #52, #54 e este PR. As alterações próprias dos indicadores
+ficam em `app/indicators`, nos testes `test_api09*` e neste documento; os merges
+de dependência preservam os commits das outras tarefas.
+
 ## Uso e integração
 
 ```python
@@ -104,4 +110,4 @@ python -m unittest discover -s tests -q
 
 Testes específicos cobrem QA01 e seus três recortes, limites exclusivos de período/corte, última decisão, repetição/conflito, amostra ativa inválida, cinco pares com os mesmos dados/filtros, fuso histórico, SQLite real e receipt concorrente, fluxo persistido com o contrato API07, papel revogado e HTTP real com uvicorn em porta temporária. Os testes da factory usam `FastAPI` isolado com identidade simulada. Um teste integrado separado usa `create_app(Settings(database_path=temporário, private_path=temporário))`, provisionamento e login reais da #8, quatro solicitações e um replay criados pelo repositório com receipts, processamento e decisões/entregas gravados pelos serviços #13. Sem adicionar outro router à aplicação integrada, comprova cidadão/revisor 403, gestor 200, cinco pares iguais às tabelas e totais `4/5`, taxas `1/2` e `2/3`, medianas `180/22,5` minutos. O cenário integrado mantém `reprovada` como situação canônica da decisão API07; o adapter tabular preserva o alias `em_correcao` do gabarito QA01, sem alterar seus originais.
 
-Execução local com Python 3.12.14: 22 testes API09 aprovados, incluindo autenticação integrada. A árvore integrada com API06/API07 executou 379 testes sem falhas, com 44 skips de interface por Streamlit ausente. Estilo e OpenAPI exportado foram conferidos. Os skips não são apresentados como validação visual da UI ou execução na VPS; o CI Linux deverá executar também as dependências da interface.
+Execução local com Python 3.12.14: 22 testes API09 aprovados, incluindo autenticação integrada. A árvore com API06/API07 executou 379 testes sem falhas. A composição final com DAT01 e API08 executou **425 testes sem falhas, com 44 skips** de interface por Streamlit ausente. Estilo e OpenAPI exportado foram conferidos. Os skips não são apresentados como validação visual da UI ou execução na VPS; o CI Linux deverá executar também as dependências da interface. O servidor HTTP de teste é encerrado antes de fechar a conexão SQLite e remover o diretório temporário, inclusive no Windows.

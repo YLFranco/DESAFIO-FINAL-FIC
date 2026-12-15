@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
+from threading import Thread
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -26,13 +27,15 @@ from app.indicators.router import build_indicators_router
 from app.persistence.database import Database
 from app.persistence.repository import RepositorioOperacional
 from app.contracts.v1.models import SolicitacaoCriarV1
-from test_api09 import preparar_banco
+from tests.test_api09 import preparar_banco
+import uvicorn
 
 
-def create_test_app():
+def create_test_app(caminho=None):
     # Exclusivo do processo de teste, nunca importado por app/main.py.
     app = FastAPI()
-    db = Database(Path(os.environ["API09_TEST_DB"]))
+    db = Database(Path(caminho or os.environ["API09_TEST_DB"]))
+    app.state.test_database = db
 
     def identidade(x_test_actor: str | None = Header(default=None)):
         if x_test_actor not in {"A", "G", "R"}:
@@ -58,34 +61,37 @@ class Api09HTTPTests(unittest.TestCase):
                 titular_id="A", solicitante_id="A", vinculo="estudante_maior", mensagem="LEGADO FICTÍCIO",
                 categoria="SED09", ano_letivo=None, chave_idempotencia="LEGADO"))
         db.close()
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            porta = sock.getsockname()[1]
+        cls.listener = socket.socket()
+        cls.listener.bind(("127.0.0.1", 0))
+        cls.listener.listen(128)
+        porta = cls.listener.getsockname()[1]
         cls.url = f"http://127.0.0.1:{porta}"
-        env = os.environ.copy()
-        env["API09_TEST_DB"] = str(caminho)
-        cls.log = tempfile.TemporaryFile()
-        cls.processo = subprocess.Popen([sys.executable, "-m", "uvicorn", "test_api09_http:create_test_app", "--factory",
-                                         "--app-dir", "tests", "--host", "127.0.0.1", "--port", str(porta), "--log-level", "warning"],
-                                        cwd=Path(__file__).resolve().parents[1], env=env, stdout=cls.log, stderr=subprocess.STDOUT)
+        cls.app = create_test_app(caminho)
+        cls.servidor = uvicorn.Server(uvicorn.Config(cls.app, log_level="critical", lifespan="off"))
+        cls.thread = Thread(target=lambda: cls.servidor.run(sockets=[cls.listener]), daemon=True)
+        cls.thread.start()
         for _ in range(150):
             try:
                 with urlopen(cls.url + "/openapi.json", timeout=0.2):
                     return
             except (URLError, TimeoutError):
-                if cls.processo.poll() is not None:
+                if not cls.thread.is_alive():
                     break
                 time.sleep(0.05)
-        cls.processo.terminate()
-        cls.processo.wait(timeout=5)
-        cls.log.seek(0)
-        raise RuntimeError(cls.log.read().decode("utf-8", errors="replace"))
+        cls.servidor.should_exit = True
+        cls.thread.join(timeout=5)
+        cls.app.state.test_database.close()
+        cls.listener.close()
+        raise RuntimeError("Servidor HTTP de indicadores nao iniciou.")
 
     @classmethod
     def tearDownClass(cls):
-        cls.processo.terminate()
-        cls.processo.wait(timeout=5)
-        cls.log.close()
+        cls.servidor.should_exit = True
+        cls.thread.join(timeout=5)
+        if cls.thread.is_alive():
+            raise RuntimeError("Servidor HTTP de teste nao encerrou.")
+        cls.app.state.test_database.close()
+        cls.listener.close()
         cls.temporario.cleanup()
 
     def request(self, path="", ator="G", method="GET", **filtros):
