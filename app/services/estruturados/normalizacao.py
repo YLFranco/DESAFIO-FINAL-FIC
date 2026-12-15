@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 import math
 import re
 import unicodedata
@@ -24,9 +24,15 @@ DESTINOS = {alias: nome for nome, aliases in ALIASES.items() for alias in aliase
 
 
 def valor_json(valor):
-    """Datas nativas de Excel são ISO; nunca converter identificadores em números."""
+    """Datas e durações nativas de Excel são ISO; preservar sua precisão disponível."""
     if isinstance(valor, (datetime, date, time)):
         return valor.isoformat()
+    if isinstance(valor, timedelta):
+        # Segundos de duração, sem inferir uma data ou perder dias/sinal por wrap de horário.
+        micros = (valor.days * 86_400 + valor.seconds) * 1_000_000 + valor.microseconds
+        segundos, fracao = divmod(abs(micros), 1_000_000)
+        texto = f"{segundos}.{fracao:06d}".rstrip("0") if fracao else str(segundos)
+        return f"{'-' if micros < 0 else ''}PT{texto}S"
     if isinstance(valor, float) and not math.isfinite(valor):
         raise ValueError("Número não finito não é um valor JSON válido.")
     return valor
@@ -52,6 +58,6 @@ def normalizar(nome: str, bruto):
             return valor, "categoria_invalida"
         valor = valor.upper()
     elif nome in {"referencia", "estudante_id", "endereco"}:
-        if not isinstance(valor, str):
+        if not isinstance(valor, str) or isinstance(bruto, timedelta):
             return valor, "tipo_invalido"
     return valor, None

@@ -1,6 +1,6 @@
 """Aceite DAT01 com originais QA01 e casos adversos sintéticos independentes."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
@@ -263,6 +263,41 @@ class Dat01Tests(unittest.TestCase):
         self.assertEqual(resultado.estado, "parcial")
         self.assertTrue({"cabecalho_invalido", "cabecalho_duplicado"} <= tipos(resultado))
         self.assertEqual(campos(resultado)["r000001_referencia"].origem.planilha, "Válida")
+
+    def test_xlsx_duracao_preserva_valor_e_registro_seguinte(self):
+        for cabecalho, nome, estado in (("duracao", "extra_004", "apresentado_legivel"),
+                                       ("estudante", "estudante_id", "a_confirmar")):
+            with self.subTest(cabecalho=cabecalho):
+                livro = Workbook()
+                aba = livro.active
+                aba.title = "Dados"
+                aba.append(["referencia", "ciclo", "endereco", cabecalho])
+                aba.append(["R-1", 2027, "Rua ficticia A", timedelta(hours=25)])
+                aba.append(["R-2", 2028, "Rua ficticia B", "normal"])
+                aba["D2"].number_format = "[h]:mm:ss"
+                memoria = io.BytesIO()
+                livro.save(memoria)
+                livro.close()
+                bruto = memoria.getvalue()
+
+                resultado = self.entrada(bruto, "xlsx")
+                dados = campos(resultado)
+                duracao = dados["r000001_" + nome]
+                self.assertEqual(duracao.valor, "PT90000S")
+                self.assertEqual(duracao.estado, estado)
+                self.assertEqual((duracao.origem.planilha, duracao.origem.celula), ("Dados", "D2"))
+                self.assertNotIn("aba_invalida", tipos(resultado))
+                self.assertEqual(resultado.estado, "parcial" if cabecalho == "estudante" else "concluida")
+                if cabecalho == "estudante":
+                    self.assertIn("tipo_invalido", tipos(resultado))
+                self.assertEqual(dados["r000001_referencia"].valor, "R-1")
+                self.assertEqual(dados["r000001_endereco"].valor, "Rua ficticia A")
+                self.assertEqual(dados["r000002_referencia"].valor, "R-2")
+                self.assertEqual(dados["r000002_ano_letivo"].valor, 2028)
+                self.assertEqual(dados["r000002_" + nome].valor, "normal")
+                self.assertEqual(dados["r000002_" + nome].origem.celula, "D3")
+                self.assertEqual((self.raiz / "entrada").read_bytes(), bruto)
+                self.assertEqual(ExtracaoV1.model_validate_json(resultado.model_dump_json()), resultado)
 
     def test_xlsx_numero_nao_finito_marca_celula_e_preserva_linha_e_registro_seguinte(self):
         original = planilha({"Dados": [["referencia", "ciclo", "endereco", "medida"],
