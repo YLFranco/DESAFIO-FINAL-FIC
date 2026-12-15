@@ -45,14 +45,13 @@ class PoliticaIA01:
 
     def vigentes(self):
         try:
-            resultado = validar(self.acervo)
-            linhas = ler(self.acervo, "inventario_fontes", CAMPOS, [])
+            resultado = validar(self.acervo, incluir_inventario=True)
         except (OSError, ValueError, csv.Error):
             raise ErroAutorizacao("Catálogo da IA01 ausente ou ilegível.") from None
         if resultado["erros"]:
             raise ErroAutorizacao("O catálogo da IA01 tem inconsistências; nenhuma fonte foi liberada.")
         fontes = {}
-        for r in linhas:
+        for r in resultado["inventario"]:
             impedimentos = set(resultado["nao_elegiveis"].get(r["id_fonte"], ())) - MOTIVOS_DE_RECORTE
             if r["status_autorizacao"] != "APROVADO" or impedimentos or r["servicos"] == "Fora de escopo":
                 continue

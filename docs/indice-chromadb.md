@@ -16,10 +16,11 @@ Reaproveitado do desafio de IA Generativa: estrutura do índice, agrupamento de 
 
 ## Autorização
 
-- `PoliticaIA01` chama o validador da IA01. Só passam fontes `APROVADO`, com decisão completa e sem impedimento. Erro no catálogo bloqueia busca e indexação, sem apagar nada.
+- A decisão de `PoliticaIA01` usa a mesma leitura do inventário que o validador da IA01 conferiu. Só passam fontes `APROVADO`, com decisão completa e sem impedimento. Erro no catálogo bloqueia busca e indexação.
 - A indexação extrai do ZIP com âncora SHA-256 e exige o comprovante da IA02. Anexos, inspeções e extrações com falha são recusados.
 - Cada trecho fica preso a ID, versão e SHA-256 da edição autorizada. Cada busca relê a política e o registro de revogações. Retirada, troca de edição ou redução de serviço e ciclo valem na consulta seguinte, mesmo com os vetores ainda gravados.
-- `revogar` bloqueia a fonte e remove os vetores. O registro fica em `revogacoes.json`, fora do Chroma, e sobrevive à reconstrução. `restaurar` desfaz só esse bloqueio: a fonte continua dependendo da IA01 e de nova sincronização.
+- `revogar` registra o bloqueio antes de tentar remover os vetores. A indexação confere a autorização antes de cada lote ou tentativa de embedding e antes de cada gravação ou publicação. Uma requisição iniciada pode concluir antes da confirmação da revogação. As tentativas seguintes e a publicação de trabalho iniciado antes da retirada ficam bloqueadas para a fonte, mesmo se ela for restaurada nesse intervalo.
+- `restaurar` desfaz o bloqueio local. A fonte continua dependendo da IA01. Uma nova sincronização repõe os vetores que foram expurgados.
 - Respostas anteriores guardam o próprio `FonteV1` no banco operacional. O índice não altera esse histórico.
 - Ainda não existe cache de respostas. A IA05 deve incluir `assinatura_cache(servico, ano_letivo)` na chave de qualquer cache: ela muda com revogação, autorização ou alteração do índice.
 
@@ -50,9 +51,17 @@ ZIP="../materiais/Pesquisa sobre o Orgão-20261212T190153Z-1-001.zip"
 .venv/bin/python scripts/indexar_acervo.py expurgar
 ~~~
 
-O destino vem de `EDUORIENTA_INDEX_PATH` (padrão `data/indice`) ou de `--indice`. Com fontes autorizadas, `sincronizar` e `reconstruir` exigem `OPENAI_API_KEY` e enviam o texto dessas fontes à OpenAI. A busca envia o texto da pergunta.
+O destino vem de `EDUORIENTA_INDEX_PATH` (padrão `data/indice`) ou de `--indice`. Com fontes autorizadas, `sincronizar` e `reconstruir` exigem `OPENAI_API_KEY` e enviam o texto dessas fontes à OpenAI. A busca envia o texto da pergunta quando há vetores elegíveis para o serviço e ciclo solicitados.
 
-Para reconstruir após perda total: recuperar `revogacoes.json` do backup, obter o ZIP controlado com a curadoria e executar `reconstruir`. Sem esse arquivo, refazer as revogações antes de liberar a busca. Trocar modelo ou divisão também exige `reconstruir`.
+### Reconstrução e recuperação
+
+A reconstrução grava e confere uma coleção candidata. A IA04 publica `chroma/indice_ativo.json` por substituição atômica e limpa as coleções anteriores depois da publicação. Uma falha antes da troca preserva a coleção e a versão ativas.
+
+A referência vincula a coleção ao ID do registro de revogações e ao histórico confirmado. A IA04 bloqueia busca e assinatura de cache quando o índice existente está sem referência ou sem `revogacoes.json`, quando a referência aponta para dados incompatíveis ou quando o registro restaurado é de outro índice ou anterior ao marco confirmado.
+
+A API10 deve preservar `chroma/` e `revogacoes.json` como conjunto e garantir a restauração do registro mais recente. Um backup antigo dos dois itens, com histórico e referência compatíveis entre si, pode passar pelas verificações locais. A garantia de que nenhuma revogação confirmada ficou para trás depende da API10.
+
+Após perda total do Chroma, recupere o registro de revogações mais recente em um diretório privado, obtenha o ZIP controlado com a curadoria e execute `reconstruir` antes de liberar a busca. A migração de um índice local anterior a essa referência exige reconstrução em diretório novo com as revogações conferidas pela curadoria. Trocar modelo ou divisão também exige `reconstruir`.
 
 ~~~python
 indice = IndiceAcervo(read_settings().index_path, EmbeddingOpenAI(), PoliticaIA01())
@@ -73,7 +82,7 @@ O nome da coleção e os metadados registram a natureza, `operacional` ou `ficti
 | API03 #6 | A imagem só copia `app/`. A busca no contêiner precisa também de `acervo/` e dos scripts `validar_acervo.py`, `extrair_acervo_pdf.py` e `indexar_acervo.py`. `Dockerfile` e `.dockerignore` não foram alterados, para não conflitar com o PR #56 |
 | API03 #6 | A imagem com ChromaDB ficou com 1,09 GB. Conferir disco da VPS e tempo do CI |
 | API03 #6 | Usar volume local. As travas valem entre processos do mesmo host e não foram avaliadas em armazenamento de rede |
-| API10 #29 | Incluir `revogacoes.json` no backup. Ao restaurar, não substituir um registro mais novo por um antigo |
+| API10 #29 | Preservar o conjunto `chroma/` e `revogacoes.json` e garantir a restauração do histórico de revogações mais recente |
 | IA05 #16 | Usar `assinatura_cache`, tratar `IndiceIndisponivel` e `ErroAutorizacao` como indisponibilidade, e não como ausência de evidência |
 | IA03 #12 | `requirements.txt` e `pyproject.toml` recebem linhas no mesmo ponto do PR #57. O conflito é textual: manter os dois blocos. As versões em comum são iguais |
 | IA01 #4 | Autorizar fontes. Até lá, não há teste com conteúdo institucional nem com embeddings reais |

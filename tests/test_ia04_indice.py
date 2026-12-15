@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from io import StringIO
 from pathlib import Path
+from shutil import copytree
 from unittest.mock import patch
 
 import httpx
@@ -67,11 +68,11 @@ class ProvedorContado(EmbeddingSimulado):
         self.chamadas = 0
         self.falhar_em = None
 
-    def gerar(self, textos):
+    def gerar(self, textos, **kwargs):
         self.chamadas += 1
         if self.chamadas == self.falhar_em:
             raise ErroEmbedding("falha simulada")
-        return super().gerar(textos)
+        return super().gerar(textos, **kwargs)
 
 
 class BaseIndice(unittest.TestCase):
@@ -368,9 +369,11 @@ class TestAutorizacao(BaseIndice):
             with self.assertRaises(ErroAutorizacao):
                 operacao()
         self.politica.falha = None
+        registro = indice.revogacoes.caminho.read_bytes()
         indice.revogacoes.caminho.write_text("{corrompido", encoding="utf-8")
         with self.assertRaises(ErroAutorizacao):
             self.buscar(indice)
+        indice.revogacoes.caminho.write_bytes(registro)
         self.assertEqual(antes, self.registros(indice))
 
     def test_naturezas_nao_dividem_diretorio_nem_embedding_simulado(self):
@@ -408,7 +411,7 @@ class TestReconstrucao(BaseIndice):
         indice.reconstruir([documento(f), documento(g)])
         self.assertEqual(antes, self.registros(indice))
         self.assertGreater(indice.estado()["configuracao"]["versao_indice"], versao)
-        self.assertEqual({"acervo_ficticio"}, indice._nomes())
+        self.assertEqual({indice._colecao().name}, indice._nomes())
 
     def test_recupera_perda_total_do_chroma(self):
         f = fonte()
@@ -519,6 +522,235 @@ class TestFluxoIA01IA02(BaseIndice):
             doc._comprovante_ia01 = b"forjado"
             with patch.object(extracao, "extrair_acervo", return_value=[doc]), self.assertRaises(ErroAutorizacao):
                 list(cli.documentos_autorizados(pacote, politica.vigentes().values()))
+
+
+class TestBloqueiosAuditoria(BaseIndice):
+    def test_falha_na_publicacao_preserva_colecao_ativa_apos_reabrir(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        antes = self.registros(indice)
+        versao = indice.estado()["configuracao"]["versao_indice"]
+
+        substituir = Path.replace
+
+        def falhar_na_publicacao(origem, destino):
+            if Path(destino).name == "indice_ativo.json":
+                raise OSError("falha simulada de publicação")
+            return substituir(origem, destino)
+
+        with patch.object(Path, "replace", falhar_na_publicacao):
+            with self.assertRaisesRegex(OSError, "falha simulada de publicação"):
+                indice.reconstruir([documento(f)])
+        indice.fechar()
+
+        reaberto = self.abrir(politica)
+        self.assertEqual({f.id}, self.ids_fontes(reaberto))
+        self.assertEqual(antes, self.registros(reaberto))
+        self.assertEqual(versao, reaberto.estado()["configuracao"]["versao_indice"])
+
+    def test_falha_apos_troca_da_referencia_preserva_as_duas_colecoes(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        anterior = indice._colecao().name
+        sincronizar_disco = os.fsync
+
+        def falhar_no_diretorio(descritor):
+            if stat.S_ISDIR(os.fstat(descritor).st_mode):
+                raise OSError("falha simulada após a troca")
+            return sincronizar_disco(descritor)
+
+        with patch.object(os, "fsync", falhar_no_diretorio):
+            with self.assertRaisesRegex(OSError, "falha simulada após a troca"):
+                indice.reconstruir([documento(f)])
+        indice.fechar()
+
+        reaberto = self.abrir(politica)
+        self.assertIn(anterior, reaberto._nomes())
+        self.assertEqual(2, len(reaberto._nomes()))
+        self.assertEqual({f.id}, self.ids_fontes(reaberto))
+
+    def test_candidata_incompleta_nao_e_publicada(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        antes = self.registros(indice)
+        versao = indice.estado()["configuracao"]["versao_indice"]
+
+        with patch.object(type(indice._colecao()), "upsert", return_value=None):
+            with self.assertRaisesRegex(ErroIndice, "candidata está incompleta"):
+                indice.reconstruir([documento(f)])
+        self.assertEqual(antes, self.registros(indice))
+        self.assertEqual(versao, indice.estado()["configuracao"]["versao_indice"])
+
+    def test_revogacao_entre_fontes_impede_novo_envio(self):
+        a, b = fonte("F90"), fonte("F91")
+        indice = self.abrir(PoliticaFicticia(a, b))
+        gerar = self.provedor.gerar
+
+        def revogar_apos_primeira_chamada(textos, **kwargs):
+            vetores = gerar(textos, **kwargs)
+            if self.provedor.chamadas == 1:
+                indice.revogar(b.id, *DECISAO)
+            return vetores
+
+        with patch.object(self.provedor, "gerar", side_effect=revogar_apos_primeira_chamada):
+            with self.assertRaises(ErroAutorizacao):
+                indice.sincronizar([documento(a), documento(b)])
+        self.assertEqual(1, self.provedor.chamadas)
+        self.assertEqual({a.id}, {m["fonte_id"] for _, m in self.registros(indice).values()})
+
+    def test_revogacao_entre_tentativas_impede_nova_requisicao(self):
+        f = fonte()
+        chamadas = []
+
+        def responder(requisicao):
+            chamadas.append(requisicao)
+            if len(chamadas) == 1:
+                return httpx.Response(429)
+            return httpx.Response(200, json={"data": [{"index": i, "embedding": [1, 0]}
+                                                      for i, _ in enumerate(json.loads(requisicao.content)["input"])]})
+
+        provedor = EmbeddingOpenAI(dimensao=2, transporte=httpx.MockTransport(responder))
+        indice = self.abrir(PoliticaFicticia(f), provedor=provedor)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "chave-ficticia"}), patch.object(
+                embeddings.time, "sleep", side_effect=lambda _: indice.revogar(f.id, *DECISAO)):
+            with self.assertRaises(ErroAutorizacao):
+                indice.sincronizar([documento(f)])
+        self.assertEqual(1, len(chamadas))
+        self.assertEqual(0, indice.estado()["trechos"])
+
+    def test_revogacao_depois_do_embedding_impede_gravacao(self):
+        a, b = fonte("F90"), fonte("F91")
+        indice = self.abrir(PoliticaFicticia(a, b))
+        indice.sincronizar([documento(a)])
+        gerar = self.provedor.gerar
+
+        def revogar_apos_embedding(textos, **kwargs):
+            vetores = gerar(textos, **kwargs)
+            indice.revogar(b.id, *DECISAO)
+            return vetores
+
+        with patch.object(self.provedor, "gerar", side_effect=revogar_apos_embedding):
+            with self.assertRaises(ErroAutorizacao):
+                indice.sincronizar([documento(b)])
+        self.assertEqual({a.id}, {m["fonte_id"] for _, m in self.registros(indice).values()})
+
+    def test_restaurar_fonte_nao_reaproveita_embedding_iniciado_antes_da_revogacao(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        gerar = self.provedor.gerar
+
+        def revogar_e_restaurar(textos, **kwargs):
+            vetores = gerar(textos, **kwargs)
+            indice.revogar(f.id, *DECISAO)
+            indice.restaurar(f.id, *DECISAO)
+            return vetores
+
+        with patch.object(self.provedor, "gerar", side_effect=revogar_e_restaurar):
+            with self.assertRaises(ErroAutorizacao):
+                indice.sincronizar([documento(f)])
+        self.assertEqual(0, indice.estado()["trechos"])
+        self.assertEqual("indexada", indice.sincronizar([documento(f)])[0]["acao"])
+
+    def test_revogacao_apos_gravar_candidata_impede_publicacao(self):
+        a, b = fonte("F90"), fonte("F91")
+        indice = self.abrir(PoliticaFicticia(a, b))
+        indice.sincronizar([documento(a)])
+        antes = self.registros(indice)
+        versao = indice.estado()["configuracao"]["versao_indice"]
+        gravar = indice._gravar
+
+        def revogar_apos_gravacao(colecao, doc, f, **kwargs):
+            resultado = gravar(colecao, doc, f, **kwargs)
+            if f.id == b.id:
+                indice.revogar(b.id, *DECISAO)
+            return resultado
+
+        with patch.object(indice, "_gravar", side_effect=revogar_apos_gravacao):
+            with self.assertRaises(ErroAutorizacao):
+                indice.reconstruir([documento(a), documento(b)])
+        self.assertEqual(antes, self.registros(indice))
+        self.assertEqual(versao, indice.estado()["configuracao"]["versao_indice"])
+
+    def test_restaurar_so_chroma_bloqueia_busca_e_cache(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        escopo = {"servico": "SED10", "ano_letivo": 2027}
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        assinatura = indice.assinatura_cache(**escopo)
+        indice.revogar(f.id, *DECISAO)
+        self.assertEqual([], self.buscar(indice))
+        self.assertNotEqual(assinatura, indice.assinatura_cache(**escopo))
+        indice.fechar()
+
+        restaurado = self.pasta.with_name("restaurado")
+        copytree(self.pasta / "chroma", restaurado / "chroma")
+        self.pasta = restaurado
+        recuperado = self.abrir(politica)
+        for acao in (lambda: self.buscar(recuperado), lambda: recuperado.assinatura_cache(**escopo)):
+            with self.subTest(acao=acao), self.assertRaises(ErroAutorizacao):
+                acao()
+
+    def test_registro_de_outro_indice_bloqueia_busca_e_cache(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(f)])
+        original = indice.revogacoes.caminho
+        self.pasta = self.pasta.with_name("outro")
+        outro = self.abrir(politica)
+        outro.revogar("F91", *DECISAO)
+        original.write_bytes(outro.revogacoes.caminho.read_bytes())
+        for acao in (lambda: self.buscar(indice),
+                     lambda: indice.assinatura_cache(servico="SED10", ano_letivo=2027)):
+            with self.subTest(acao=acao), self.assertRaises(ErroAutorizacao):
+                acao()
+
+    def test_restaurar_registro_antigo_do_mesmo_indice_bloqueia_busca_e_cache(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        anterior = indice.revogacoes.caminho.read_bytes()
+        indice.revogar(f.id, *DECISAO)
+
+        indice.revogacoes.caminho.write_bytes(anterior)
+        for acao in (lambda: self.buscar(indice),
+                     lambda: indice.assinatura_cache(servico="SED10", ano_letivo=2027)):
+            with self.subTest(acao=acao), self.assertRaises(ErroAutorizacao):
+                acao()
+
+    def test_busca_sem_vetores_no_recorte_nao_chama_provedor(self):
+        a = fonte("F90")
+        b = fonte("F91", servicos=("SED01",))
+        c = fonte("F92", ano=2026)
+        indice = self.abrir(PoliticaFicticia(a, b, c))
+        indice.sincronizar([documento(a)])
+        antes = self.provedor.chamadas
+        self.assertEqual([], self.buscar(indice, servico="SED01"))
+        self.assertEqual([], self.buscar(indice, ano=2026))
+        self.assertEqual(antes, self.provedor.chamadas)
+
+    def test_catalogo_usa_a_edicao_validada(self):
+        with acervo_sintetico() as (pacote, _, linha):
+            acervo = pacote.parent / "acervo"
+            politica = cli.PoliticaIA01(acervo, natureza="ficticio")
+            validar = cli.validar
+
+            def atualizar_depois_de_validar(*args, **kwargs):
+                resultado = validar(*args, **kwargs)
+                gravar_csv(acervo, "inventario_fontes", CAMPOS, [{
+                    **linha, "justificativa_autorizacao": "", "titulo": "Edição sem validação"}])
+                return resultado
+
+            with patch.object(cli, "validar", side_effect=atualizar_depois_de_validar):
+                self.assertEqual(linha["titulo"], politica.vigentes()["F99"].titulo)
+            with self.assertRaises(ErroAutorizacao):
+                politica.vigentes()
 
 
 class TestEmbeddingOpenAI(unittest.TestCase):

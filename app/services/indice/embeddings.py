@@ -6,6 +6,7 @@ import os
 import re
 import time
 import unicodedata
+from contextlib import nullcontext
 
 import httpx
 
@@ -35,11 +36,12 @@ class EmbeddingOpenAI:
         self.tokens_usados = 0
         self._transporte = transporte
 
-    def _chamar(self, cliente, textos):
+    def _chamar(self, cliente, textos, autorizar):
         corpo = {"model": self.modelo, "input": textos, "dimensions": self.dimensao}
         for ultima in (False, True):
             try:
-                resposta = cliente.post(ENDPOINT, json=corpo)
+                with autorizar():
+                    resposta = cliente.post(ENDPOINT, json=corpo)
             except httpx.TimeoutException:
                 if ultima:
                     raise ErroEmbedding("Tempo limite do provedor de embedding excedido.") from None
@@ -68,7 +70,7 @@ class EmbeddingOpenAI:
             raise ErroEmbedding("O provedor devolveu quantidade ou dimensão de vetores inesperada.")
         return [_normalizar(v) for v in vetores]
 
-    def gerar(self, textos):
+    def gerar(self, textos, *, autorizar=nullcontext):
         chave = os.getenv("OPENAI_API_KEY", "").strip()
         if not chave:
             raise ErroEmbedding("OPENAI_API_KEY não configurada.")
@@ -76,7 +78,7 @@ class EmbeddingOpenAI:
         with httpx.Client(timeout=self.timeout_s, transport=self._transporte,
                           headers={"Authorization": f"Bearer {chave}"}) as cliente:
             for i in range(0, len(textos), self.lote):
-                vetores.extend(self._chamar(cliente, textos[i:i + self.lote]))
+                vetores.extend(self._chamar(cliente, textos[i:i + self.lote], autorizar))
         return vetores
 
 
@@ -89,12 +91,13 @@ class EmbeddingSimulado:
     def __init__(self, dimensao=256):
         self.dimensao = dimensao
 
-    def gerar(self, textos):
-        vetores = []
-        for texto in textos:
-            base = "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
-            vetor = [0.0] * self.dimensao
-            for palavra in re.findall(r"\w{3,}", base):
-                vetor[int(hashlib.sha256(palavra.encode()).hexdigest(), 16) % self.dimensao] += 1.0
-            vetores.append(_normalizar(vetor))
-        return vetores
+    def gerar(self, textos, *, autorizar=nullcontext):
+        with autorizar():
+            vetores = []
+            for texto in textos:
+                base = "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+                vetor = [0.0] * self.dimensao
+                for palavra in re.findall(r"\w{3,}", base):
+                    vetor[int(hashlib.sha256(palavra.encode()).hexdigest(), 16) % self.dimensao] += 1.0
+                vetores.append(_normalizar(vetor))
+            return vetores
