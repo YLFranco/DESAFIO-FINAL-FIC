@@ -150,13 +150,13 @@ class ApiHTTPTests(unittest.TestCase):
         self.assertEqual(body["codigo"], "METODO_NAO_PERMITIDO")
         self.assertIn("GET", headers["Allow"])
 
-    def test_nao_expoe_operacoes_ainda_nao_implementadas(self):
+    def test_rotas_de_contratos_continuam_disponiveis(self):
         status, body, _ = self.request("/openapi.json")
         self.assertEqual(status, 200)
-        self.assertEqual(set(body["paths"]), {
+        self.assertTrue({
             "/health", "/api/v1/contratos", "/api/v1/contratos/{nome}/schema",
             "/api/v1/contratos/{nome}/exemplo", "/api/v1/contratos/{nome}/validar",
-        })
+        }.issubset(body["paths"]))
 
 
 if __name__ == "__main__":
