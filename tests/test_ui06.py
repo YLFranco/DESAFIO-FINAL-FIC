@@ -478,7 +478,9 @@ class NavegacaoGestorTests(unittest.TestCase):
             self.assertEqual(app.title[0].value, "Área do gestor")
             legendas = " ".join(item.value for item in app.caption)
             self.assertNotIn("UI06 #26", legendas)
-            self.assertIn("UI07 #28", legendas)
+            links = [item.label for item in app.get("page_link")]
+            self.assertIn("Ir para Dashboard gerencial", links)
+            self.assertIn("Ir para Revisão do relatório", links)
 
 
 if __name__ == "__main__":

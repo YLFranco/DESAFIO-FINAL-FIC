@@ -391,8 +391,8 @@ class SolicitacaoMinuta:
 
     @property
     def situacao_envio(self) -> str:
-        return ("Simulação local — não enviada. O envio real depende da API09 (#25) e da geração da minuta (#27); "
-                "a revisão e a publicação do relatório ficam na #28.")
+        return ("Simulação local — não enviada. O envio real depende da API09 (#25) e da geração da minuta (#27). "
+                "Para conferir a prévia, abra Revisão do relatório (#28).")
 
 
 CHAVE_SOLICITACOES = "ui06_solicitacoes"
