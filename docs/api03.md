@@ -4,7 +4,7 @@ Refs #6. Este documento prepara a publicação da aplicação mínima em uma VPS
 
 Antes de operar, conferir acesso SSH, fingerprint e inventário pelo console do provedor. O fingerprint deste exemplo é `SHA256:FINGERPRINT_CONFERIDO_NO_PAINEL`, sem valor operacional. Registrar resultados reais somente em evidência local privada fora do Git. Não publicar IP, hostname, domínio contratado, fingerprint real ou inventário contratado em issues, PRs, comentários ou artefatos públicos. Este runbook não registra aceite executado de uma VPS.
 
-Os domínios de exemplo são `eduorienta.example` e `homolog.eduorienta.example`. Conferir a resolução DNS dos domínios reais e preservar o resultado na evidência local privada antes de considerar a aplicação acessível. A orientação vigente exige ferramentas comprovadas no curso e exclui Nginx/Certbot fora dessa base. HTTPS público permanece pendente. Não configurar proxy nem certificados por outra tecnologia para contornar essa restrição. O acesso inicial limita-se a loopback e túnel SSH; este registro não afirma domínio operacional ou certificado emitido.
+Os domínios de exemplo são `eduorienta.example` e `homolog.eduorienta.example`. Após a proposta explícita de Nginx e Certbot, o usuário autorizou esses dois componentes como exceção de infraestrutura para resolver HTTPS. As demais ferramentas continuam seguindo os materiais do curso. Essa autorização permite preparar e operar a terminação TLS; não comprova DNS correto, certificado emitido ou HTTPS disponível. Os valores reais e as evidências de operação permanecem privados.
 
 ## Ambientes e persistência
 
@@ -22,6 +22,8 @@ Homologação e produção usam projetos Compose, portas e diretórios separados
 | Configuração Compose | `/srv/eduorienta-homologacao/secrets/compose.env` | `/srv/eduorienta-producao/secrets/compose.env` |
 | `N8N_ENV_FILE` | `/srv/eduorienta-homologacao/secrets/n8n.env` | `/srv/eduorienta-producao/secrets/n8n.env` |
 
+Nesta etapa, a publicação HTTPS é somente da homologação. Se os registros DNS de `eduorienta.example` e `www.eduorienta.example` estiverem preparados e validados, esses nomes serão aliases de redirecionamento para `https://homolog.eduorienta.example`. Isso não publica a aplicação de produção, não promove `release` para `main` e não habilita o CD. A coluna de produção registra a separação planejada para uma implantação futura.
+
 Cada raiz contém `releases/<SHA completo>/` para o código, `shared/` para a persistência e `secrets/` fora do checkout. O diretório `secrets` pertence a `root`, modo `0700`; seus arquivos de ambiente usam modo `0600`. Não transferir esses arquivos para capturas, commits ou artefatos públicos. Os comandos administrativos deste roteiro são executados como `root`; uma futura conta de implantação exige permissões planejadas, sem tornar os segredos legíveis por todos.
 
 | Diretório em `shared/` | Montagem no contêiner | Dono numérico | Uso |
@@ -32,7 +34,7 @@ Cada raiz contém `releases/<SHA completo>/` para o código, `shared/` para a pe
 | `chroma` | API: `/app/index` | `10001:10001` | Reserva para o índice; integração funcional pertence à IA04 #15 |
 | `n8n` | n8n: `/home/node/.n8n` | `1000:1000` | Banco, configuração e estado da instância n8n |
 
-O Streamlit não monta banco ou anexos da API. Sua imagem usa raiz somente leitura e acessa `http://api:8000` pela rede bridge do projeto Compose. A API também executa com raiz somente leitura e grava apenas nas montagens e no temporário previstos. As portas publicadas no host ficam em loopback. Não abrir as portas de API, Streamlit ou n8n diretamente na Internet. Não configurar encaminhamento público de 80/443 enquanto HTTPS permanecer pendente sob a restrição vigente. A separação por projetos e volumes não cria isolamento entre máquinas: os ambientes compartilham os recursos da VPS.
+O Streamlit não monta banco ou anexos da API. Sua imagem usa raiz somente leitura e acessa `http://api:8000` pela rede bridge do projeto Compose. A API também executa com raiz somente leitura e grava apenas nas montagens e no temporário previstos. As portas publicadas pelos contêineres ficam em loopback; não abrir as portas de API, Streamlit ou n8n diretamente na Internet. Somente o proxy do host recebe tráfego público em 80/443, conforme o procedimento HTTPS abaixo. O n8n continua acessível apenas pela rede interna e pelo túnel SSH administrativo. A separação por projetos e volumes não cria isolamento entre máquinas: os ambientes compartilham os recursos da VPS.
 
 ## Base do curso e versões
 
@@ -41,7 +43,7 @@ O Streamlit não monta banco ou anexos da API. Sua imagem usa raiz somente leitu
 - Agentes 13, `exemplos/cliente_n8n.py`, linhas 8–12 e 32–33: endereço e chave da API do n8n vêm do ambiente, sem credencial embutida.
 - A versão de implantação escolhida nesta preparação é **n8n 3.6.4**, identificada como estável na conferência das fontes oficiais em 15/12/2026. Fixar `N8N_IMAGE=n8nio/n8n:3.6.4`, sem etiquetas móveis ou atualização automática. Essa versão é uma escolha de implantação; a referência técnica da aula continua sendo 2.42.5. Conferir compatibilidade dos futuros exports antes de importá-los. Fontes: [release 3.6.4](https://github.com/n8n-io/n8n/releases/tag/n8n%403.6.4) e [instalação Docker](https://docs.n8n.io/hosting/installation/docker/).
 
-Não foi comprovado um proxy HTTPS específico nos materiais conferidos. VPS e publicação HTTPS são escolhas explícitas da equipe em [contexto-mvp.md, §8.2](contexto-mvp.md#82-escolhas-explícitas-da-equipe-não-exigidas-pelo-enunciado). A restrição vigente é usar estritamente as ferramentas do curso e manter HTTPS pendente. Não instalar Nginx/Certbot ou substituir esses componentes por outro proxy/certificador para contornar essa restrição. Não atribuir nginx, Caddy, Traefik ou Certbot às aulas.
+Não foi comprovado um proxy HTTPS específico nos materiais conferidos. VPS e publicação HTTPS são escolhas explícitas da equipe em [contexto-mvp.md, §8.2](contexto-mvp.md#82-escolhas-explícitas-da-equipe-não-exigidas-pelo-enunciado). Nginx e Certbot são a exceção de infraestrutura autorizada pelo usuário após a proposta desses componentes; não são atribuídos às aulas nem autorizam acrescentar outras ferramentas fora do escopo.
 
 ## Preparar acesso e diretórios
 
@@ -160,7 +162,67 @@ ssh -o KexAlgorithms=curve25519-sha256 -o StrictHostKeyChecking=yes -o "UserKnow
 
 A opção `KexAlgorithms=curve25519-sha256` limita a negociação no **cliente OpenSSH 9.5 do Windows**, como ajuste de compatibilidade para falha de negociação/coleta de chave com `sntrup`. Se esse ajuste for necessário, usar o cliente SSH normal e a chave de host previamente conferida; não alterar os algoritmos aceitos pelo servidor. O comando mantém a sessão ocupada enquanto o túnel estiver em uso.
 
-Quando os serviços estiverem instalados e saudáveis, acessar `http://localhost:18501` e `http://localhost:15678` no equipamento do operador. A existência do comando não comprova que esses serviços já estejam disponíveis. O túnel não equivale a publicação HTTPS ou aceite externo pelos domínios. Não habilitar perfis demo ou desativar proteções de autenticação para contornar a ausência de integração.
+Quando os serviços estiverem instalados e saudáveis, acessar `http://localhost:18501` e `http://localhost:15678` no equipamento do operador. A existência do comando não comprova que esses serviços já estejam disponíveis. O túnel não equivale a publicação HTTPS ou aceite externo pelos domínios; permanece sendo o acesso administrativo do n8n mesmo após a publicação da UI. Não habilitar perfis demo ou desativar proteções de autenticação para contornar a ausência de integração.
+
+## Preparar HTTPS de homologação
+
+Este procedimento usa a exceção autorizada de Nginx e Certbot. Executá-lo no host, depois da conferência dos serviços locais. Os comandos usam somente nomes `.example`; substituir esses nomes e os destinos de DNS exclusivamente na configuração privada. Certificados, chaves, configurações resolvidas e saídas com nomes reais não entram em commits, PRs, comentários ou artefatos públicos.
+
+1. Validar os registros **A e AAAA** do nome canônico, por resolução externa, contra os endereços realmente atendidos pela VPS. Um AAAA antigo ou apontando para outro servidor também precisa ser corrigido antes do ACME. Incluir os aliases raiz e `www` somente depois de validar o DNS de cada um; caso contrário, omitir os respectivos `--redirect-domain` e `-d`. Não emitir certificado para nomes ainda não preparados.
+2. Manter os serviços em loopback. `scripts/render_https.py` recebe nomes e portas validados e produz a configuração em stdout; não instala arquivos, não emite certificados e não opera serviços. Os upstreams da aplicação são apenas `127.0.0.1` nas portas da UI e da API; não encaminhar a IP público, Docker socket, volumes privados ou administração do n8n.
+3. Preparar `/var/lib/eduorienta-acme/.well-known/acme-challenge` legível pelo Nginx. Renderizar o modo `http`, instalar a configuração no contexto `http` do Nginx e executar `nginx -t` antes de ativar ou recarregar. Nesse bootstrap, a porta 80 serve somente `/.well-known/acme-challenge/`; as demais rotas retornam **503**, sem disponibilizar a aplicação em HTTP.
+
+Exemplo de renderização do bootstrap, com aliases já validados. A gravação é em arquivo privado de preparação; a instalação e a conferência do arquivo ativo são operações explícitas do operador:
+
+```bash
+python3 scripts/render_https.py --mode http \
+  --domain homolog.eduorienta.example --ui-port 18501 --api-port 8001 \
+  --redirect-domain eduorienta.example --redirect-domain www.eduorienta.example \
+  > /root/eduorienta-http.conf
+```
+
+Após ativar essa configuração e confirmar o challenge por outra rede, solicitar o certificado Let's Encrypt pelo autenticador webroot. Usar o mesmo conjunto de nomes que foi validado no DNS:
+
+```bash
+certbot certonly --webroot --webroot-path /var/lib/eduorienta-acme \
+  --cert-name homolog.eduorienta.example \
+  -d homolog.eduorienta.example -d eduorienta.example -d www.eduorienta.example
+```
+
+Somente depois da emissão bem-sucedida, renderizar o modo TLS. O nome do certificado identifica `/etc/letsencrypt/live/NOME/fullchain.pem` e `privkey.pem`; esses arquivos ficam no host, sem montagem nos contêineres da aplicação:
+
+```bash
+python3 scripts/render_https.py --mode https \
+  --domain homolog.eduorienta.example --certificate-name homolog.eduorienta.example \
+  --ui-port 18501 --api-port 8001 \
+  --redirect-domain eduorienta.example --redirect-domain www.eduorienta.example \
+  > /root/eduorienta-https.conf
+```
+
+Instalar a configuração TLS, executar `nginx -t` e só então recarregar o Nginx. A porta 80 preserva o challenge e redireciona as outras requisições ao HTTPS canônico. A porta 443 termina TLS e encaminha a UI, incluindo o upgrade de WebSocket do Streamlit. A rota **exata** `/health` encaminha somente ao `/health` da API para expor seus metadados de saúde; não publicar o restante da API nem criar rota pública para o n8n. Os aliases validados redirecionam ao nome de homologação, sem encaminhar tráfego para o projeto de produção.
+
+Antes de registrar aceite, conferir por outra rede a cadeia e o nome do certificado, a UI e seu WebSocket, os redirecionamentos HTTP/aliases e `https://homolog.eduorienta.example/health`, sem ignorar a verificação TLS. No JSON de saúde, conferir `status=ok`, `ambiente=homologacao` e o SHA completo esperado. Essa rota não substitui a verificação de banco, persistência ou jornada autenticada. Guardar os resultados reais em evidência local privada; publicar somente um resultado sanitizado, sem os identificadores de infraestrutura.
+
+## Renovação do certificado
+
+Manter o webroot ACME acessível na porta 80 após habilitar TLS. Preparar um deploy hook executável em `/etc/letsencrypt/renewal-hooks/deploy/eduorienta-nginx`, pertencente a `root`, para validar a configuração antes de recarregar:
+
+```sh
+#!/bin/sh
+set -eu
+nginx -t
+systemctl reload nginx
+```
+
+Confirmar a unidade de renovação fornecida pela instalação do Certbot e habilitar seu timer, sem criar outro agendamento concorrente. Na instalação com `certbot.timer`, a verificação é:
+
+```bash
+systemctl enable --now certbot.timer
+systemctl list-timers certbot.timer
+certbot renew --cert-name homolog.eduorienta.example --dry-run --run-deploy-hooks
+```
+
+O ensaio usa o serviço de staging e não instala um certificado de teste. `--run-deploy-hooks` inclui o hook no ensaio bem-sucedido, usando o certificado ativo; sem essa opção, um dry run não comprova o hook. Conferir também seu resultado e o reload, pois êxito na renovação não prova que o servidor adotou o certificado. Na operação manual de homologação de 15/12/2026, a simulação com hook foi bem-sucedida e o timer ficou ativo; a evidência detalhada permanece privada. Referência técnica da exceção: [guia oficial do Certbot — renovação e hooks](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates).
 
 ## Reinício, recriação e evidências
 
@@ -177,14 +239,14 @@ Repetir as consultas de saúde e comparar os dados preparados antes do ensaio. P
 
 ## Matriz de aceite da #6
 
-| Critério | Preparação incluída | Evidência real necessária |
+| Critério | Preparação incluída | Resultado manual de homologação em 15/12/2026 |
 | --- | --- | --- |
-| Aplicação por HTTPS e de outra rede; `/health`; comunicação interna | Procedimento de conferência de SSH/fingerprint; dois projetos Compose preparados; portas em loopback e roteiro de saúde | Comprovar DNS, Docker/Compose e serviços em evidência local privada. HTTPS público segue pendente pela restrição vigente; executar testes da aplicação na VPS e acesso externo pelos domínios antes do aceite |
-| Persistência separada do código | Montagens distintas para SQLite, originais, logs, reserva Chroma e dados n8n; donos numéricos definidos | Conferir montagens reais e conservar dados fictícios após reinício/recriação; distinguir volume reservado de índice funcional. Pendente |
-| Segredos fora do Git e recursos internos privados | Ambientes externos com permissões restritas; segredo n8n individual; binds de loopback; sem contas padrão | Conferir permissões e portas reais na VPS, sem expor arquivos particulares ou administração. Não há proxy público configurado neste registro. Pendente |
-| Reinício/recriação preservam dado de teste; operação documentada | Comandos e comparação de IDs/hashes definidos neste documento | Executar e registrar resultados sanitizados com commit e ambiente. Documentação preparada; ensaio real pendente |
+| Aplicação por HTTPS e de outra rede; `/health`; comunicação interna | Projetos Compose; bootstrap ACME e TLS Nginx/Certbot; saúde pública exata e WebSocket da UI | DNS conferido, certificado público emitido, cadeia e nomes validados de outra rede, UI 200, WebSocket 101 e redirecionamentos 308. Saúde retornou ambiente e SHA esperados; comunicação interna já conferida. Navegador exibiu a tela de entrada e API disponível |
+| Persistência separada do código | Montagens distintas para SQLite, originais, logs, reserva Chroma e dados n8n; donos numéricos definidos | Banco, anexos, logs e n8n separados do código, com ensaio de preservação. Diretório Chroma reservado e persistente; índice funcional depende da #15. Critério ainda parcial |
+| Segredos fora do Git e recursos internos privados | Ambientes externos restritos; segredo n8n individual; binds de loopback; certificados no host; sem contas padrão nem rota pública n8n | Permissões e bindings conferidos. Sondagem externa não conectou às portas da aplicação; somente SSH e ingresso HTTP/HTTPS foram liberados. Identificadores, chaves e configurações resolvidas permanecem privados |
+| Reinício/recriação preservam dado de teste; operação documentada | Smoke e comparação de IDs/hashes; migração explícita | Três serviços saudáveis após reinício e recriação; marcadores próprios preservados e limpos por UUID. Esquema operacional atual antes e depois do ensaio. Evidências reais fora do Git |
 
-Não marcar #6 como concluída apenas com build, validação do Compose ou teste de contêiner no CI. Atualizar a matriz com resultados observados quando as operações forem realmente executadas.
+O código da aplicação usado neste aceite manual é `8bb9beff482f469f6afaf45edf4daff53fe453da`; a configuração HTTPS do host é uma operação separada, sem substituir contêineres. As evidências privadas incluem o certificado servido e os resultados de acesso externo. A #6 continua aberta pela integração efetiva do índice; o PR também depende de revisão e integração na `release`. Não houve promoção para `main`. Login integrado, workflows e jornadas completas continuam nas tasks próprias.
 
 ## Relação com a entrega contínua
 

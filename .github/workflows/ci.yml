@@ -143,6 +143,15 @@ jobs:
           "${compose[@]}" up -d --no-build --wait --wait-timeout 180
           python scripts/check_vps_runtime.py --project-name eduorienta-homologacao \
             -f deploy/compose.yml -f deploy/compose.vps.yml --timeout 180 --exercise-persistence
+      - name: Validar ingresso TLS e WebSocket com certificado de fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx openssl curl
+          sudo systemctl stop nginx
+          sudo -E "$(command -v python)" -B scripts/check_https_runtime.py \
+            --ui-port "$UI_PORT" --api-port "$API_PORT" --commit "$APP_COMMIT" --environment "$APP_ENV"
       - name: Encerrar simulacao
         if: always()
         shell: bash
