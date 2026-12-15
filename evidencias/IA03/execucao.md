@@ -1,7 +1,7 @@
 # Evidências — IA03 (Issue #12)
 
 As seções 1 a 4 registram a execução de 14/12/2026, anterior à integração da IA02 e da API06. A seção 5 registra a execução de
-15/12/2026 sobre a `release` integrada, a seção 6 registra a transcrição real e a correção de diagnóstico, a seção 7 registra as correções após a auditoria e a seção 8 traz as pendências atuais.
+15/12/2026 sobre a `release` integrada, a seção 6 registra a transcrição real e a correção de diagnóstico, a seção 7 registra as correções após a auditoria a seção 8 registra os dois experimentos reais e a seção 9 traz as pendências atuais.
 
 Data: 14/12/2026, cerca de 20h55 (-04). Ambiente: WSL2, Python 3.12.3 (`.venv` do projeto), Tesseract 5.3.4.
 Branch `feat/12-ia03-audio-docx`, criada a partir de `origin/feat/11-ia02-extracao-pdf-ocr` em `08844f2`, que contém a
@@ -161,7 +161,7 @@ Nenhuma chamada externa nova foi feita nesta etapa.
 - **Causa provável, ainda não provada:** baixa inteligibilidade da voz sintética para o modelo. A execução anterior não guardou segmentos nem métricas; o teste foi corrigido para
   registrá-los antes das asserções.
 
-### Proposta de execução controlada (aguarda autorização)
+### Proposta de execução controlada (autorizada e executada, ver seção 8)
 Duas chamadas únicas, sem repetição, com os bytes originais da QA-ENT-02, sem `prompt` nem `keywords` e com o gabarito atual:
 
 1. `whisper-1`, configuração atual: obtém os segmentos e as métricas que faltaram. Mostra se o modelo sinalizou incerteza.
@@ -176,10 +176,54 @@ Duas chamadas únicas, sem repetição, com os bytes originais da QA-ENT-02, sem
 Os dois resultados serão registrados, qualquer que seja o desfecho. Custo: `gpt-transcribe` custa US$ 0,0045 por minuto, menos de US$ 0,001 neste áudio. O preço do
 `whisper-1` não consta das páginas consultadas.
 
-## 8. Pendências
+## 8. Experimentos reais com a QA-ENT-02 — 15/12/2026, 14h09 (-04)
 
-- Transcrição real fiel ao gabarito: autorizar a execução proposta na seção 7.
+Duas chamadas no total, uma por modelo, autorizadas pelo responsável da IA03. Sem repetição automática, com os bytes originais (SHA-256
+`b912377c…`), sem `prompt` nem `keywords`. O `gpt-transcribe` foi chamado por script fora do adaptador e do repositório. A reprovação anterior
+(seção 6) continua registrada. Respostas sanitizadas em `transcricao-real-qa-ent-02.json`.
+
+Referência: "Caso de teste. Solicito matrícula para dois mil e vinte e sete."
+
+| | `whisper-1` | `gpt-transcribe` |
+|---|---|---|
+| Texto | "Causa de testes, solícito matricula paradoismi vivinci e saci." | "Caso de teste, solicito uma trícula para 2027." |
+| `matrícula` | Reconhecida | **Não reconhecida** ("uma trícula") |
+| `2027` | **Não reconhecido** | Reconhecido |
+| Gabarito completo | **Reprovado** | **Reprovado** |
+| Palavras erradas em relação à referência | 6 em 7 | 2 em 7 |
+| Segmentos e intervalos | 1 segmento, 0,0–7,0 s | Nenhum |
+| Métricas do provedor | `avg_logprob` −0,897; `no_speech_prob` 0,065; `compression_ratio` 0,926 | Nenhuma (`logprobs` nulo) |
+| Tempo da chamada | 3,43 s | 2,65 s |
+| Consumo informado | 8 s | 8 s |
+| Custo | Preço não consta das páginas consultadas | Cerca de US$ 0,0006 (8 s a US$ 0,0045 por minuto) |
+
+Os conceitos foram avaliados com a mesma regra do adaptador (palavra inteira, sem acento nem caixa, números por extenso). A contagem de palavras usa essa
+normalização, com 2027 como uma palavra. O critério não mudou: "uma trícula" não foi aceita como "matrícula".
+
+**Leitura dos resultados**
+- O `whisper-1` devolveu exatamente o texto da primeira execução. O erro se repetiu, não foi oscilação.
+- O `gpt-transcribe` ficou bem mais próximo da fala. Isso enfraquece a hipótese de a fixture ser a única causa: o modelo também pesa.
+- Cada modelo errou um conceito diferente, o que é compatível com a pronúncia aproximada da fixture. Uma única amostra não permite concluir sobre a qualidade geral dos modelos.
+- O `whisper-1` classificou um texto errado como `reconhecivel`, porque −0,897 está acima do limiar de −1,0. A métrica não serve de garantia; a proteção é o estado `a_confirmar`.
+- Em nenhum dos casos um valor ausente foi preenchido.
+
+### Proposta de fixture adicional (depende da responsável pela QA01)
+Manter a QA-ENT-02 e seu gabarito como caso difícil e acrescentar uma fixture, com ID definido pela QA01:
+
+| Aspecto | Proposta |
+|---|---|
+| Conteúdo | A mesma frase de referência, para que a diferença medida seja só a da fala |
+| Voz | Leitura humana por integrante que autorize o uso, ou síntese de melhor qualidade, sem dados pessoais no conteúdo |
+| Formato | WAV PCM, mono, 16 kHz, 16 bits, 8 a 12 s, com pausas de pelo menos 0,3 s entre as frases e sem saturação |
+| Validação prévia | Duas pessoas que não conheçam a frase escrevem o que ouviram; ambas precisam registrar matrícula e 2027 |
+| Critério | Os mesmos conceitos do QA-EXP-02, fixados antes de qualquer chamada |
+| Execução | Uma chamada por modelo, com registro dos dois resultados. A fixture não é trocada por causa do resultado |
+
+Responsabilidades: a QA01 aprova e registra o arquivo, o catálogo e o gabarito; a IA03 inclui o hash no registro do servidor e ajusta o teste.
+
+## 9. Pendências
+
+- Transcrição real fiel ao gabarito: nenhum modelo reconheceu os dois conceitos. Decidir sobre a fixture adicional e a migração (`docs/extracao-audio-docx.md`, seção "Depreciação").
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
 - Aviso de formatos na UI02 (`docs/extracao-audio-docx.md`, seção 6) e decisões com o Dev 3: nova tentativa, metadados técnicos e disparo da extração (seção 7).
-- Build da imagem Docker com a nova dependência não executado localmente; o CI do PR fará o build.
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").

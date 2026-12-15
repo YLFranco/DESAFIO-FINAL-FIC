@@ -8,7 +8,8 @@ Situação em 15/12/2026:
 - A branch foi regularizada: a implementação está no commit `80bf3d4` e o merge `4affe27` trouxe a `release` em `ad4e0f0`
   (API06 a API09 e DAT01).
 - DOCX e áudio funcionam sobre anexos guardados pela API06, conforme `tests/test_ia03_api06.py` (seção 5).
-- A transcrição real foi executada uma vez e **não atendeu ao gabarito**: a chamada funcionou, mas o ciclo 2027 não foi reconhecido (seção 5).
+- A transcrição real **não atende ao gabarito completo**. O `whisper-1` errou o ciclo 2027 nas duas execuções e o `gpt-transcribe`, testado fora do adaptador,
+  errou a palavra matrícula (seção 5).
 - Nenhuma rota ou serviço da aplicação dispara a extração. Ver as pendências na seção 9.
 
 Módulos:
@@ -96,8 +97,20 @@ Consulta em 15/12/2026 à documentação oficial ([depreciações](https://devel
 segmentos nem métricas. Com o adaptador atual, o resultado seria `sem_segmentos` e nenhum campo poderia ser localizado.
 O caminho possível sem inventar intervalo é segmentar o áudio localmente e usar como origem o intervalo **medido** de cada trecho enviado. Em um áudio
 curto como a QA-ENT-02, é o arquivo inteiro, de 0 a 7,525 s, exatamente o localizador previsto no gabarito QA-EXP-02. Sem métricas, a
-classificação `incerta`/`sem_fala` precisaria de outro critério. A migração não foi feita e depende do resultado da execução proposta em
-`evidencias/IA03/execucao.md`, seção 7.
+classificação `incerta`/`sem_fala` precisaria de outro critério.
+
+**Experimento de 15/12/2026** (`evidencias/IA03/execucao.md`, seção 8). Na QA-ENT-02, o `gpt-transcribe` errou 2 de 7 palavras e reconheceu 2027, mas não matrícula. O
+`whisper-1` errou 6 de 7 e reconheceu matrícula, mas não 2027. A resposta do `gpt-transcribe` veio sem segmentos e sem métricas, como previsto.
+
+**Estratégia de migração recomendada (não implementada)**
+1. Dividir o áudio localmente em trechos contíguos, cortando em silêncios medidos e com duração máxima fixa. Áudio curto segue inteiro.
+2. Enviar cada trecho em uma chamada. A origem do campo é o intervalo do trecho, calculado pelas amostras enviadas, e o localizador informa
+   "trecho enviado", para não sugerir o instante exato da palavra.
+3. Manter todo conteúdo `a_confirmar`, sem rótulo de qualidade, porque o provedor não fornece métricas.
+4. Incrementar `VERSAO_EXTRACAO_AUDIO` e registrar `openai:gpt-transcribe` em `metodo`. O contrato v1 já comporta esses valores.
+
+Limites: o intervalo fica menos preciso que o do `whisper-1`, há uma chamada por trecho, e uma palavra cortada na divisão pode se perder. A migração precisa ocorrer
+antes de 26/02/2027 e convém validá-la com a fixture adicional proposta à QA01.
 
 ### Ordem das barreiras (nenhuma chamada externa antes de todas)
 1. Formato declarado `audio` e vínculo do anexo (protocolo, formato, hash e tamanho guardados em `vinculo_anexo`).
@@ -154,7 +167,7 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias OPENAI_API_KEY=<chave autorizada> python -m unittest -v tests.test_ia03_audio.TestQAENT02Real`.
   O teste verifica os conceitos `matrícula` e `2027`, os estados `a_confirmar` e a ausência de identificação
   inventada do estudante. Sem credencial, o teste é ignorado.
-  **Resultado em 15/12/2026: reprovado.** Detalhes em `evidencias/IA03/execucao.md`, seção 6. O critério não foi afrouxado e o gabarito
+  **Resultado em 15/12/2026: reprovado nas duas execuções com `whisper-1`.** Detalhes em `evidencias/IA03/execucao.md`, seções 6 e 8. O critério não foi afrouxado e o gabarito
   não foi enviado como `prompt`. O teste agora registra texto, segmentos, métricas e parâmetros antes das asserções.
 
 - **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
@@ -251,9 +264,8 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
   O SDK só é importado na chamada real.
 
 ## 9. Pendências de integração
-- Transcrição real fiel ao gabarito. A QA-ENT-02 tem pronúncia sintética aproximada, e o `whisper-1` não reconheceu o ciclo. A equipe
-  precisa decidir se gera uma fixture fictícia com fala mais clara (QA01, com novo hash no registro do servidor), avalia outro modelo ou aceita o limite.
+- Transcrição real fiel ao gabarito. Nenhum dos dois modelos reconheceu matrícula e 2027 juntos na QA-ENT-02. Recomenda-se a fixture adicional,
+  aprovada pela QA01, e a migração para `gpt-transcribe` (seção 3).
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
 - Aviso de formatos na UI02 (seção 6) e nova tentativa após falha (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.
-- Build da imagem Docker com `openai`, a conferir no CI do PR.
