@@ -226,9 +226,37 @@ class TestEstrutura(BaseDocx):
                                  f"{tr(tc('APAGADA', inicio), tc('b'), props=EXCLUIDA)}"
                                  f"{tr(tc('', continua), tc('c'))}</w:tbl>"))
         grade = doc.elementos[0].celulas
-        self.assertEqual((grade[2][0].origem, grade[2][0].texto_tratado, grade[2][1].linha), (None, "", 3))
-        self.assertTrue(any("sem célula de origem" in a for a in doc.elementos[0].alertas))
+        self.assertEqual((grade[2][0].origem, grade[2][0].texto_tratado, grade[2][1].linha), (None, None, 3))
         self.assertNotIn("APAGADA", doc.model_dump_json())
+
+    def test_continuacao_com_origem_excluida_nao_vira_conteudo_legivel(self):
+        """Segunda auditoria: o texto residual da continuação era promovido a valor legível."""
+        inicio, continua = '<w:vMerge w:val="restart"/>', "<w:vMerge/>"
+        residual = tr(tc("Ciclo"), tc("2026", continua))
+        for nome, origem in (("linha", tr(tc("Ciclo"), tc("2025", inicio), props=EXCLUIDA)),
+                             ("celula", tr(tc("Ciclo"), tc("2025", inicio + CELULA_EXCLUIDA)))):
+            with self.subTest(origem_excluida_por=nome):
+                doc, anexo = self.ler(pacote(f"<w:tbl>{origem}{residual}{tr(tc('Serviço de teste'), tc('SED10'))}</w:tbl>"))
+                ex = adaptar_anexo_docx(doc, anexo, campos_docx_qa01(doc))
+                self.assertEqual([(c.nome, c.origem.localizador) for c in ex.campos],
+                                 [("categoria_de_teste", "corpo, tabela 1, linha 3, coluna 2 [t1:l3:c2]")])
+                self.assertEqual((ex.estado, ex.erro.codigo), ("parcial", ErroCodigo.EXTRACAO_INCOMPLETA))
+                self.assertEqual([(d.tipo, d.local[1]) for d in ex.erro.detalhes],
+                                 [("conteudo_nao_suportado:mescla_sem_origem", "corpo, tabela 1, linha 2, coluna 2")])
+                self.assertNotRegex(doc.texto_tratado, "2025|2026")
+                with self.assertRaisesRegex(ValueError, "mescla"):
+                    adaptar_anexo_docx(doc, anexo, [CampoMidia("ciclo", 2026, EstadoCampo.APRESENTADO_LEGIVEL, "t1:l2:c2")])
+        # Em tabela aninhada, o texto residual também não chega à célula externa.
+        interna = f"<w:tbl>{tr(tc('2025', inicio), props=EXCLUIDA)}{tr(tc('2026', continua), tc('ok'))}</w:tbl>"
+        doc, _ = self.ler(pacote(f"<w:tbl>{tr('<w:tc>' + interna + '</w:tc>')}</w:tbl>"))
+        self.assertEqual((doc.texto_tratado, doc.estado), ("ok", "parcial"))
+        # Controle positivo: mescla legítima e linha inserida por revisão seguem aproveitáveis.
+        inserida = EXCLUIDA.replace("w:del", "w:ins")
+        doc, anexo = self.ler(pacote(f"<w:tbl>{tr(tc('Ciclo'), tc('2027', inicio), props=inserida)}"
+                                     f"{tr(tc('outro'), tc('', continua))}</w:tbl>"))
+        self.assertEqual((doc.estado, doc.elementos[0].celulas[1][1].origem), ("concluida", (1, 2)))
+        ex = adaptar_anexo_docx(doc, anexo, [CampoMidia("ciclo", 2027, EstadoCampo.APRESENTADO_LEGIVEL, "t1:l1:c2")])
+        self.assertEqual(ex.campos[0].valor, 2027)
 
     def test_revisao_em_tabela_aninhada(self):
         interna = (f"<w:tbl>{tr(tc('APAGADA'), props=EXCLUIDA)}{tr(tc('vigente'), tc('SUMIU', CELULA_EXCLUIDA))}</w:tbl>")

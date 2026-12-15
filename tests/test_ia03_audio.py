@@ -218,6 +218,26 @@ class TestSegmentos(BaseAudio):
             with self.subTest(texto=texto, valor=valor), self.assertRaisesRegex(ValueError, "evidência textual"):
                 campo(texto, valor)
 
+    def test_mapeador_e_adaptador_usam_a_mesma_fundamentacao_numerica(self):
+        for texto, esperado in (
+            ("Vieram dois. Mil e vinte e sete faltaram.", False), ("Vieram dois, mil e vinte e sete faltaram.", False),
+            ("São dois mil. E vinte e sete.", False), ("Custa 2027,50 reais.", False), ("Custa 2.027,50 reais.", False),
+            ("Nota 2027.5", False), ("dois mil e vinte e sete vírgula cinco", False), ("2 mil e vinte e seis", False),
+            ("Ciclo 2027.", True), ("Ciclo 2027, por favor", True), ("para dois mil e vinte e sete.", True),
+            ("2 mil e vinte e sete", True), ("Vieram dois. Ciclo dois mil e vinte e sete.", True),
+        ):
+            with self.subTest(texto=texto):
+                doc, anexo = self.executar(wav(), ClienteFalso(resposta((0.0, 1.0, texto))))
+                propostos = conceitos_audio_qa01(doc)
+                self.assertEqual([c.valor for c in propostos], [2027] if esperado else [])
+                self.assertEqual(len(adaptar_anexo_audio(doc, anexo, propostos).campos), len(propostos))
+                direto = [CampoMidia("ciclo", 2027, EstadoCampo.A_CONFIRMAR, "s1")]
+                if esperado:
+                    self.assertEqual(adaptar_anexo_audio(doc, anexo, direto).campos[0].estado, EstadoCampo.A_CONFIRMAR)
+                else:
+                    with self.assertRaisesRegex(ValueError, "evidência textual"):
+                        adaptar_anexo_audio(doc, anexo, direto)
+
     def test_resposta_sem_fala_utilizavel_nao_e_concluida(self):
         for r in ({"text": "", "segments": []}, {"text": "  "}, {"text": "...", "segments": []}):
             with self.subTest(r=r):
@@ -340,7 +360,7 @@ class TestBarreirasAntesDaChamada(BaseAudio):
         cliente = ClienteFalso()
         self.assert_falha_sem_chamada(*self.executar(b"", cliente), cliente, "arquivo_vazio", ErroCodigo.ARQUIVO_INVALIDO)
         for dados, tipo in ((b"ID3" + b"\0" * 100, "formato_audio_invalido"),
-                            (wav()[:44], "audio_vazio"),
+                            (wav(0), "audio_vazio"), (wav()[:44], "audio_corrompido"), (wav()[:20], "audio_corrompido"),
                             (wav()[:60] + b"\xff" * 4, "audio_corrompido"),
                             (b"RIFF\x00\x00\x00\x00WAVEfmt " + b"\x00" * 40, "audio_corrompido")):
             doc, anexo = self.executar(dados, cliente)
@@ -380,6 +400,30 @@ class TestBarreirasAntesDaChamada(BaseAudio):
             with self.subTest(nome=nome):
                 doc, anexo = self.executar(dados, cliente)
                 self.assert_falha_sem_chamada(doc, anexo, cliente, "audio_corrompido", ErroCodigo.ARQUIVO_INVALIDO)
+
+    def test_limites_do_conteiner_riff(self):
+        def riff(dados, tamanho):
+            return dados[:4] + struct.pack("<I", tamanho) + dados[8:]
+        pcm, flutuante = wav(0.1), wav_codificado(3)
+        lista = b"LIST" + struct.pack("<I", 4) + b"INFO"
+        cliente = ClienteFalso()
+        for nome, dados in (
+            ("float_riff_maior", riff(flutuante, len(flutuante) + 100)), ("pcm_riff_maior", riff(pcm, len(pcm) + 100)),
+            ("float_riff_menor", riff(flutuante, 100)), ("pcm_riff_menor", riff(pcm, 100)), ("riff_zero", riff(pcm, 0)),
+            ("float_bloco_final_incompleto", riff(flutuante + lista[:6], len(flutuante) - 2)),
+            ("float_bloco_alem_do_conteiner", riff(flutuante + lista[:8], len(flutuante))),
+            ("pcm_sem_data", riff(pcm[:36], 28)), ("pcm_amostra_parcial",
+             riff(pcm[:40] + struct.pack("<I", 3) + bytes(4), 40)),
+        ):
+            with self.subTest(nome=nome):
+                doc, anexo = self.executar(dados, cliente)
+                self.assert_falha_sem_chamada(doc, anexo, cliente, "audio_corrompido", ErroCodigo.ARQUIVO_INVALIDO)
+        # Contêiner íntegro com bloco extra ou bytes posteriores a ele continua reconhecido.
+        doc, anexo = self.executar(riff(flutuante + lista, len(flutuante) + 4), cliente)
+        self.assert_falha_sem_chamada(doc, anexo, cliente, "formato_audio_nao_suportado")
+        for dados in (pcm, riff(pcm + lista, len(pcm) + 4), pcm + b"posterior"):
+            doc, _ = self.executar(dados, ClienteFalso(resposta((0.0, 0.1, "ok"))))
+            self.assertEqual((doc.estado, doc.duracao_local_s), ("concluida", 0.1))
 
     def test_limites(self):
         cliente = ClienteFalso()

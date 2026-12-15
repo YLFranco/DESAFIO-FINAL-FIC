@@ -176,6 +176,17 @@ Duas chamadas únicas, sem repetição, com os bytes originais da QA-ENT-02, sem
 Os dois resultados serão registrados, qualquer que seja o desfecho. Custo: `gpt-transcribe` custa US$ 0,0045 por minuto, menos de US$ 0,001 neste áudio. O preço do
 `whisper-1` não consta das páginas consultadas.
 
+### Segunda auditoria, sobre `ddbcfc6`
+Três apontamentos residuais, reproduzidos nesse commit antes da correção e sem nova chamada externa:
+
+| Apontamento | Antes | Depois |
+|---|---|---|
+| Continuação de mescla com origem excluída, por linha ou por célula | Texto residual virava valor legível | Sem texto nem campo; `parcial`, `mescla_sem_origem` |
+| "dois. Mil e vinte e sete" e "2027,50" | Fundamentavam ou propunham 2027 | Recusados; mapeador e adaptador usam a mesma regra |
+| RIFF que declara bytes inexistentes, com IEEE float | `formato_audio_nao_suportado` | `audio_corrompido` |
+
+Suíte completa com OCR obrigatório: **632 executados, 631 aprovados, 1 ignorado (teste real), 0 falhas**. Os 13 contratos v1.0.0 seguem sem alteração.
+
 ## 8. Experimentos reais com a QA-ENT-02 — 15/12/2026, 14h09 (-04)
 
 Duas chamadas no total, uma por modelo, autorizadas pelo responsável da IA03. Sem repetição automática, com os bytes originais (SHA-256

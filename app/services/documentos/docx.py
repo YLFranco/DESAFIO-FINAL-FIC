@@ -275,28 +275,15 @@ def _texto_celula(tc, ctx, local):
             partes.append(_texto_paragrafo(el, ctx, local))
         elif el.tag == W + "tbl":
             ctx.aninhadas += 1
-            linhas = []
-            for tr in _filhos_bloco(el):
-                if tr.tag != W + "tr":
-                    continue
-                if _excluido(tr, "trPr", "del"):
-                    ctx.excluidos += 1
-                    continue
-                celulas = []
-                for c in _filhos_bloco(tr):
-                    if c.tag == W + "tc":
-                        if _excluido(c, "tcPr", "cellDel"):
-                            ctx.excluidos += 1
-                        else:
-                            celulas.append(_texto_celula(c, ctx, local))
-                linhas.append(" | ".join(celulas))
+            grade, _ = _tabela(el, f"{local}, tabela aninhada", ctx)
+            linhas = [" | ".join(c.texto_bruto for c in linha if c.texto_bruto is not None) for linha in grade if linha]
             partes.append("\n".join(linhas))
         elif el.tag in NAO_SUPORTADOS:
             ctx.nao_suportado(NAO_SUPORTADOS[el.tag], local)
     return "\n".join(partes)
 
 
-def _tabela(tbl, indice, ctx):
+def _tabela(tbl, prefixo, ctx):
     """Grade da tabela. Linha excluída por revisão vira ``[]``: mantém a numeração física das vigentes."""
     ativos, grade, alertas = {}, [], []
     linhas = [tr for tr in _filhos_bloco(tbl) if tr.tag == W + "tr"]
@@ -313,7 +300,7 @@ def _tabela(tbl, indice, ctx):
             span = max(1, int(_valor(tcpr, W + "gridSpan") or 1))
             vmerge_el = tcpr.find(W + "vMerge") if tcpr is not None else None
             vmerge = None if vmerge_el is None else (vmerge_el.get(W + "val") or "continue")
-            local = f"corpo, tabela {indice}, linha {i}, coluna {coluna}"
+            local = f"{prefixo}, linha {i}, coluna {coluna}"
             ctx.celulas += span
             if ctx.celulas > ctx.limites.celulas_tabela:
                 raise AnexoRecusado("limite_celulas", "Quantidade de células excede o limite.")
@@ -341,9 +328,14 @@ def _tabela(tbl, indice, ctx):
                 for k in range(span):
                     linha.append(CelulaDocx(linha=i, coluna=coluna + k, texto_bruto=None, texto_tratado=None,
                                             mescla="continuacao_vertical", origem=origem))
+            elif vmerge == "continue":
+                # Sem origem vigente, o texto que sobrou na continuação não é conteúdo legível.
+                ctx.nao_suportado("mescla_sem_origem", local)
+                for k in range(span):
+                    ativos.pop(coluna + k, None)
+                    linha.append(CelulaDocx(linha=i, coluna=coluna + k, texto_bruto=None, texto_tratado=None,
+                                            mescla="continuacao_vertical"))
             else:
-                if vmerge == "continue":
-                    alertas.append(f"{local}: mescla vertical sem célula de origem, tratada como origem")
                 for k in range(span):
                     ativos.pop(coluna + k, None)
                 if vmerge == "restart":
@@ -380,7 +372,7 @@ def _ler_corpo(doc, raiz, ctx):
                                               texto_bruto=bruto, texto_tratado=tratar(bruto)))
         elif el.tag == W + "tbl":
             tabelas += 1
-            grade, alertas = _tabela(el, tabelas, ctx)
+            grade, alertas = _tabela(el, f"corpo, tabela {tabelas}", ctx)
             if grade and not any(grade):
                 continue  # todas as linhas foram excluídas por revisão; o índice da tabela é mantido
             ordem += 1

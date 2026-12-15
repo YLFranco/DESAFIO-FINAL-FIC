@@ -142,25 +142,42 @@ def _contem_mp3_ou_m4a(dados):
         or dados[4:8] == b"ftyp")
 
 
-def _wav_nao_pcm_integro(dados):
-    """Codificação WAV conhecida, fora do PCM, com ``fmt`` e ``data`` completos; senão ``None``."""
+def _blocos_wav(dados):
+    """Percorre o contêiner RIFF e devolve ``(dados do contêiner, fmt, tamanho de data)``.
+
+    O tamanho declarado pelo RIFF é o limite efetivo: bytes declarados e inexistentes, ou bloco que
+    ultrapasse o contêiner, indicam arquivo incompleto. Bytes após o contêiner são ignorados.
+    """
+    corrompido = AnexoRecusado("audio_corrompido", "Estrutura RIFF/WAVE incompleta ou inconsistente.")
+    fim = 8 + int.from_bytes(dados[4:8], "little")
+    if not 12 <= fim <= len(dados):
+        raise corrompido
     pos, fmt, tamanho_audio = 12, None, None
-    while pos + 8 <= len(dados):
+    while pos < fim:
         nome, tamanho = dados[pos:pos + 4], int.from_bytes(dados[pos + 4:pos + 8], "little")
         corpo = pos + 8
-        if corpo + tamanho > len(dados):
-            return None
-        if nome == b"fmt " and tamanho >= 16:
+        if corpo + tamanho > fim:
+            raise corrompido
+        if nome == b"fmt ":
+            if fmt is not None or tamanho < 16:
+                raise corrompido
             fmt = dados[corpo:corpo + tamanho]
         elif nome == b"data":
+            if fmt is None or tamanho_audio is not None:
+                raise corrompido
             tamanho_audio = tamanho
         pos = corpo + tamanho + (tamanho & 1)
-    if fmt is None or not tamanho_audio:
-        return None
+    if tamanho_audio is None:
+        raise corrompido
+    return dados[:fim], fmt, tamanho_audio
+
+
+def _codificacao_nao_pcm(fmt, tamanho_audio):
+    """Nome da codificação conhecida fora do PCM, se ``fmt`` e ``data`` forem coerentes; senão ``None``."""
     codigo, canais, taxa, _, bloco = struct.unpack("<HHIIH", fmt[:14])
     if codigo == 0xFFFE and len(fmt) >= 40 and fmt[26:40] == SUFIXO_GUID_WAV:
         codigo = int.from_bytes(fmt[24:26], "little")
-    if not canais or not taxa or not bloco or tamanho_audio % bloco:
+    if not canais or not taxa or not bloco or not tamanho_audio or tamanho_audio % bloco:
         return None
     return CODIFICACOES_WAV.get(codigo)
 
@@ -168,14 +185,15 @@ def _wav_nao_pcm_integro(dados):
 def _validar_wav(dados, limites):
     if _contem_mp3_ou_m4a(dados):
         raise _nao_suportado("Assinatura de MP3 ou M4A: a transcrição automática aceita somente WAV PCM.")
-    if len(dados) < 44 or dados[:4] != b"RIFF" or dados[8:12] != b"WAVE":
+    if dados[:4] != b"RIFF" or dados[8:12] != b"WAVE":
         raise AnexoRecusado("formato_audio_invalido", "O conteúdo não é um WAV (RIFF/WAVE).")
+    dados, fmt, tamanho_audio = _blocos_wav(dados)
     try:
         with wave.open(BytesIO(dados)) as w:
             canais, largura, taxa, quadros = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
             lidos = len(w.readframes(quadros))
     except (wave.Error, EOFError):
-        codificacao = _wav_nao_pcm_integro(dados)
+        codificacao = _codificacao_nao_pcm(fmt, tamanho_audio)
         if codificacao:
             raise _nao_suportado(f"WAV em codificação {codificacao}: a transcrição aceita somente PCM.") from None
         raise AnexoRecusado("audio_corrompido", "WAV corrompido ou em codificação não suportada.") from None
@@ -183,8 +201,8 @@ def _validar_wav(dados, limites):
         raise _nao_suportado("Canais, amostra ou taxa do WAV fora do suportado (1 ou 2 canais, 8 a 48 kHz).")
     if quadros == 0 or not lidos:
         raise AnexoRecusado("audio_vazio", "WAV sem amostras de áudio.")
-    if lidos != quadros * canais * largura:
-        raise AnexoRecusado("audio_corrompido", "WAV declara mais amostras do que contém.")
+    if lidos != tamanho_audio:
+        raise AnexoRecusado("audio_corrompido", "WAV com amostras incompletas.")
     duracao = quadros / taxa
     if duracao > limites.duracao_s:
         raise AnexoRecusado("limite_duracao", "Duração do áudio excede o limite.")
@@ -356,6 +374,9 @@ _CENTENAS = {n: i * 100 for i, n in enumerate("cento duzentos trezentos quatroce
                                               "oitocentos novecentos".split(), 1)}
 
 
+FIM_DE_FRASE = "."
+
+
 def _menor_que_mil(p, i):
     """Lê um número por extenso abaixo de mil a partir de ``p[i]``; devolve ``(valor, próximo)`` ou ``None``."""
     def apos_e(j):
@@ -382,13 +403,20 @@ def _menor_que_mil(p, i):
 
 
 def _palavras(texto):
-    """Palavras sem acento nem caixa; números por extenso e com separador de milhar viram algarismos."""
+    """Palavras sem acento nem caixa; números por extenso e com separador de milhar viram algarismos.
+
+    Nenhum número atravessa pontuação, e o fim de frase permanece como ``FIM_DE_FRASE``. Decimais
+    ("2027,50", "2027 vírgula 5") formam uma só palavra e não valem como o inteiro.
+    """
     plano = "".join(c for c in unicodedata.normalize("NFKD", texto.casefold()) if not unicodedata.combining(c))
     p = [t.replace(".", "") if re.fullmatch(r"[1-9][0-9]{0,2}(?:\.[0-9]{3})+", t) else t
-         for t in re.findall(r"[0-9]+(?:[.,][0-9]+)+|[^\W_]+", plano)]
+         for t in re.findall(r"[0-9]+(?:[.,][0-9]+)+|[^\W_]+|[.!?;:,\u2026]", plano)]
     saida, i = [], 0
     while i < len(p):
-        lido = (1, i) if p[i] == "mil" else _menor_que_mil(p, i)
+        if re.fullmatch(r"[0-9]{1,3}", p[i]) and p[i + 1:i + 2] == ["mil"]:
+            lido = int(p[i]), i + 1
+        else:
+            lido = (1, i) if p[i] == "mil" else _menor_que_mil(p, i)
         if lido is None:
             saida.append(p[i])
             i += 1
@@ -402,7 +430,17 @@ def _palavras(texto):
         # "um"/"uma" isolado costuma ser artigo, não quantidade.
         saida.append(p[i] if p[i:fim] in (["um"], ["uma"]) else str(valor))
         i = fim
-    return saida
+    final = []
+    for t in saida:
+        if t in {".", "!", "?", ";", "…"}:
+            t = FIM_DE_FRASE
+        elif t in {",", ":"}:
+            continue
+        if t[0].isdigit() and len(final) > 1 and final[-1] in {"virgula", "ponto"} and final[-2].isdigit():
+            final[-2:] = [f"{final[-2]},{t}"]
+        else:
+            final.append(t)
+    return final
 
 
 def _fundamentado(valor, texto):
@@ -410,6 +448,8 @@ def _fundamentado(valor, texto):
     if isinstance(valor, bool) or not isinstance(valor, (str, int)):
         return False
     procurado = [str(valor)] if isinstance(valor, int) else _palavras(valor)
+    while procurado and procurado[-1] == FIM_DE_FRASE:
+        procurado.pop()
     palavras = _palavras(texto)
     return bool(procurado) and any(palavras[i:i + len(procurado)] == procurado
                                    for i in range(len(palavras) - len(procurado) + 1))
@@ -446,10 +486,9 @@ def conceitos_audio_qa01(doc):
     for s in doc.segmentos:
         if s.confirmacao != "a_confirmar":
             continue
-        t = s.texto_tratado.casefold()
-        if re.search(r"\bmatr[ií]cula\b", t):
+        if _fundamentado("matrícula", s.texto_tratado):
             campos.setdefault("servico_mencionado", CampoMidia("servico_mencionado", "matrícula",
                                                               EstadoCampo.A_CONFIRMAR, s.id))
-        if re.search(r"\b2027\b|dois mil e vinte e sete", t):
+        if _fundamentado(2027, s.texto_tratado):
             campos.setdefault("ciclo", CampoMidia("ciclo", 2027, EstadoCampo.A_CONFIRMAR, s.id))
     return list(campos.values())

@@ -52,6 +52,8 @@ pacote com a biblioteca padrão dá controle sobre todas as barreiras abaixo, se
 - Revisões: `w:del`, `w:delText` e `w:moveFrom` **excluídos**; `w:ins` e `w:moveTo` incluídos com alerta.
 - Linhas excluídas (`w:trPr/w:del`) e células excluídas (`w:tcPr/w:cellDel`) não são lidas, inclusive em tabelas aninhadas. A linha excluída
   continua contando na numeração, portanto as vigentes mantêm o localizador original. Uma célula excluída nunca serve de origem de mescla.
+- Continuação de mescla vertical sem origem vigente não fornece texto nem campo. A extração fica `parcial`, com
+  `conteudo_nao_suportado:mescla_sem_origem` e o localizador da primeira ocorrência.
 - Campos: código (`w:instrText`) nunca entra no texto e nunca é executado; usa-se o último resultado armazenado, com alerta.
 
 ### Barreiras
@@ -115,7 +117,8 @@ antes de 26/02/2027 e convém validá-la com a fixture adicional proposta à QA0
 ### Ordem das barreiras (nenhuma chamada externa antes de todas)
 1. Formato declarado `audio` e vínculo do anexo (protocolo, formato, hash e tamanho guardados em `vinculo_anexo`).
 2. Leitura limitada (≤ 25 MB), com SHA-256 e tamanho observados comparados aos declarados.
-3. Formato real: WAV (RIFF/WAVE) PCM, 1 ou 2 canais, 8 a 48 kHz; duração ≤ 600 s. Todas as amostras declaradas precisam existir: um
+3. Formato real: WAV (RIFF/WAVE) PCM, 1 ou 2 canais, 8 a 48 kHz; duração ≤ 600 s. O tamanho declarado pelo RIFF é conferido antes da
+   codificação e limita a leitura: bytes declarados e inexistentes ou bloco incompleto são `audio_corrompido`. Todas as amostras declaradas precisam existir: um
    arquivo truncado é `audio_corrompido`. WAV íntegro em codificação conhecida fora do PCM (IEEE float, A-law, mu-law, ADPCM, MP3) é
    `formato_audio_nao_suportado`. Codificação desconhecida ou estrutura incompleta continua `audio_corrompido`.
 4. **Autorização do servidor** (`PoliticaProcessamentoExterno`): desabilitada por padrão. Com
@@ -140,7 +143,8 @@ O adaptador recusa, com `ValueError`:
 - valor que não conste do texto do segmento de origem, como sequência de palavras inteiras.
 
 A comparação ignora caixa, acentos, pontuação e espaços, e converte números por extenso até 999 999 ("dois mil e vinte e sete" = 2027) e
-separador de milhar. Não corrige erros de reconhecimento nem infere sinônimos: "27" não é aceito a partir de "2027", e um número
+separador de milhar. Nenhum número atravessa pontuação: "dois. Mil e vinte e sete" não fundamenta 2027. Decimais, como "2027,50" ou "2027 vírgula 5",
+não valem como o inteiro. O mapeador da QA01 usa esta mesma regra. Não corrige erros de reconhecimento nem infere sinônimos: "27" não é aceito a partir de "2027", e um número
 dividido entre dois segmentos não fundamenta o valor completo. Constar do texto não confirma o valor: ele segue `a_confirmar`.
 
 ### Privacidade e logs
