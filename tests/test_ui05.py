@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from app.contracts.v1 import MinutaIndividualV1, RespostaPublicaV1, RevisaoIndividualV1
-from app.contracts.v1.enums import DecisaoRevisao, Situacao
+from app.contracts.v1.enums import DecisaoRevisao, EstadoFonte, Situacao
 from ui import revisao as rv
 from ui.config import UISettings
 from ui.sessao import PERFIS_DEMO, Usuario
@@ -30,6 +30,18 @@ def perfil(ator):
 
 
 REVISOR = perfil("QA-ATOR-R")
+
+IMPEDIMENTOS_DE_FONTE = (
+    ({"estado": EstadoFonte.RESTRITO}, "RESTRITO"),
+    ({"estado": EstadoFonte.PENDENTE_VALIDACAO}, "PENDENTE_VALIDACAO"),
+    ({"ano_letivo": 2026}, "ciclo 2026, incompatível com o ciclo da minuta (2027)"),
+)
+
+
+def com_fonte_alterada(item, alteracao):
+    dados = item.model_dump()
+    dados["versoes"][-1]["fontes"][0].update(alteracao)
+    return rv.ItemRevisao.model_validate(dados)
 
 
 def exemplo(nome):
@@ -182,6 +194,18 @@ class EdicaoEDecisaoTests(unittest.TestCase):
         self.assertEqual(item.atual.revisao, RevisaoIndividualV1.model_validate(exemplo("revisao_individual")))
         self.assertEqual(item.solicitacao.situacao, Situacao.APROVADA)
         self.assertIn("aprovada", item.trilha[-1].descricao)
+
+    def test_impedimento_na_projecao_bloqueia_aprovacao_antes_de_gravar(self):
+        for alteracao, motivo in IMPEDIMENTOS_DE_FONTE:
+            with self.subTest(alteracao=alteracao):
+                antes = com_fonte_alterada(self.item(), alteracao)
+                with mock.patch.object(rv, "casos_revisao", return_value=[antes]):
+                    fila = rv.SimulacaoRevisao(agora=self.relogio)
+                with self.assertRaises(ValueError) as erro:
+                    fila.decidir(PROTOCOLO, 1, DecisaoRevisao.APROVADA, "Conferida.", REVISOR)
+                self.assertIn(motivo, str(erro.exception))
+                self.assertEqual(fila.listar(REVISOR), [antes])
+                self.assertIsNone(fila.listar(REVISOR)[0].atual.revisao)
 
     def test_reprovacao_e_pedido_de_correcao(self):
         for decisao, situacao in [(DecisaoRevisao.REPROVADA, "reprovada"),
@@ -349,6 +373,31 @@ class TelaFilaTests(unittest.TestCase):
         self.assertIn("Decisão registrada: Aprovada da versão 1, por QA-ATOR-R", sucesso)
         self.assertIn("Versão 1 aprovada", sucesso)
         self.assertIn("Conferência fictícia QA-C17", self.textos(app.info))
+
+    def test_exibe_impedimento_da_fonte_e_preserva_a_minuta_pendente(self):
+        for alteracao, motivo in IMPEDIMENTOS_DE_FONTE:
+            with self.subTest(alteracao=alteracao):
+                antes = com_fonte_alterada(rv.casos_revisao()[0], alteracao)
+                with mock.patch.object(rv, "casos_revisao", return_value=[antes]):
+                    app = self.abrir()
+                self.decidir(app, DecisaoRevisao.APROVADA)
+                self.assertFalse(app.exception)
+                self.assertIn("Aprovação bloqueada", self.textos(app.error))
+                self.assertIn(motivo, self.textos(app.error))
+                self.assertIn("Nenhuma versão aprovada", self.textos(app.info))
+                self.assertEqual(app.session_state[rv.CHAVE_SIMULACAO].listar(REVISOR), [antes])
+
+    def test_previa_invalida_de_uma_aprovacao_antiga_nao_quebra_a_tela(self):
+        fila = rv.SimulacaoRevisao(agora=Relogio())
+        aprovado = fila.decidir(PROTOCOLO, 1, DecisaoRevisao.APROVADA, "Conferida.", REVISOR)
+        com_fonte_restrita = com_fonte_alterada(aprovado, {"estado": EstadoFonte.RESTRITO})
+        with mock.patch.object(rv, "casos_revisao", return_value=[com_fonte_restrita]):
+            app = self.abrir()
+        self.assertFalse(app.exception)
+        self.assertIn("Prévia pública indisponível", self.textos(app.error))
+        self.assertIn("RESTRITO", self.textos(app.error))
+        self.assertFalse(app.success)
+        self.assertEqual(app.session_state[rv.CHAVE_SIMULACAO].listar(REVISOR), [com_fonte_restrita])
 
     def test_decisao_sem_justificativa_ou_sem_escolha_e_recusada(self):
         app = self.decidir(self.abrir(), DecisaoRevisao.REPROVADA, justificativa="")

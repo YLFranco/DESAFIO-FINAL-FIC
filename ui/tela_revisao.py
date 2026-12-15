@@ -170,6 +170,8 @@ def tratar_falha(erro: Exception) -> None:
         if preservada is not None:
             st.caption(f"Decisão preservada: {rv.ROTULO_DECISAO[preservada.decisao]} da versão {preservada.versao}, "
                        f"por {preservada.revisor_id} em {data_hora(preservada.instante)}.")
+    elif isinstance(erro, rv.ProjecaoPublicaImpedida):
+        st.error(f"Aprovação bloqueada. {regras.texto_seguro(str(erro))}", icon=":material/error:")
     elif isinstance(erro, rv.FilaIndisponivel):
         st.info(str(erro), icon=":material/info:")
     elif isinstance(erro, rv.AcessoNegado):
@@ -238,7 +240,14 @@ def mostrar_projecao(item: rv.ItemRevisao) -> None:
     st.markdown("#### O que o titular poderia receber")
     st.caption("Prévia pela projeção pública do contrato (RespostaPublicaV1). Nada é entregue nesta simulação; "
                "a entrega real depende das Issues #13 e #18.")
-    publica = rv.projecao_publica(item)
+    try:
+        publica = rv.projecao_publica(item)
+    except rv.ProjecaoPublicaImpedida as erro:
+        st.error(f"Prévia pública indisponível. {regras.texto_seguro(str(erro))}", icon=":material/error:")
+        return
+    except ValidationError:
+        st.error("A prévia pública deste protocolo está indisponível.", icon=":material/error:")
+        return
     if publica.texto is None:
         st.info("Nenhuma versão aprovada. O titular vê apenas o andamento «Em revisão», sem o texto da minuta.",
                 icon=":material/visibility_off:")

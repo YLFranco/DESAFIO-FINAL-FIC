@@ -26,7 +26,7 @@ from app.contracts.v1 import (
     AnexoV1, ExtracaoV1, MinutaIndividualV1, RespostaPublicaV1, RevisaoIndividualV1, SolicitacaoV1,
 )
 from app.contracts.v1.base import DataHora, Identificador, ModeloEstrito, Texto
-from app.contracts.v1.enums import DecisaoRevisao, Perfil, Situacao
+from app.contracts.v1.enums import DecisaoRevisao, EstadoFonte, Perfil, Situacao
 from ui.acompanhamento import FUSO_CUIABA, REFERENCIA_QA, PendenciaCidadao, casos_qa01
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -127,6 +127,29 @@ class ItemRevisao(ModeloEstrito):
         return next((item for item in reversed(self.versoes) if item.situacao == "aprovada"), None)
 
 
+class ProjecaoPublicaImpedida(ValueError):
+    """A minuta não atende aos requisitos da resposta pública."""
+
+
+def _projetar_minuta(minuta: MinutaIndividualV1) -> RespostaPublicaV1:
+    try:
+        return RespostaPublicaV1.de_minuta(minuta)
+    except ValueError as erro:
+        # O contrato decide a validade. A fila explica o impedimento ao revisor.
+        for fonte in minuta.fontes:
+            if fonte.estado != EstadoFonte.APROVADO:
+                raise ProjecaoPublicaImpedida(
+                    f"A fonte {fonte.id} está com estado {fonte.estado}. "
+                    "A resposta pública exige fontes aprovadas."
+                ) from erro
+            if fonte.ano_letivo is not None and fonte.ano_letivo != minuta.ano_letivo:
+                ciclo = minuta.ano_letivo if minuta.ano_letivo is not None else "não informado"
+                raise ProjecaoPublicaImpedida(
+                    f"A fonte {fonte.id} tem ciclo {fonte.ano_letivo}, incompatível com o ciclo da minuta ({ciclo})."
+                ) from erro
+        raise ProjecaoPublicaImpedida("O conteúdo da minuta não atende ao contrato da resposta pública.") from erro
+
+
 def projecao_publica(item: ItemRevisao) -> RespostaPublicaV1:
     """O que o titular poderia receber: so a versao aprovada; sem aprovacao, so o andamento.
 
@@ -135,7 +158,7 @@ def projecao_publica(item: ItemRevisao) -> RespostaPublicaV1:
     """
     aprovada = item.aprovada_vigente
     if aprovada is not None:
-        return RespostaPublicaV1.de_minuta(aprovada)
+        return _projetar_minuta(aprovada)
     return RespostaPublicaV1(protocolo=item.protocolo, situacao=item.solicitacao.situacao, texto=None, fontes=[])
 
 
@@ -378,6 +401,9 @@ class SimulacaoRevisao:
         situacao = SITUACAO_POR_DECISAO[decisao]
         dados = item.model_dump()
         dados["versoes"][-1].update(situacao=situacao, revisao=revisao.model_dump())
+        if decisao == DecisaoRevisao.APROVADA:
+            candidata = MinutaIndividualV1.model_validate(dados["versoes"][-1])
+            _projetar_minuta(candidata)
         dados["solicitacao"].update(situacao=Situacao(situacao), atualizada_em=instante)
         dados["trilha"].append({
             "instante": instante, "autor_id": revisor.id, "referencia": atual.id,
