@@ -1,0 +1,1060 @@
+{
+  "versao_extracao": 3,
+  "modo": "inspecao",
+  "sha256_zip": "c8c7438b3bf13cca5ead202cc2e4b6b1180110deb068b4b392c72f0d91420ae6",
+  "fontes": [
+    {
+      "fonte": "F02",
+      "sha256": "a59f5bb57aba4f97f590cb4e2558eb846b1dcdaa0b10feb28237a0291e41dcf1",
+      "hash_preservado": true,
+      "autorizada_ia01": false,
+      "estado": "concluida",
+      "paginas": 10,
+      "classes": {
+        "textual": 10
+      },
+      "estados_pagina": {
+        "concluida": 10
+      },
+      "paginas_duas_colunas": [],
+      "imagens": 20,
+      "regioes_com_ocr": 0,
+      "tentativas_ocr": 0,
+      "diagnosticos": {},
+      "amostras": [
+        {
+          "pagina": 9,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {
+            "barra_iomat_sobreposta": 10
+          },
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [
+            {
+              "bbox": [
+                36.0,
+                36.0,
+                805.88751,
+                1154.55005
+              ],
+              "linhas": 3,
+              "conferencia": "revisao_necessaria"
+            },
+            {
+              "bbox": [
+                66.25,
+                624.25,
+                746.974975,
+                1126.75
+              ],
+              "linhas": 15,
+              "conferencia": "coerente_espacialmente"
+            }
+          ],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        },
+        {
+          "pagina": 10,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {
+            "barra_iomat_sobreposta": 12
+          },
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [
+            {
+              "bbox": [
+                36.0,
+                36.0,
+                805.88751,
+                1154.55005
+              ],
+              "linhas": 7,
+              "conferencia": "revisao_necessaria"
+            },
+            {
+              "bbox": [
+                66.125,
+                145.0,
+                694.51251,
+                992.75
+              ],
+              "linhas": 31,
+              "conferencia": "revisao_necessaria"
+            },
+            {
+              "bbox": [
+                65.75,
+                35.75,
+                746.974975,
+                92.5
+              ],
+              "linhas": 2,
+              "conferencia": "revisao_necessaria"
+            }
+          ],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        }
+      ]
+    },
+    {
+      "fonte": "F04",
+      "sha256": "1faedd34db7308e452e4ced5e652f47f44cb9c573af6a9097eb4c18a8faaf1a7",
+      "hash_preservado": true,
+      "autorizada_ia01": false,
+      "estado": "parcial",
+      "paginas": 2,
+      "classes": {
+        "mista": 1,
+        "textual": 1
+      },
+      "estados_pagina": {
+        "concluida": 1,
+        "parcial": 1
+      },
+      "paginas_duas_colunas": [],
+      "imagens": 7,
+      "regioes_com_ocr": 4,
+      "tentativas_ocr": 6,
+      "diagnosticos": {
+        "leitura_ocr_incompleta": 2
+      },
+      "amostras": [
+        {
+          "pagina": 1,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber",
+            "tesseract"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {
+            "duplicado_nativo": 1
+          },
+          "ordem_regioes": [
+            "r1"
+          ],
+          "marcadores_ocr": 0,
+          "tabelas": [
+            {
+              "bbox": [
+                36.0,
+                36.0,
+                979.2208433333334,
+                1160.55005
+              ],
+              "linhas": 7,
+              "conferencia": "revisao_necessaria"
+            }
+          ],
+          "fora_grade": [],
+          "regioes_ocr": [
+            {
+              "id": "r1",
+              "bbox": [
+                48.94,
+                54.75,
+                285.69,
+                118.7
+              ],
+              "leitura": "a_confirmar",
+              "tentativas": [
+                {
+                  "psm": 6,
+                  "preparo": "render_pdf_249dpi_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "a_confirmar": 4,
+                    "ilegivel": 1
+                  },
+                  "qualidade": {
+                    "reconhecivel": 4,
+                    "ruido": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "r3",
+              "bbox": [
+                60.94,
+                439.4,
+                780.94,
+                979.4
+              ],
+              "leitura": "redundante",
+              "tentativas": [
+                {
+                  "psm": 11,
+                  "preparo": "render_pdf_249dpi_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "ilegivel": 15,
+                    "a_confirmar": 1
+                  },
+                  "qualidade": {
+                    "ruido": 10,
+                    "ilegivel": 5,
+                    "reconhecivel": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        }
+      ]
+    },
+    {
+      "fonte": "F06",
+      "sha256": "31a43d78bce4a50bd1958c4f844f608eab997dde36a89897f82e650022d38b63",
+      "hash_preservado": true,
+      "autorizada_ia01": false,
+      "estado": "concluida",
+      "paginas": 4,
+      "classes": {
+        "textual": 4
+      },
+      "estados_pagina": {
+        "concluida": 4
+      },
+      "paginas_duas_colunas": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "imagens": 4,
+      "regioes_com_ocr": 0,
+      "tentativas_ocr": 0,
+      "diagnosticos": {},
+      "amostras": [
+        {
+          "pagina": 1,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [
+            [
+              0.0,
+              0.0,
+              297.0,
+              842.0
+            ],
+            [
+              297.0,
+              0.0,
+              596.0,
+              842.0
+            ]
+          ],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        },
+        {
+          "pagina": 4,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [
+            [
+              0.0,
+              0.0,
+              296.0,
+              842.0
+            ],
+            [
+              296.0,
+              0.0,
+              596.0,
+              842.0
+            ]
+          ],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [
+            {
+              "bbox": [
+                306.45988402262657,
+                89.31643904847999,
+                572.9640885009529,
+                798.6047184723452
+              ],
+              "linhas": 30,
+              "conferencia": "coerente_espacialmente"
+            },
+            {
+              "bbox": [
+                22.93202003957468,
+                518.8570951018258,
+                289.4386384976066,
+                811.13237605783
+              ],
+              "linhas": 17,
+              "conferencia": "coerente_espacialmente"
+            }
+          ],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        }
+      ]
+    },
+    {
+      "fonte": "F07",
+      "sha256": "0604e83172d040ca2437cd10ddd269837b236e49e1eab6e453fd3ec26703d9aa",
+      "hash_preservado": true,
+      "autorizada_ia01": false,
+      "estado": "parcial",
+      "paginas": 55,
+      "classes": {
+        "mista": 3,
+        "textual": 52
+      },
+      "estados_pagina": {
+        "concluida": 52,
+        "parcial": 3
+      },
+      "paginas_duas_colunas": [],
+      "imagens": 245,
+      "regioes_com_ocr": 7,
+      "tentativas_ocr": 9,
+      "diagnosticos": {
+        "leitura_ocr_incompleta": 8,
+        "tabela_inconsistente": 1
+      },
+      "amostras": [
+        {
+          "pagina": 1,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber",
+            "tesseract"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {
+            "duplicado_nativo": 2
+          },
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [
+            {
+              "id": "r1",
+              "bbox": [
+                17.88,
+                504.6,
+                594.78,
+                586.62
+              ],
+              "leitura": "redundante",
+              "tentativas": [
+                {
+                  "psm": 6,
+                  "preparo": "render_pdf_280dpi_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "a_confirmar": 1,
+                    "ilegivel": 1
+                  },
+                  "qualidade": {
+                    "reconhecivel": 1,
+                    "ilegivel": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "r2",
+              "bbox": [
+                125.88,
+                547.8,
+                512.94,
+                614.82
+              ],
+              "leitura": "redundante",
+              "tentativas": [
+                {
+                  "psm": 6,
+                  "preparo": "render_pdf_280dpi_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "a_confirmar": 1
+                  },
+                  "qualidade": {
+                    "incerta": 1
+                  }
+                },
+                {
+                  "psm": 11,
+                  "preparo": "render_pdf_280dpi_cinza_contraste_redimensionado_binarizado",
+                  "blocos": {
+                    "ilegivel": 1,
+                    "a_confirmar": 1
+                  },
+                  "qualidade": {
+                    "ilegivel": 1,
+                    "reconhecivel": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        },
+        {
+          "pagina": 7,
+          "estado": "parcial",
+          "metodos": [
+            "pdfplumber",
+            "tesseract"
+          ],
+          "colunas": [],
+          "diagnosticos": [
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p7-r2-lacuna1",
+              "bbox": [
+                136.25,
+                178.14,
+                205.35530999999997,
+                240.9295142636854
+              ]
+            },
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p7-r2-lacuna2",
+              "bbox": [
+                157.29686999999998,
+                271.5127062451811,
+                280.68094999999994,
+                284.92488820354663
+              ]
+            },
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p7-r3-lacuna1",
+              "bbox": [
+                273.11897999999997,
+                418.5852043176561,
+                301.24158,
+                422.60031611410943
+              ]
+            },
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p7-r4-lacuna1",
+              "bbox": [
+                347.32072,
+                467.28615265998457,
+                368.71094,
+                470.7032690824981
+              ]
+            },
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p7-r4-lacuna2",
+              "bbox": [
+                347.32072,
+                477.45207401696223,
+                369.90402,
+                481.1254741711642
+              ]
+            }
+          ],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [
+            "r2",
+            "r1",
+            "r3",
+            "r4"
+          ],
+          "marcadores_ocr": 5,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [
+            {
+              "id": "r1",
+              "bbox": [
+                321.45,
+                214.44,
+                492.04,
+                325.34
+              ],
+              "leitura": "a_confirmar",
+              "tentativas": [
+                {
+                  "psm": 3,
+                  "preparo": "jpeg_embutido_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "a_confirmar": 4
+                  },
+                  "qualidade": {
+                    "reconhecivel": 2,
+                    "incerta": 2
+                  }
+                },
+                {
+                  "psm": 6,
+                  "preparo": "jpeg_embutido_cinza_contraste_redimensionado_invertido_binarizado",
+                  "blocos": {
+                    "ilegivel": 17
+                  },
+                  "qualidade": {
+                    "ilegivel": 16,
+                    "ruido": 1
+                  }
+                }
+              ],
+              "anos_reconhecidos_a_confirmar": [
+                [
+                  "2026"
+                ],
+                []
+              ]
+            },
+            {
+              "id": "r2",
+              "bbox": [
+                136.25,
+                178.14,
+                306.67,
+                288.94
+              ],
+              "leitura": "parcial",
+              "tentativas": [
+                {
+                  "psm": 3,
+                  "preparo": "jpeg_embutido_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "ilegivel": 4,
+                    "a_confirmar": 14
+                  },
+                  "qualidade": {
+                    "ilegivel": 4,
+                    "reconhecivel": 11,
+                    "incerta": 3
+                  }
+                }
+              ]
+            },
+            {
+              "id": "r3",
+              "bbox": [
+                136.0,
+                315.73,
+                306.44,
+                426.53
+              ],
+              "leitura": "parcial",
+              "tentativas": [
+                {
+                  "psm": 3,
+                  "preparo": "jpeg_embutido_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "ilegivel": 3,
+                    "a_confirmar": 7
+                  },
+                  "qualidade": {
+                    "ruido": 2,
+                    "reconhecivel": 6,
+                    "incerta": 1,
+                    "ilegivel": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "r4",
+              "bbox": [
+                323.8,
+                376.22,
+                494.24,
+                487.02
+              ],
+              "leitura": "parcial",
+              "tentativas": [
+                {
+                  "psm": 3,
+                  "preparo": "jpeg_embutido_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "a_confirmar": 14,
+                    "ilegivel": 2
+                  },
+                  "qualidade": {
+                    "reconhecivel": 9,
+                    "incerta": 5,
+                    "ilegivel": 2
+                  }
+                }
+              ]
+            }
+          ],
+          "lacunas_ocr": [
+            {
+              "bloco": "p7-r2-lacuna1",
+              "regiao": "r2",
+              "bbox": [
+                136.25,
+                178.14,
+                205.36,
+                240.93
+              ],
+              "ordem": 5,
+              "linhas_ocr": [
+                "p7-r2-o1-1",
+                "p7-r2-o1-2"
+              ]
+            },
+            {
+              "bloco": "p7-r2-lacuna2",
+              "regiao": "r2",
+              "bbox": [
+                157.3,
+                271.51,
+                280.68,
+                284.92
+              ],
+              "ordem": 18,
+              "linhas_ocr": [
+                "p7-r2-o1-15",
+                "p7-r2-o1-16"
+              ]
+            },
+            {
+              "bloco": "p7-r3-lacuna1",
+              "regiao": "r3",
+              "bbox": [
+                273.12,
+                418.59,
+                301.24,
+                422.6
+              ],
+              "ordem": 32,
+              "linhas_ocr": [
+                "p7-r3-o1-10"
+              ]
+            },
+            {
+              "bloco": "p7-r4-lacuna1",
+              "regiao": "r4",
+              "bbox": [
+                347.32,
+                467.29,
+                368.71,
+                470.7
+              ],
+              "ordem": 46,
+              "linhas_ocr": [
+                "p7-r4-o1-14"
+              ]
+            },
+            {
+              "bloco": "p7-r4-lacuna2",
+              "regiao": "r4",
+              "bbox": [
+                347.32,
+                477.45,
+                369.9,
+                481.13
+              ],
+              "ordem": 48,
+              "linhas_ocr": [
+                "p7-r4-o1-16"
+              ]
+            }
+          ],
+          "linhas_ocr_incertas_no_tratado": 11
+        },
+        {
+          "pagina": 8,
+          "estado": "parcial",
+          "metodos": [
+            "pdfplumber",
+            "tesseract"
+          ],
+          "colunas": [],
+          "diagnosticos": [
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p8-r1-lacuna1",
+              "bbox": [
+                383.6988,
+                269.0588701067615,
+                428.9826,
+                289.4844928825622
+              ]
+            },
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p8-r1-lacuna2",
+              "bbox": [
+                343.09220000000005,
+                356.0805338078291,
+                388.37600000000003,
+                361.1869395017793
+              ]
+            },
+            {
+              "tipo": "leitura_ocr_incompleta",
+              "elemento": "p8-r1-lacuna3",
+              "bbox": [
+                282.076,
+                465.01718861209963,
+                332.2496,
+                469.69806049822057
+              ]
+            }
+          ],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [
+            "r1"
+          ],
+          "marcadores_ocr": 3,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [
+            {
+              "id": "r1",
+              "bbox": [
+                120.5,
+                236.08,
+                545.7,
+                475.23
+              ],
+              "leitura": "parcial",
+              "tentativas": [
+                {
+                  "psm": 11,
+                  "preparo": "render_pdf_280dpi_cinza_contraste_redimensionado",
+                  "blocos": {
+                    "a_confirmar": 23,
+                    "ilegivel": 12
+                  },
+                  "qualidade": {
+                    "reconhecivel": 19,
+                    "incerta": 4,
+                    "ilegivel": 3,
+                    "ruido": 9
+                  }
+                }
+              ]
+            }
+          ],
+          "lacunas_ocr": [
+            {
+              "bloco": "p8-r1-lacuna1",
+              "regiao": "r1",
+              "bbox": [
+                383.7,
+                269.06,
+                428.98,
+                289.48
+              ],
+              "ordem": 10,
+              "linhas_ocr": [
+                "p8-r1-o1-5"
+              ]
+            },
+            {
+              "bloco": "p8-r1-lacuna2",
+              "regiao": "r1",
+              "bbox": [
+                343.09,
+                356.08,
+                388.38,
+                361.19
+              ],
+              "ordem": 15,
+              "linhas_ocr": [
+                "p8-r1-o1-13"
+              ]
+            },
+            {
+              "bloco": "p8-r1-lacuna3",
+              "regiao": "r1",
+              "bbox": [
+                282.08,
+                465.02,
+                332.25,
+                469.7
+              ],
+              "ordem": 31,
+              "linhas_ocr": [
+                "p8-r1-o1-35"
+              ]
+            }
+          ],
+          "linhas_ocr_incertas_no_tratado": 4,
+          "expressoes_verificadas_no_ocr_bruto": {
+            "Cadeia de Valor": true,
+            "Macroprocessos": true,
+            "Planejamento": false,
+            "Desenvolvimento Organizacional": false,
+            "Gestão de Convênios": false,
+            "Orçamentária": false,
+            "de Qualidade": false
+          }
+        },
+        {
+          "pagina": 11,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [
+            {
+              "bbox": [
+                70.704,
+                316.13,
+                523.8446026923076,
+                584.5899849999998
+              ],
+              "linhas": 13,
+              "conferencia": "coerente_espacialmente"
+            }
+          ],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        },
+        {
+          "pagina": 26,
+          "estado": "parcial",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [
+            {
+              "tipo": "tabela_inconsistente",
+              "elemento": "p26-t1-fora1",
+              "bbox": [
+                478.54,
+                181.21136,
+                540.1724800000001,
+                191.17135999999994
+              ]
+            }
+          ],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [
+            {
+              "bbox": [
+                85.12246153846155,
+                153.38,
+                560.1399899999999,
+                346.00999499999995
+              ],
+              "linhas": 6,
+              "conferencia": "revisao_necessaria"
+            }
+          ],
+          "fora_grade": [
+            {
+              "bloco": "p26-t1-fora1",
+              "tabela": "p26-t1",
+              "bbox": [
+                478.54,
+                181.21136,
+                540.1724800000001,
+                191.17135999999994
+              ],
+              "confirmacao": "a_confirmar"
+            }
+          ],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        }
+      ]
+    },
+    {
+      "fonte": "F10",
+      "sha256": "659c3fb4a33343d74ceaad8d1b737eb20d47f80a8a1c0545d32ee8218fea0724",
+      "hash_preservado": true,
+      "autorizada_ia01": false,
+      "estado": "concluida",
+      "paginas": 4,
+      "classes": {
+        "mista": 1,
+        "textual": 3
+      },
+      "estados_pagina": {
+        "concluida": 4
+      },
+      "paginas_duas_colunas": [],
+      "imagens": 18,
+      "regioes_com_ocr": 1,
+      "tentativas_ocr": 1,
+      "diagnosticos": {},
+      "amostras": [
+        {
+          "pagina": 3,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [
+            "pagina_esvaziada_apos_limpeza"
+          ],
+          "descartes": {
+            "aviso_cookies_sobreposto": 86
+          },
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        },
+        {
+          "pagina": 4,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [
+            "pagina_esvaziada_apos_limpeza"
+          ],
+          "descartes": {
+            "aviso_cookies_sobreposto": 12
+          },
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        }
+      ]
+    },
+    {
+      "fonte": "F11",
+      "sha256": "b3927e0a12b048162b0731d8ab5b5bbe6f68e9730e266571ae4338a911e3e804",
+      "hash_preservado": true,
+      "autorizada_ia01": false,
+      "estado": "concluida",
+      "paginas": 7,
+      "classes": {
+        "textual": 7
+      },
+      "estados_pagina": {
+        "concluida": 7
+      },
+      "paginas_duas_colunas": [],
+      "imagens": 0,
+      "regioes_com_ocr": 0,
+      "tentativas_ocr": 0,
+      "diagnosticos": {},
+      "amostras": [
+        {
+          "pagina": 1,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        },
+        {
+          "pagina": 7,
+          "estado": "concluida",
+          "metodos": [
+            "pdfplumber"
+          ],
+          "colunas": [],
+          "diagnosticos": [],
+          "alertas_limpeza": [],
+          "descartes": {},
+          "ordem_regioes": [],
+          "marcadores_ocr": 0,
+          "tabelas": [],
+          "fora_grade": [],
+          "regioes_ocr": [],
+          "lacunas_ocr": [],
+          "linhas_ocr_incertas_no_tratado": 0
+        }
+      ]
+    }
+  ],
+  "paginas": 82,
+  "classes": {
+    "textual": 77,
+    "mista": 5
+  },
+  "estados_pagina": {
+    "concluida": 78,
+    "parcial": 4
+  },
+  "diagnosticos": {
+    "leitura_ocr_incompleta": 10,
+    "tabela_inconsistente": 1
+  },
+  "regioes_com_ocr": 12,
+  "tentativas_ocr": 16,
+  "revisao_humana": false
+}
