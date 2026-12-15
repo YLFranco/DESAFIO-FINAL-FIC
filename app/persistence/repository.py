@@ -352,6 +352,11 @@ class RepositorioOperacional:
             if existente is not None:
                 self._igual_ou_conflito(existente, payload)
                 return entrada
+            escopo = (classe_versao.id == entrada.artefato_id if gerencial else
+                      classe_versao.protocolo == entrada.protocolo)
+            vigente = session.scalar(select(func.max(classe_versao.versao)).where(escopo))
+            if entrada.versao != vigente:
+                raise ConflitoPersistencia("Revisao exige a versao mais recente")
             novo = dict(versao.payload, revisao=payload,
                         situacao=situacao_decidida(entrada.decisao))
             atualizado = contrato_versao.model_validate(novo)
