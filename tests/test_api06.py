@@ -78,6 +78,24 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(row.token_sha256, hashlib.sha256(token.encode()).hexdigest())
             self.assertNotIn(SENHA_TESTE, session.get(CredencialUsuario, pessoa.id).senha_hash)
 
+    def test_recebimento_identifica_representante_autenticado_e_preserva_titular(self):
+        representante = preparar(self.db, "QA-ATOR-REP")
+        repo = RepositorioOperacional(self.db, registrar_recebimentos=True)
+        repo.registrar_vinculo(self.a.id, representante.id, Vinculo.REPRESENTANTE, verificado=True)
+        entrada = SolicitacaoCriarV1(
+            titular_id=self.a.id, solicitante_id=representante.id, vinculo=Vinculo.REPRESENTANTE,
+            mensagem="DADO FICTICIO - representacao verificada", categoria=Categoria.SED04,
+            ano_letivo=None, chave_idempotencia="recebimento-representado")
+        primeiro = repo.criar_solicitacao(entrada)
+        repo.criar_solicitacao(entrada)
+        with self.db.session() as session:
+            eventos = list(session.scalars(select(Evento).where(
+                Evento.tipo == "solicitacao_recebida", Evento.protocolo == primeiro.dados.protocolo
+            ).order_by(Evento.id)))
+            self.assertEqual([e.ator_id for e in eventos], [representante.id, representante.id])
+            self.assertEqual([e.detalhes["reenvio"] for e in eventos], [False, True])
+        self.assertEqual(primeiro.dados.titular_id, self.a.id)
+
     def test_sessao_sobrevive_reabertura_e_logout_revoga_token(self):
         token, _, _ = self.entrar()
         outra = Database(self.db.path)
