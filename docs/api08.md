@@ -2,8 +2,9 @@
 
 Refs #23. Entrega de biblioteca persistente e consultas HTTP restritas. A branch
 integra a autenticação #8 e a revisão #13, com rotas montadas e testadas usando
-sessões Bearer reais. A execução no fluxo de agente/n8n ainda depende da #17;
-o PR permanece draft até essa integração. Esta entrega não conclui os workflows.
+sessões Bearer reais. A biblioteca SQL e as consultas são uma entrega parcial
+integrada como dependência da API09. A issue #23 permanece aberta até a integração
+e validação do fluxo de agente/n8n (#17/#18/#24). Esta entrega não conclui os workflows.
 
 ## Interface interna
 
