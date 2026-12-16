@@ -344,6 +344,22 @@
         "title": "EstadoFonte",
         "type": "string"
       },
+      "EventoWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Evento Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evento_id"
+        ],
+        "title": "EventoWorkflow",
+        "type": "object"
+      },
       "ExtracaoV1": {
         "additionalProperties": false,
         "properties": {
@@ -1107,6 +1123,32 @@
         "title": "RelatorioGerencialV1",
         "type": "object"
       },
+      "RelatorioSolicitado": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "title": "Evento Id",
+            "type": "integer"
+          },
+          "relatorio_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Relatorio Id",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evento_id",
+          "relatorio_id",
+          "repetida"
+        ],
+        "title": "RelatorioSolicitado",
+        "type": "object"
+      },
       "RespostaPublicaV1": {
         "additionalProperties": false,
         "properties": {
@@ -1209,6 +1251,61 @@
           "requer_revisao"
         ],
         "title": "RespostaRAGV1",
+        "type": "object"
+      },
+      "ResultadoWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artefato Id"
+          },
+          "etapa": {
+            "enum": [
+              "aguardando_revisao",
+              "aguardando_complementacao",
+              "decisao_conferida",
+              "superado"
+            ],
+            "title": "Etapa",
+            "type": "string"
+          },
+          "execucao_id": {
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "repetida": {
+            "default": false,
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versao"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "etapa"
+        ],
+        "title": "ResultadoWorkflow",
         "type": "object"
       },
       "RevisaoGerencialV1": {
@@ -1537,6 +1634,33 @@
         "title": "SolicitacaoV1",
         "type": "object"
       },
+      "SolicitarRelatorio": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorte",
+          "versao_dados",
+          "chave_idempotencia"
+        ],
+        "title": "SolicitarRelatorio",
+        "type": "object"
+      },
       "TaxaV1": {
         "additionalProperties": false,
         "properties": {
@@ -1728,6 +1852,13 @@
         ],
         "title": "VolumeDiaV1",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-EduOrienta-Workflow",
+        "type": "apiKey"
       }
     }
   },
@@ -3349,6 +3480,157 @@
         "summary": "Obter Resposta",
         "tags": [
           "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/workflows/eventos": {
+      "get": {
+        "operationId": "eventos_api_v1_workflows_eventos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Eventos",
+        "tags": [
+          "Workflows n8n"
+        ]
+      }
+    },
+    "/api/v1/workflows/gerencial/solicitacoes": {
+      "post": {
+        "operationId": "solicitar_relatorio_api_v1_workflows_gerencial_solicitacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarRelatorio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioSolicitado"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Solicitar Relatorio",
+        "tags": [
+          "Workflows n8n"
+        ]
+      }
+    },
+    "/api/v1/workflows/{fluxo}/executar": {
+      "post": {
+        "operationId": "executar_api_v1_workflows__fluxo__executar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fluxo",
+            "required": true,
+            "schema": {
+              "enum": [
+                "atendimento",
+                "retomada",
+                "gerencial"
+              ],
+              "title": "Fluxo",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventoWorkflow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Workflows n8n"
         ]
       }
     },
