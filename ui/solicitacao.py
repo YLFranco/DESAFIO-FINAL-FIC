@@ -267,7 +267,9 @@ class RegistroAPI:
         self.token = token
 
     def registrar(self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio]) -> SolicitacaoV1:
-        resposta = self.cliente.enviar_json("/api/v1/solicitacoes", solicitacao.model_dump(mode="json"), token=self.token)
+        resposta = self.cliente.enviar_json(
+            "/api/v1/solicitacoes", solicitacao.model_dump(mode="json"), token=self.token, status_esperado=200,
+        )
         confirmada = confirmar_registro(solicitacao, resposta)
         for anexo in anexos:
             try:

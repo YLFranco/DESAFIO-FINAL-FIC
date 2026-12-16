@@ -114,8 +114,8 @@ class ClienteAPI:
         except OSError:
             raise FalhaConexao("A conexão com a API foi interrompida. Tente novamente.") from None
 
-    def _objeto(self, pedido: Request, *, protegido: bool = False) -> dict:
-        corpo = self._ler(pedido, protegido=protegido)
+    def _objeto(self, pedido: Request, *, protegido: bool = False, status_esperado: int | None = None) -> dict:
+        corpo = self._ler(pedido, protegido=protegido, status_esperado=status_esperado)
         try:
             dados = json.loads(corpo)
         except (ValueError, UnicodeDecodeError):
@@ -131,33 +131,13 @@ class ClienteAPI:
         pedido = Request(self.base_url + caminho, headers=cabecalhos)
         return self._objeto(pedido, protegido=token is not None)
 
-    def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr) -> dict:
+    def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr, status_esperado: int) -> dict:
         pedido = Request(
             self.base_url + caminho, data=json.dumps(dados).encode("utf-8"), method="POST",
             headers={"Accept": "application/json", "Content-Type": "application/json",
                      "Authorization": f"Bearer {token.get_secret_value()}"},
         )
-        return self._objeto(pedido, protegido=True)
-
-    def enviar_anexo(self, protocolo: str, anexo: "AnexoEnvio", *, token: SecretStr) -> AnexoV1:
-        consulta = urlencode({"nome": anexo.nome_original, "formato": anexo.formato.value})
-        url = f"{self.base_url}/api/v1/solicitacoes/{quote(protocolo, safe='')}/anexos?{consulta}"
-        identidade = json.dumps([anexo.nome_original, anexo.formato.value, anexo.sha256]).encode("utf-8")
-        pedido = Request(
-            url, data=anexo.conteudo, method="POST",
-            headers={"Accept": "application/json", "Content-Type": anexo.tipo_mime,
-                     "Authorization": f"Bearer {token.get_secret_value()}",
-                     "X-Content-SHA256": anexo.sha256, "Idempotency-Key": "UI-" + sha256(identidade).hexdigest()},
-        )
-        try:
-            confirmado = AnexoV1.model_validate(self._objeto(pedido, protegido=True))
-        except ValidationError:
-            raise FalhaConexao("A API retornou dados inválidos para o anexo.") from None
-        if (confirmado.protocolo != protocolo or confirmado.nome_original != anexo.nome_original
-                or confirmado.formato != anexo.formato or confirmado.tamanho_bytes != anexo.tamanho_bytes
-                or confirmado.sha256 != anexo.sha256):
-            raise FalhaConexao("A confirmação da API diverge do arquivo enviado.")
-        return confirmado
+        return self._objeto(pedido, protegido=True, status_esperado=status_esperado)
 
     def estado(self) -> EstadoAPI:
         try:
@@ -193,6 +173,26 @@ class ClienteAPI:
         pedido = Request(self.base_url + "/api/v1/auth/logout", method="POST",
                          headers={"Authorization": f"Bearer {token.get_secret_value()}"})
         self._ler(pedido, protegido=True, status_esperado=204)
+
+    def enviar_anexo(self, protocolo: str, anexo: "AnexoEnvio", *, token: SecretStr) -> AnexoV1:
+        consulta = urlencode({"nome": anexo.nome_original, "formato": anexo.formato.value})
+        url = f"{self.base_url}/api/v1/solicitacoes/{quote(protocolo, safe='')}/anexos?{consulta}"
+        identidade = json.dumps([anexo.nome_original, anexo.formato.value, anexo.sha256]).encode("utf-8")
+        pedido = Request(
+            url, data=anexo.conteudo, method="POST",
+            headers={"Accept": "application/json", "Content-Type": anexo.tipo_mime,
+                     "Authorization": f"Bearer {token.get_secret_value()}",
+                     "X-Content-SHA256": anexo.sha256, "Idempotency-Key": "UI-" + sha256(identidade).hexdigest()},
+        )
+        try:
+            confirmado = AnexoV1.model_validate(self._objeto(pedido, protegido=True))
+        except ValidationError:
+            raise FalhaConexao("A API retornou dados inválidos para o anexo.") from None
+        if (confirmado.protocolo != protocolo or confirmado.nome_original != anexo.nome_original
+                or confirmado.formato != anexo.formato or confirmado.tamanho_bytes != anexo.tamanho_bytes
+                or confirmado.sha256 != anexo.sha256):
+            raise FalhaConexao("A confirmação da API diverge do arquivo enviado.")
+        return confirmado
 
 
 def falha_http(erro: HTTPError, *, protegido: bool = False) -> FalhaConexao:
