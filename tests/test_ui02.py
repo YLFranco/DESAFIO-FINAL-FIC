@@ -232,7 +232,10 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
         tabela = self.textos(app.markdown)
         for nome, _ in regras.FORMATOS_ACEITOS:
             self.assertIn(nome, tabela)
-        self.assertIn("Limite de 10 MB por arquivo", self.textos(app.caption))
+        legendas = self.textos(app.caption)
+        self.assertIn("Limite de 10 MB por arquivo", legendas)
+        self.assertIn("WAV PCM de até 10 minutos (8 a 48 kHz, 1 ou 2 canais)", legendas)
+        self.assertIn("MP3 e M4A são aceitos como anexos para conferência humana", legendas)
 
     def test_oito_formatos_geram_previa_local_sem_protocolo(self):
         app = self.tipos_pdf(self.anexar(self.preencher(self.abrir()), list(ARQUIVOS)))

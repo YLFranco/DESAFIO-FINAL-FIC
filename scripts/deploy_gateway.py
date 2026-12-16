@@ -57,10 +57,16 @@ def _root(environment, expected_root):
     receiver._no_symlinks(incoming)
     if not incoming.is_dir():
         raise GatewayError("host_not_prepared")
+    # O primeiro uso exige adocao administrativa. A chave de CD nao
+    # pode substituir uma stack manual sem versao de retorno registrada.
+    state = root / "stack-state.json"
+    receiver._no_symlinks(state)
+    if not state.is_file():
+        raise GatewayError("host_not_prepared")
     if expected_root is None:
         if os.name != "posix" or os.geteuid() != 0:
             raise GatewayError("host_not_prepared")
-        paths = [incoming, root, *root.parents]
+        paths = [state, incoming, root, *root.parents]
         installed = Path(__file__).absolute().parent
         for name in TRUSTED_HELPERS:
             helper = installed / name

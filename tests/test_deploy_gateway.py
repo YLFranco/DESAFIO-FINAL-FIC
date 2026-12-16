@@ -39,6 +39,7 @@ class GatewayTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve() / "eduorienta-homologacao"
         (self.root / "incoming").mkdir(parents=True)
+        (self.root / "stack-state.json").write_text("{}", encoding="ascii")
         self.payload = archive_bytes()
         self.digest = hashlib.sha256(self.payload).hexdigest()
         self.command = f"deploy {COMMIT} {self.digest} 123456-1"
@@ -62,6 +63,15 @@ class GatewayTests(unittest.TestCase):
 
     def assert_incoming_empty(self):
         self.assertEqual(list((self.root / "incoming").iterdir()), [])
+
+    def test_remote_deploy_requires_previous_adoption_before_receiving_archive(self):
+        (self.root / "stack-state.json").unlink()
+        stream = io.BytesIO(self.payload)
+        with self.assertRaisesRegex(gateway.GatewayError, "host_not_prepared"):
+            self.serve(stream=stream)
+        self.assertEqual(stream.tell(), 0)
+        self.assertFalse(self.calls)
+        self.assert_incoming_empty()
 
     def test_exact_protocol_returns_only_public_metadata_and_installed_receiver_contract(self):
         result = self.serve()

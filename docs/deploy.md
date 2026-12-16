@@ -35,6 +35,19 @@ Cada raiz contém `releases/<SHA>/`, `shared/` e `secrets/`. O engine exige os v
 
 A migração SQLite é **sempre administrativa e explícita**. Antes de qualquer troca, o engine faz preflight usando tanto a imagem atual registrada quanto a alvo, inclusive em rollback; na adoção sem estado anterior, verifica a imagem adotada. Recusa a operação se o schema estiver ausente, antigo, futuro, divergente ou incompatível com qualquer uma dessas imagens. O operador faz backup e revisa a compatibilidade das versões de ida e retorno antes de executar `scripts/manage_database.py migrate`, conforme [api03.md](api03.md). O gateway não oferece uma operação de migração. Nenhum deploy ou rollback reverte banco, anexos, índice, credenciais ou estado n8n.
 
+## Credenciais privadas da API
+
+Somente na VPS, cada arquivo opcional pertence a root, modo 0600, dentro de secrets/ do ambiente. Gravar uma única atribuição literal por arquivo, sem aspas, espaços, comentários ou outras variáveis. Os tokens aceitam letras e números ASCII, ponto, hífen e sublinhado.
+
+| Arquivo | Variável | Uso |
+| --- | --- | --- |
+| openai.env | OPENAI_API_KEY | Chave do provedor, até 512 caracteres |
+| n8n-api.env | EDUORIENTA_N8N_CHAVE_API | Token de integração de 32 a 128 caracteres |
+
+O segundo arquivo é independente da chave de cifragem do n8n em n8n.env. Nunca mover esses valores para o Git ou para os secrets de transporte do GitHub. O overlay administrativo define o diretório /app/index e desativa o acervo fictício. A configuração privada só pode mudar as duas variáveis da API. A construção das imagens e o teste de esquema dispensam esses tokens.
+
+Se uma credencial ativa divergir dos arquivos, interromper a publicação. Corrigir a configuração ou realizar rotação administrativa com a versão atual, verificando os três serviços antes de tentar publicar novamente. A remoção de uma chave ativa também exige essa operação.
+
 ## Instalar o gateway confiável
 
 A chave de CD autentica uma conta SSH exclusiva de cada ambiente. Essa conta não integra o grupo `docker`, não recebe shell de administração, escrita nas releases/segredos ou `sudo` amplo. O acesso a Docker fica no gateway instalado por `root`; acesso direto ao daemon equivaleria a controle amplo do host.
@@ -76,7 +89,7 @@ O projeto Compose estável sobe os três serviços sem `down -v`. O smoke confer
 
 ## Adotar a stack manual e retornar versão
 
-Antes do primeiro CD, o operador registra a stack manual já em execução, usando o engine administrativo instalado e uma release correspondente ao código das imagens. A adoção obtém os IDs dos containers em execução e verifica imagens locais, Compose, schema, healths, rede e portas antes de gravar estado/manifesto; não exige novas tags para as imagens legadas, não constrói, troca containers ou migra dados. Não inventar um estado a partir do antigo `state.json` API-only.
+O gateway recusa a primeira publicação remota sem estado de retorno. Antes do primeiro CD, o operador registra a stack manual já em execução, usando o engine administrativo instalado e uma release correspondente ao código das imagens. A adoção obtém os IDs dos containers em execução e verifica imagens locais, Compose, schema, healths, rede e portas antes de gravar estado/manifesto; não exige novas tags para as imagens legadas, não constrói, troca containers ou migra dados. Não inventar um estado a partir do antigo `state.json` API-only.
 
 Forma da CLI administrativa (executar a cópia confiável instalada, representada pelo caminho de exemplo):
 
@@ -97,7 +110,7 @@ Se o build ou preflight falha, a stack confirmada permanece. Se a troca ou healt
 
 O [smoke real Linux](../scripts/check_stack_deploy_runtime.py) adota A já saudável, promove B, retorna de B para A e publica uma fixture C que compila/inicia, mas anuncia commit inválido no health. Observa a API C ativa, exige exit de falha e confirma recuperação de A, três healths e preservação de quatro marcadores e um registro SQLite fictício. É executado somente no runner com marcador explícito de fixture; não executar esse exercício na VPS. Builds usam o cache Docker normal, sem simular Docker ou adulterar manifests.
 
-Antes da stack, o CI chama [check_compose_policy_runtime.py](../scripts/check_compose_policy_runtime.py) com a CLI Compose real, diretório temporário e segredo somente sintético com aspas e `$`. O ensaio não consulta o daemon e exige que o modelo permitido seja aceito e seis mutações adversariais sejam recusadas; não inicia containers nem acessa dados operacionais. Conferir o resultado do job antes de declarar esse ensaio aprovado.
+Antes da stack, o CI chama [check_compose_policy_runtime.py](../scripts/check_compose_policy_runtime.py) com a CLI Compose real, diretório temporário e segredo somente sintético com aspas e `$`. O ensaio não consulta o daemon e exige que o modelo permitido seja aceito e sete mutações adversariais sejam recusadas; não inicia containers nem acessa dados operacionais. Conferir o resultado do job antes de declarar esse ensaio aprovado.
 
 O CI mantém ainda a validação de reinício/recriação dos três serviços e o ensaio TLS/WebSocket com certificado de fixture. Quando aprovados no CI, esses ensaios comprovam o cenário local descrito, sem representar deploy SSH real, novo aceite público da VPS, restauração de backup, RAG/OCR integrado ou workflows de atendimento. O HTTPS operacional de homologação já foi validado separadamente; o novo gateway/CD precisa de sua própria evidência privada, e produção permanece sem aceite declarado.
 

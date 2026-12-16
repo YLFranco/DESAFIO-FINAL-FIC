@@ -47,6 +47,9 @@ class FakeDocker:
         self.reference_models = []
         self.private_environment = {"N8N_ENCRYPTION_KEY": SECRET}
         self.health_results, self.health_calls = [], []
+        self.labels = {}
+        self.api_keys = {}
+        self.leak = False
 
     def seed(self, commit):
         for service in ("api", "ui"):
@@ -75,7 +78,9 @@ class FakeDocker:
                   "ui": {}, "n8n": {"/home/node/.n8n": "n8n"}}
         environments = {
             "api": {"EDUORIENTA_APP_ENV": env["APP_ENV"], "EDUORIENTA_APP_COMMIT": env["APP_COMMIT"],
-                    "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private"},
+                    "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private",
+                    "EDUORIENTA_INDEX_PATH": "/app/index", "EDUORIENTA_ACERVO_FICTICIO": "",
+                    "OPENAI_API_KEY": "", "EDUORIENTA_N8N_CHAVE_API": ""},
             "ui": {"EDUORIENTA_APP_ENV": env["APP_ENV"], "EDUORIENTA_API_URL": "http://api:8000", "EDUORIENTA_API_TIMEOUT": "5",
                    "EDUORIENTA_UI_PERFIS_DEMO": "false", "HOME": "/tmp"},
             "n8n": {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba", "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true",
@@ -109,11 +114,16 @@ class FakeDocker:
         commit = options["env"]["APP_COMMIT"]
         result, code = "", 0
         if command[:3] == ["docker", "image", "inspect"]:
+            if "{{json .Config.Labels}}" in command:
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.labels))
             value = self.images.get(command[-1])
             code, result = (0, json.dumps(value)) if value else (1, SECRET)
         elif command[:2] == ["docker", "inspect"]:
             matches = [service for service in deploy.SERVICES if command[-1] == hashlib.sha256(service.encode()).hexdigest()]
-            result = json.dumps(self.active[matches[0]])
+            if "{{json .Config.Env}}" in command:
+                result = json.dumps([k+"="+v for k, v in self.api_keys.items()] if matches[0] == "api" else [])
+            else:
+                result = json.dumps(self.active[matches[0]])
         elif command[:2] == ["docker", "pull"]:
             if self.fail_pull:
                 code, result = 1, SECRET
@@ -129,6 +139,10 @@ class FakeDocker:
                     code = 1 if self.fail_reference else 0
                 else:
                     config = self.effective_compose(options)
+                    if command.count("--env-file") > 1:
+                        config["services"]["api"]["environment"].update(self.api_keys)
+                        if self.leak:
+                            config["services"]["ui"]["healthcheck"]["test"].append(SECRET)
                     if "--no-interpolate" in command:
                         if not self.config_mutation:
                             config["services"]["n8n"]["env_file"] = [{"path": "${N8N_ENV_FILE:?required}", "required": True}]
@@ -388,6 +402,53 @@ class StackDeploymentTests(unittest.TestCase):
                 raise ValueError("fixture")
         with deploy.deployment_lock(self.root):
             pass
+
+    def test_private_api_env_survives_rollback_without_leaking_to_build_or_manifest(self):
+        key = "SYNTHETIC-" + "a"*36
+        for name, filename in deploy.API_KEYS.items():
+            (self.root / "secrets" / filename).write_text(name+"="+key+"\n", encoding="ascii")
+            self.docker.api_keys[name] = key
+        self.engine = self.new_engine()
+        self.install(A)
+        self.install(B)
+        state = self.engine.execute(rollback=True)
+        self.assertEqual(state["current"]["commit"], A)
+        for command, options in self.docker.calls:
+            self.assertNotIn(key, str((command, options["env"])))
+            if "up" in command:
+                self.assertEqual(command.count("--env-file"), 3)
+            if "build" in command or "run" in command:
+                self.assertEqual(command.count("--env-file"), 1)
+        self.assertNotIn(key, json.dumps(state))
+        for p in (self.root / "releases").glob("*/stack-manifest.json"):
+            self.assertNotIn(key, p.read_text(encoding="utf-8"))
+        (self.root / "secrets" / "openai.env").unlink()
+        self.reset()
+        with self.assertRaises(deploy.DeployError):
+            self.new_engine().execute(rollback=True)
+        self.assert_no_switch()
+
+    def test_refuse_extra_settings_and_interpolation_outside_api(self):
+        path = self.root / "secrets" / "openai.env"
+        for value in ("", "x\nCOMPOSE_FILE=other", "abc$HOME", "a b", "x"*1500):
+            path.write_text("OPENAI_API_KEY="+value, encoding="ascii")
+            with self.assertRaises(deploy.DeployError):
+                self.new_engine()
+        path.write_text("OPENAI_API_KEY=fake", encoding="ascii")
+        self.docker.api_keys["OPENAI_API_KEY"] = "fake"
+        self.docker.leak = True
+        with self.assertRaises(deploy.DeployError):
+            self.new_engine().execute(self.release(A), A)
+        self.assert_no_switch()
+        self.assertFalse(self.commands("build"))
+
+    def test_manual_ui_revision_from_image_label(self):
+        self.docker.activate(A)
+        self.docker.labels["org.opencontainers.image.revision"] = B
+        path = self.release(A)
+        self.engine.execute(path, A, adopt=True)
+        manifest = deploy.read_json(path / "stack-manifest.json")
+        self.assertEqual((manifest["api_commit"], manifest["ui_commit"]), (A, B))
 
     def test_rollback_requires_original_images_and_never_builds_or_pulls(self):
         self.install(A)

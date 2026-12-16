@@ -37,6 +37,7 @@ STATE_KEYS = {"schema_version", "current", "previous"}
 RECORD_KEYS = {"commit", "release", "environment", "ports", "n8n_image", "images"}
 MANIFEST_KEYS = {"schema_version", "commit", "environment", "api_commit", "ui_commit",
                  "n8n_image", "images", "files", "n8n_exports"}
+API_KEYS = {"OPENAI_API_KEY": "openai.env", "EDUORIENTA_N8N_CHAVE_API": "n8n-api.env"}
 N8N_ENVIRONMENT = {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba",
                    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true", "N8N_LOG_LEVEL": "warn",
                    "N8N_LOG_OUTPUT": "console", "N8N_DIAGNOSTICS_ENABLED": "false"}
@@ -249,7 +250,9 @@ class StackDeployment:
         no_symlinks(secrets)
         if not secrets.is_dir():
             raise DeployError("Diretorio privado deve ser preparado previamente.")
-        paths = (secrets / "deploy.json", secrets / "n8n.env")
+        self.api_files = {key: secrets / name for key, name in API_KEYS.items()
+                          if (secrets / name).exists() or (secrets / name).is_symlink()}
+        paths = (secrets / "deploy.json", secrets / "n8n.env", *self.api_files.values())
         for path in paths:
             regular_file(path)
         if self.check_permissions:
@@ -258,6 +261,19 @@ class StackDeployment:
                 if (info.st_uid != 0 or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != mode
                         or (path.is_file() and info.st_nlink != 1)):
                     raise DeployError("Segredos exigem dono root e permissoes privadas 700/600.")
+        # Um token literal por arquivo. Nao permitir interpolacao, variaveis
+        # Compose adicionais, redirecionamentos de caminho nem configuracao do daemon.
+        self.api_keys = dict.fromkeys(API_KEYS, "")
+        for key, path in self.api_files.items():
+            try:
+                raw = path.read_bytes() if path.stat().st_size <= 1024 else b""
+                pattern = r"[A-Za-z0-9_.-]{1,512}" if key == "OPENAI_API_KEY" else r"[A-Za-z0-9_.-]{32,128}"
+                token = re.fullmatch(key + "=(" + pattern + r")\r?\n?", raw.decode("ascii"))
+                if not token:
+                    raise ValueError
+                self.api_keys[key] = token.group(1)
+            except (OSError, ValueError):
+                raise DeployError("Arquivo privado da API invalido. Esperado um token literal por arquivo.") from None
         config = read_json(paths[0])
         if set(config) != {"api_port", "ui_port", "n8n_port", "n8n_image"}:
             raise DeployError("Configuracao privada possui chaves invalidas.")
@@ -281,7 +297,9 @@ class StackDeployment:
                     ports=dict(self.ports), n8n_image=self.config["n8n_image"], images=images or {})
 
     def validate_record(self, record) -> dict:
-        if (not isinstance(record, dict) or set(record) != RECORD_KEYS
+        if (not isinstance(record, dict) or set(record) not in (RECORD_KEYS, RECORD_KEYS | {"ui_commit"})
+                or ("ui_commit" in record and (not isinstance(record["ui_commit"], str)
+                                               or not SHA.fullmatch(record["ui_commit"])))
                 or record["environment"] != self.environment or not valid_ports(record["ports"])
                 or not valid_images(record["images"]) or not isinstance(record["release"], str)
                 or not isinstance(record["n8n_image"], str) or not IMAGE_PIN.fullmatch(record["n8n_image"])):
@@ -332,9 +350,12 @@ class StackDeployment:
         self.remaining()
         return result.stdout or ""
 
-    def compose(self, record: dict, *arguments: str, timeout=120) -> str:
+    def compose(self, record: dict, *arguments: str, timeout=120, private_api=False) -> str:
         command = ["docker", "compose", "--project-name", f"eduorienta-{self.environment}",
                    "--env-file", os.devnull]
+        if private_api:
+            for path in self.api_files.values():
+                command.extend(("--env-file", str(path)))
         for path in self.compose_files(record):
             command.extend(("--file", str(path)))
         return self.run([*command, *arguments], record, timeout=timeout)
@@ -361,6 +382,13 @@ class StackDeployment:
             config = json.loads(raw)
             resolved = self.trusted_n8n_environment(record) if "env_file" not in config["services"]["n8n"] else None
             self._compose_policy(config, record, resolved_n8n=resolved)
+            if self.api_files:
+                # Comparar o modelo completo, inclusive healthchecks e argumentos de build.
+                # Inserir os tokens nao pode alterar nenhum outro campo ou servico.
+                private = self.compose(record, "config", "--no-env-resolution", "--format", "json", private_api=True)
+                config["services"]["api"]["environment"].update(self.api_keys)
+                if json.loads(private) != config:
+                    raise ValueError("api")
         except (ValueError, TypeError, KeyError, AttributeError):
             raise DeployError("Compose efetivo viola o contrato restrito da stack.") from None
 
@@ -428,7 +456,8 @@ class StackDeployment:
                   "ui": {}, "n8n": {"/home/node/.n8n": shared / "n8n"}}
         expected_environments = {
             "api": {"EDUORIENTA_APP_ENV": self.environment, "EDUORIENTA_APP_COMMIT": record["commit"],
-                    "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private"},
+                    "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private",
+                    "EDUORIENTA_INDEX_PATH": "/app/index", "EDUORIENTA_ACERVO_FICTICIO": "", **dict.fromkeys(API_KEYS, "")},
             "ui": {"EDUORIENTA_APP_ENV": self.environment, "EDUORIENTA_API_URL": "http://api:8000",
                    "EDUORIENTA_API_TIMEOUT": "5", "EDUORIENTA_UI_PERFIS_DEMO": "false", "HOME": "/tmp"},
             "n8n": N8N_ENVIRONMENT if resolved_n8n is None else resolved_n8n,
@@ -529,10 +558,23 @@ class StackDeployment:
                 exports.append(dict(path=relative, sha256=digest))
         return files, exports
 
+    def ui_revision(self, record: dict) -> str:
+        # Uma UI de login atualizada separadamente pode ter outra revisao na adocao.
+        raw = self.run(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}",
+                        record["images"]["ui"]], record, timeout=30)
+        try:
+            labels = json.loads(raw)
+            revision = ({} if labels is None else labels).get("org.opencontainers.image.revision", record["commit"])
+            if not SHA.fullmatch(revision):
+                raise ValueError
+            return revision
+        except (AttributeError, TypeError, ValueError):
+            raise DeployError("Revisao da imagem UI invalida.") from None
+
     def manifest_value(self, record: dict) -> dict:
         files, exports = self.sources(Path(record["release"]))
         return dict(schema_version=2, commit=record["commit"], environment=self.environment,
-                    api_commit=record["commit"], ui_commit=record["commit"],
+                    api_commit=record["commit"], ui_commit=record.get("ui_commit", record["commit"]),
                     n8n_image=record["n8n_image"], images=record["images"],
                     files=files, n8n_exports=exports)
 
@@ -551,6 +593,9 @@ class StackDeployment:
             if not valid_images(images):
                 raise DeployError("Manifesto possui imagens invalidas.")
             record["images"] = images
+            revision = self.ui_revision(record)
+            if revision != record["commit"]:
+                record["ui_commit"] = revision
             self.check_manifest(record)
             self.require_images(record)
         else:
@@ -561,6 +606,9 @@ class StackDeployment:
                 record["images"] = self.resolve_images(record)
             else:
                 record["images"] = self.active_images(record)
+                revision = self.ui_revision(record)
+                if revision != record["commit"]:
+                    record["ui_commit"] = revision
                 if self.inspect_image(record["n8n_image"], record) != record["images"]["n8n"]:
                     raise DeployError("Imagem n8n ativa diverge da versao privada configurada.")
         self.validate_compose(record)
@@ -589,12 +637,26 @@ class StackDeployment:
         if self.active_images(record) != record["images"]:
             raise DeployError("Container ativo diverge da imagem registrada.")
 
+    def check_api_keys(self, record: dict, name: str, identifier: str) -> None:
+        raw = self.run(["docker", "inspect", "--format", "{{json .Config.Env}}", identifier], record, timeout=30)
+        try:
+            pairs = json.loads(raw)
+            if not isinstance(pairs, list):
+                raise ValueError
+            env = dict(pair.split("=", 1) for pair in pairs)
+            for key, value in self.api_keys.items():
+                if (name == "api" and env.get(key, "") != value) or (name != "api" and key in env):
+                    raise ValueError
+        except (AttributeError, TypeError, ValueError):
+            raise DeployError("Variaveis privadas da API divergentes na stack. Valores omitidos.") from None
+
     def active_images(self, record: dict) -> dict:
         images = {}
         for name in SERVICES:
             identifiers = self.compose(record, "ps", "--quiet", name).split()
             if len(identifiers) != 1 or not re.fullmatch(r"[0-9a-f]{64}", identifiers[0]):
                 raise DeployError("Esperado um container por servico.")
+            self.check_api_keys(record, name, identifiers[0])
             raw = self.run(["docker", "inspect", "--format", "{{json .Image}}", identifiers[0]], record, timeout=30)
             try:
                 image = json.loads(raw)
@@ -611,7 +673,7 @@ class StackDeployment:
         if not self.restoring:
             self.switching = True
         self.compose(record, "up", "-d", "--no-build", "--pull", "never", "--wait",
-                     "--wait-timeout", "180", *SERVICES, timeout=240)
+                     "--wait-timeout", "180", *SERVICES, timeout=240, private_api=True)
         self.verify(record)
 
     def save_manifest(self, record: dict) -> None:
@@ -677,6 +739,8 @@ class StackDeployment:
         # Exige a versao atual restauravel ANTES de qualquer troca.
         if current is not None:
             self.preflight(current)
+            if self.active_images(current) != current["images"]:
+                raise DeployError("Stack ativa diverge da versao de retorno. Troca recusada.")
         self.preflight(target)
         if adopt:
             self.verify(target)

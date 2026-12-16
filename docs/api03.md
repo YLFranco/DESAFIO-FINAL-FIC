@@ -38,6 +38,8 @@ O Streamlit não monta banco ou anexos da API. Sua imagem usa raiz somente leitu
 
 ## Base do curso e versões
 
+O overlay exige **Docker Compose 2.24.0 ou superior** pelo campo [env_file.required](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/#use-the-env_file-attribute). Conferir com `docker compose version --short` antes de subir a aplicação.
+
 - Engenharia de Dados, Dia 9, `Conceitos e Técnicas de Visualização de Dados.docx`, §1.5.1–1.5.3: Docker, Compose, Ubuntu e volume de banco. Dia 22, `Metadados_Governanca.docx`, §5: serviços em contêineres e operação com `docker compose up`, `logs` e `ps`.
 - Agentes 13, `Aula-13-Introducao-n8n.docx`, §2.1–2.2: n8n **2.42.5**, Docker/Compose para servidor, versão exata da imagem, volume `/home/node/.n8n`, `GENERIC_TIMEZONE` e `TZ` em `America/Cuiaba`. A §8 trata da exportação e preservação dos dados e da chave de cifragem.
 - Agentes 13, `exemplos/cliente_n8n.py`, linhas 8–12 e 32–33: endereço e chave da API do n8n vêm do ambiente, sem credencial embutida.
@@ -229,11 +231,16 @@ O ensaio usa o serviço de staging e não instala um certificado de teste. `--ru
 Usar apenas dados fictícios. Registrar SHA da release, ambiente, instante e resultados esperados antes da operação. O ensaio deve conservar um registro SQLite, um arquivo fictício privado e o estado administrativo do n8n após reinício e recriação. Comparar IDs e hashes, sem capturar senhas, cookies ou tokens:
 
 ```bash
-dc restart api ui n8n
-dc ps
-dc up -d --force-recreate --no-build api ui n8n
-dc ps
+verificar() {
+  python3 -B scripts/check_vps_runtime.py --project-name "$PROJETO" \
+    --env-file "$VPS_ENV_FILE" -f deploy/compose.yml -f deploy/compose.vps.yml "$@"
+}
+verificar
+# Somente em ambiente de ensaio autorizado, com janela de interrupção
+verificar --exercise-persistence
 ```
+
+Repetir todos os overlays do comando de subida na mesma ordem, inclusive os privados. A CLI do Compose resolve o arquivo e o verificador recusa variáveis exportadas que mudem o resultado. Sem a opção de persistência, a conferência é somente leitura. Antes do ensaio e novamente antes da recriação, uma divergência de imagens, ambiente, volumes ou portas interrompe a operação. Conferir o projeto, SHA, arquivo de ambiente e overlays em caso de falha. Evitar imprimir o modelo resolvido ou o ambiente dos contêineres.
 
 Repetir as consultas de saúde e comparar os dados preparados antes do ensaio. Para `shared/chroma`, a preservação do diretório é somente um teste de volume; reconstrução, busca e persistência de índice funcional dependem da IA04 #15. Dados e chave do n8n precisam continuar legíveis após a recriação. Não usar `down -v`, apagar `shared/` ou trocar a chave para executar o ensaio.
 
