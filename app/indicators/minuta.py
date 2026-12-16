@@ -59,6 +59,14 @@ def redigir_minuta(indicadores: IndicadoresV1) -> str:
     return "\n".join(corpo)
 
 
+def conferir_versao(session, ator, comando: SolicitarMinuta, *, instante=None) -> IndicadoresV1:
+    """Recalcula o recorte e recusa uma versão que não corresponde mais ao painel."""
+    indicadores = ler_painel_na_sessao(session, ator, comando.recorte, gerados_em=instante or agora()).indicadores()
+    if indicadores.versao_dados != comando.versao_dados:
+        raise ConflitoPersistencia("A versão do painel mudou. Consulte o recorte novamente.")
+    return indicadores
+
+
 def gerar_minuta(database, ator, comando: SolicitarMinuta) -> ReciboMinuta:
     if Perfil.GESTOR not in ator.perfis:
         raise PermissaoPersistencia("Perfil gestor necessário para gerar minuta")
@@ -70,9 +78,7 @@ def gerar_minuta(database, ator, comando: SolicitarMinuta) -> ReciboMinuta:
 
     def gravar(session):
         instante = agora()
-        indicadores = ler_painel_na_sessao(session, ator, comando.recorte, gerados_em=instante).indicadores()
-        if indicadores.versao_dados != comando.versao_dados:
-            raise ConflitoPersistencia("A versão do painel mudou. Consulte o recorte novamente.")
+        indicadores = conferir_versao(session, ator, comando, instante=instante)
         relatorio = RelatorioGerencialV1(id=str(uuid4()), versao=1, situacao="aguardando_revisao",
                                         criado_em=instante, indicadores=indicadores,
                                         texto=redigir_minuta(indicadores), revisao=None)

@@ -1,5 +1,6 @@
 """Montagem explícita com as dependências autenticadas da API06 (#8)."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -13,6 +14,22 @@ from .engine import HistoricoInsuficiente
 from .minuta import ReciboMinuta, SolicitarMinuta, gerar_minuta
 from .sqlite import ler_painel
 from .views import montar_visoes
+
+
+@contextmanager
+def recusas_da_minuta():
+    """Traduz as recusas da geração, pela rota do gestor ou pelo workflow."""
+    try:
+        yield
+    except PermissaoPersistencia:
+        raise HTTPException(403, detail={"codigo": ErroCodigo.VALIDACAO_CONTRATO,
+                                        "mensagem": "Perfil gestor necessário para gerar minuta."}) from None
+    except HistoricoInsuficiente as exc:
+        raise HTTPException(409, detail={"codigo": ErroCodigo.EXTRACAO_INCOMPLETA,
+                                        "mensagem": "Indicadores não calculados: " + exc.codigo}) from None
+    except ConflitoPersistencia:
+        raise HTTPException(409, detail={"codigo": ErroCodigo.VERSAO_DIVERGENTE,
+                                        "mensagem": "Consulte a versão do recorte e a chave de reenvio."}) from None
 
 
 def build_indicators_router(actor_dependency, database_dependency):
@@ -53,17 +70,8 @@ def build_indicators_router(actor_dependency, database_dependency):
     @router.post("/minutas", response_model=ReciboMinuta)
     def minutas(comando: SolicitarMinuta, response: Response,
                 ator=Depends(actor_dependency), database=Depends(database_dependency)):
-        try:
+        with recusas_da_minuta():
             recibo = gerar_minuta(database, ator, comando)
-        except PermissaoPersistencia:
-            raise HTTPException(403, detail={"codigo": ErroCodigo.VALIDACAO_CONTRATO,
-                                            "mensagem": "Perfil gestor necessário para gerar minuta."}) from None
-        except HistoricoInsuficiente as exc:
-            raise HTTPException(409, detail={"codigo": ErroCodigo.EXTRACAO_INCOMPLETA,
-                                            "mensagem": "Indicadores não calculados: " + exc.codigo}) from None
-        except ConflitoPersistencia:
-            raise HTTPException(409, detail={"codigo": ErroCodigo.VERSAO_DIVERGENTE,
-                                            "mensagem": "Consulte a versão do recorte e a chave de reenvio."}) from None
         response.headers["Cache-Control"] = "no-store"
         return recibo
 

@@ -1018,6 +1018,25 @@
         "title": "ReciboMinuta",
         "type": "object"
       },
+      "ReciboMinutaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "minuta": {
+            "$ref": "#/components/schemas/ReciboMinuta"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "minuta"
+        ],
+        "title": "ReciboMinutaWorkflow",
+        "type": "object"
+      },
       "RecorteV1": {
         "additionalProperties": false,
         "properties": {
@@ -1071,6 +1090,21 @@
           "situacao"
         ],
         "title": "RecorteV1",
+        "type": "object"
+      },
+      "ReferenciaMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaMinuta",
         "type": "object"
       },
       "RelatorioGerencialV1": {
@@ -1788,6 +1822,13 @@
         ],
         "title": "VolumeDiaV1",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-EduOrienta-Workflow-Key",
+        "type": "apiKey"
       }
     }
   },
@@ -2564,6 +2605,52 @@
         "summary": "Visoes",
         "tags": [
           "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinutaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Minuta gerencial por workflow"
         ]
       }
     },
@@ -3450,6 +3537,47 @@
         "summary": "Obter Resposta",
         "tags": [
           "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Minuta gerencial por workflow"
         ]
       }
     },
