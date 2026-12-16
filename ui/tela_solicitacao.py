@@ -142,6 +142,10 @@ def pagina_nova_solicitacao() -> None:
 
     st.subheader("2. Documentos (opcional)")
     mostrar_formatos()
+    st.caption(
+        "Para transcrição automática, o formato previsto é WAV PCM de até 10 minutos "
+        "(8 a 48 kHz, 1 ou 2 canais). MP3 e M4A são aceitos como anexos para conferência humana."
+    )
     aceitos, recusados = selecionar_anexos(
         PREFIXO, "Anexar documentos",
         "Selecione um ou mais arquivos. Um arquivo recusado não remove os demais nem os campos acima.",
