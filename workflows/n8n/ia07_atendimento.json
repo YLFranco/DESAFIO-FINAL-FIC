@@ -1,0 +1,75 @@
+{
+  "name": "EduOrienta · IA07 Atendimento",
+  "active": false,
+  "nodes": [
+    {
+      "id": "fe0a735f-ec2b-4f0b-91e1-395de5d817be",
+      "name": "Evento registrado",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [0, 0],
+      "webhookId": "f8c4662e-2074-4e65-b400-e86e7e26266c",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eduorienta/atendimentos",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Entrada de eventos"
+        }
+      }
+    },
+    {
+      "id": "eb4aaf90-d0c5-4cd6-b726-1b519a34de9b",
+      "name": "Encaminhar pela API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/api/v1/interno/workflows/atendimentos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "execucao_id",
+              "value": "={{ $json.body.execucao_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 620000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Serviço de atendimento"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Evento registrado": {
+      "main": [
+        [
+          {
+            "node": "Encaminhar pela API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

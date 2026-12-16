@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import re
+from time import monotonic
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -21,7 +22,7 @@ from app.contracts.v1.models import AnexoV1, ErroV1, ExtracaoV1, IndicadoresV1, 
 from app.core.errors import validation_details
 from app.indicators.engine import HistoricoInsuficiente
 from app.indicators.sqlite import ler_painel
-from app.operational.auth import AcessoRecusado, Actor, autenticar
+from app.operational.auth import AcessoRecusado, Actor, autenticar_em_sessao, autenticar_referencia_em_sessao
 from app.operational.files import ArquivoInvalido, ArquivosPrivados
 from app.operational.permissions import autorizar_solicitacao
 from app.persistence.database import Database, DatabaseBusy, DatabaseError
@@ -55,6 +56,17 @@ class Contexto:
     correlacao_id: UUID = field(default_factory=uuid4)
     extrair_docx: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
     extrair_audio: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
+    prazo: float | None = None
+    referencia_sessao: str | None = field(default=None, repr=False)
+
+    def autenticar_em(self, session) -> Actor:
+        if self.referencia_sessao is not None:
+            return autenticar_referencia_em_sessao(session, self.referencia_sessao)
+        return autenticar_em_sessao(session, self.credencial)
+
+    def autenticar(self) -> Actor:
+        with self.database.session() as session:
+            return self.autenticar_em(session)
 
 
 class Recusa(Exception):
@@ -94,7 +106,7 @@ def _ler_anexo(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> tupl
 def extrair_entrada_autorizada(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> ExtracaoV1:
     caminho, anexo = _ler_anexo(contexto, pessoa, entrada)
     if anexo.formato in FORMATOS_PDF:
-        return adaptar_anexo(extrair_anexo(caminho, anexo), anexo)
+        return adaptar_anexo(extrair_anexo(caminho, anexo, prazo=contexto.prazo), anexo)
     conectores = {FormatoEntrada.DOCX: contexto.extrair_docx, FormatoEntrada.AUDIO: contexto.extrair_audio}
     if anexo.formato not in conectores:
         return extrair_entrada(caminho, anexo)
@@ -136,7 +148,11 @@ def consultar_rag(contexto: Contexto, pessoa: Actor, entrada: PerguntaRAG) -> Re
     if contexto.rag is None:
         raise Recusa(503, ErroCodigo.FONTE_INDISPONIVEL, "A consulta ao acervo ainda não está disponível.")
     # O conector recebe só a pergunta: identidade e dados do protocolo ficam de fora.
-    resposta = contexto.rag.responder(entrada)
+    com_prazo = getattr(contexto.rag, "responder_com_prazo", None)
+    if contexto.prazo is not None and com_prazo is not None:
+        resposta = com_prazo(entrada, contexto.prazo)
+    else:
+        resposta = contexto.rag.responder(entrada)
     resposta = RespostaRAGV1.model_validate(
         resposta.model_dump() if isinstance(resposta, RespostaRAGV1) else resposta)
     # RespostaRAGV1 admite fonte não aprovada em conflitos; o texto pode reproduzi-la.
@@ -187,7 +203,7 @@ def _detalhes_da_entrada(erro, contrato):
 
 
 def _despachar(nome, argumentos, contexto):
-    pessoa = autenticar(contexto.database, contexto.credencial)
+    pessoa = contexto.autenticar()
     if nome in PENDENTES:
         raise Recusa(503, ErroCodigo.ERRO_INTERNO, "Ferramenta prevista, ainda sem integração autorizada.")
     if nome is None:
@@ -208,6 +224,8 @@ def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerrame
     conhecida = nome if isinstance(nome, str) and (nome in FERRAMENTAS or nome in PENDENTES) else None
     detalhes = []
     try:
+        if contexto.prazo is not None and monotonic() >= contexto.prazo:
+            raise TimeoutError()
         return RespostaFerramenta(ferramenta=conhecida, status=200, correlacao_id=contexto.correlacao_id,
                                   dados=_despachar(conhecida, argumentos, contexto))
     except Recusa as erro:
@@ -221,6 +239,9 @@ def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerrame
     except HistoricoInsuficiente as erro:
         status, codigo = 409, ErroCodigo.EXTRACAO_INCOMPLETA
         mensagem = "Indicadores não calculados: " + erro.codigo
+    except TimeoutError:
+        status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Prazo da ferramenta excedido."
+        detalhes = [{"local": ["workflow"], "tipo": "prazo_excedido", "mensagem": mensagem}]
     except DatabaseBusy:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "O serviço operacional está ocupado."
         detalhes = [{"local": ["banco"], "tipo": "banco_ocupado", "mensagem": "A operação pode ser repetida."}]

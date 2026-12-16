@@ -1,6 +1,6 @@
 """Coordena o processamento de uma versão já registrada e prepara revisão humana."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import logging
 from typing import Annotated, Self
 from uuid import uuid4
@@ -14,16 +14,15 @@ from app.contracts.v1.enums import Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, agora
-from .audit import Referencia
-from .auth import AcessoRecusado, autenticar
-from .limites_workflow import FalhaTransitoria, LimitesWorkflow, OrcamentoWorkflow
+from .audit import AUDITORIA_TENTATIVA, DetalhesTentativaWorkflow, Referencia
+from .auth import AcessoRecusado
+from .limites_workflow import FalhaTransitoria, LimiteWorkflow, LimitesWorkflow, OrcamentoWorkflow
 from .permissions import autorizar_solicitacao
 from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS
 
 
 OPERACAO = "ia07_atendimento"
-AUDITORIA_TENTATIVA = "auditoria_tentativa_workflow"
-IDS_FONTES = TypeAdapter(list[Referencia])
+IDS_FONTES = TypeAdapter(Annotated[list[Referencia], Field(max_length=100)])
 LOG = logging.getLogger(__name__)
 
 
@@ -59,8 +58,12 @@ class FalhaFerramenta(RuntimeError):
 def _chamar(nome, argumentos, contexto):
     resposta = executar(nome, argumentos, contexto)
     if resposta.erro is not None:
-        if resposta.status == 503 and any(d.tipo == "banco_ocupado" for d in resposta.erro.detalhes):
-            raise FalhaTransitoria("banco_ocupado")
+        if resposta.status == 503:
+            erros = {d.tipo for d in resposta.erro.detalhes}
+            if "prazo_excedido" in erros:
+                raise LimiteWorkflow("prazo_excedido")
+            if "banco_ocupado" in erros:
+                raise FalhaTransitoria("banco_ocupado")
         raise FalhaFerramenta(resposta)
     return resposta.dados
 
@@ -82,12 +85,12 @@ def _conferir_pedido(session, pedido, evento):
 def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, limites=None) -> AtendimentoEncaminhado:
     """Recebe contexto montado no servidor. Grava extrações, minuta e recibo atomicamente."""
     db = contexto.database
-    pessoa = autenticar(db, contexto.credencial)
+    pessoa = contexto.autenticar()
     repo = RepositorioOperacional(db)
     processamento = ServicoProcessamento(db)
 
     def autorizar(session):
-        return autorizar_solicitacao(session, pessoa, evento.protocolo)
+        return autorizar_solicitacao(session, contexto.autenticar_em(session), evento.protocolo)
 
     def registrar_tentativa(medicao, valor):
         try:
@@ -97,14 +100,17 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
             LOG.warning("IDs de fontes omitidos do registro da execução %s.", contexto.correlacao_id)
         with db.transaction() as session:
             autorizar(session)
+            detalhes = DetalhesTentativaWorkflow(**asdict(medicao), execucao_id=str(contexto.correlacao_id),
+                                                  fontes_ids=fontes, modelo=None, versao_prompt=None,
+                                                  tokens_consumidos=None)
             repo._evento(session, AUDITORIA_TENTATIVA, protocolo=evento.protocolo, ator_id=pessoa.id,
-                         detalhes={**asdict(medicao), "execucao_id": str(contexto.correlacao_id), "fontes_ids": fontes,
-                                   "modelo": None, "versao_prompt": None, "tokens_consumidos": None})
+                         detalhes=detalhes.model_dump(mode="json"))
 
     orcamento = OrcamentoWorkflow(limites or LimitesWorkflow.do_ambiente(), observar=registrar_tentativa)
+    contexto_ferramenta = replace(contexto, prazo=orcamento.prazo)
 
     def consultar(nome, argumentos):
-        return orcamento.chamar(nome, lambda _: _chamar(nome, argumentos, contexto), idempotente=True)
+        return orcamento.chamar(nome, lambda _: _chamar(nome, argumentos, contexto_ferramenta), idempotente=True)
 
     with db.session() as session:
         pedido = autorizar(session)

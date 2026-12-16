@@ -125,14 +125,23 @@ def entrar(database, usuario_id, senha, origem, *, agora=utc_now, duracao=timede
     return token, pessoa, expiracao
 
 
-def autenticar_em_sessao(session, token, *, agora=utc_now):
-    """Permite revalidar sessao e identidade na mesma transacao da operacao."""
+def referencia_sessao(token):
     if not isinstance(token, str) or not 32 <= len(token) <= 128:
         raise AcessoRecusado()
-    row = session.get(SessaoAutenticada, hashlib.sha256(token.encode()).hexdigest())
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def autenticar_referencia_em_sessao(session, referencia, *, agora=utc_now):
+    """Revalida uma referência lida de um registro privado do próprio servidor."""
+    row = session.get(SessaoAutenticada, referencia)
     if row is None or row.expira_em <= agora():
         raise AcessoRecusado()
     return _actor(session, row.usuario_id)
+
+
+def autenticar_em_sessao(session, token, *, agora=utc_now):
+    """Permite revalidar sessao e identidade na mesma transacao da operacao."""
+    return autenticar_referencia_em_sessao(session, referencia_sessao(token), agora=agora)
 
 
 def autenticar(database, token, *, agora=utc_now):

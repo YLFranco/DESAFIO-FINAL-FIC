@@ -21,11 +21,13 @@ from app.persistence import Database, DatabaseError
 from app.persistence.repository import ConflitoPersistencia, PermissaoPersistencia, RegistroNaoEncontrado, VinculoInvalido
 from app.operational.auth import AcessoRecusado
 from app.operational.files import ArquivoInvalido, ArquivosPrivados
+from app.operational.limites_workflow import FalhaTransitoria, LimiteWorkflow
 from app.operational.router import router as operational_router
 from app.operational.router_review import build_review_router
 from app.operational.dependencies import actor, database
 from app.indicators.router import build_indicators_router
 from app.operational.router_audit import build_audit_router
+from app.operational.router_workflow import build_workflow_router
 
 
 class HealthCheck(BaseModel):
@@ -37,7 +39,7 @@ class HealthCheck(BaseModel):
     commit: str
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, conector_rag=None) -> FastAPI:
     config = settings or read_settings()
     operational_database = Database(config.database_path)
 
@@ -75,10 +77,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return error_response(request, 409, ErroCodigo.VERSAO_DIVERGENTE, "Operacao conflitante com o estado registrado.")
         if isinstance(exc, (PermissaoPersistencia, VinculoInvalido, RegistroNaoEncontrado)):
             return error_response(request, 404, ErroCodigo.VALIDACAO_CONTRATO, "Recurso nao encontrado para este usuario.")
+        if isinstance(exc, (FalhaTransitoria, LimiteWorkflow)):
+            return error_response(request, 503, ErroCodigo.ERRO_INTERNO, "Atendimento interrompido durante o processamento.")
         return error_response(request, 503, ErroCodigo.ERRO_INTERNO, "O servico operacional ainda nao esta disponivel.")
 
     for kind in (AcessoRecusado, ArquivoInvalido, ConflitoPersistencia,
-                 PermissaoPersistencia, VinculoInvalido, RegistroNaoEncontrado, DatabaseError):
+                 PermissaoPersistencia, VinculoInvalido, RegistroNaoEncontrado, DatabaseError,
+                 FalhaTransitoria, LimiteWorkflow):
         instance.add_exception_handler(kind, operational_error)
 
     @instance.middleware("http")
@@ -104,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     instance.include_router(build_review_router(actor, database))
     instance.include_router(build_indicators_router(actor, database))
     instance.include_router(build_audit_router(actor, database))
+    instance.include_router(build_workflow_router(conector_rag))
 
     def openapi_with_contracts():
         if instance.openapi_schema is None:

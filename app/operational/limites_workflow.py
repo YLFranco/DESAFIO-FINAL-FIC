@@ -49,11 +49,11 @@ class OrcamentoWorkflow:
         self.limites = limites
         self.observar = observar
         self.relogio = relogio
-        self.inicio = relogio()
+        self.prazo = relogio() + limites.duracao_s
         self.chamadas = 0
 
     def tempo_restante(self) -> float:
-        restante = self.limites.duracao_s - (self.relogio() - self.inicio)
+        restante = self.prazo - self.relogio()
         if restante <= 0:
             raise LimiteWorkflow("prazo_excedido")
         return restante

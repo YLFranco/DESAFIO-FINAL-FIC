@@ -1,14 +1,22 @@
 """Limites de execução, auditoria sanitizada e retomada do atendimento."""
 
+import json
 import unittest
+from time import monotonic
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 from sqlalchemy import func, select
 
 from app.operational import atendimento
+from app.operational.audit import EtapaEntrada, ServicoAuditoria, TIPO_EVENTO
+from app.operational.auth import autenticar
 from app.operational.limites_workflow import FalhaTransitoria, LimiteWorkflow, LimitesWorkflow, OrcamentoWorkflow
 from app.persistence.models import Evento, Extracao, VersaoIndividual
+from app.persistence.repository import PermissaoPersistencia
+from app.services.documentos import ocr
 from tests import test_ia07_atendimento as suporte
+from tests import test_ia07_workflow_http as http
 
 
 class TestOrcamento(unittest.TestCase):
@@ -65,6 +73,12 @@ class TestOrcamento(unittest.TestCase):
             orcamento.chamar("extracao", atrasar, idempotente=True)
         self.assertEqual("falha", self.auditoria[0].resultado)
 
+    def test_sondagem_do_tesseract_respeita_tempo_restante(self):
+        with patch.object(ocr, "monotonic", side_effect=[10.0, 10.25]), patch.object(ocr.subprocess, "run") as rodar:
+            rodar.return_value.stdout = "tesseract de teste\npor\n"
+            self.assertEqual(("tesseract de teste", True), ocr.verificar_tesseract(prazo=10.5))
+        self.assertEqual([0.5, 0.25], [c.kwargs["timeout"] for c in rodar.call_args_list])
+
 
 class TestAtendimentoComLimites(unittest.TestCase):
     def setUp(self):
@@ -113,3 +127,74 @@ class TestAtendimentoComLimites(unittest.TestCase):
                 self.assertEqual(0, session.scalar(select(func.count()).select_from(classe)))
         recibo = atendimento.preparar_atendimento(contexto, evento, limites=LimitesWorkflow(chamadas=2))
         self.assertEqual((evento.protocolo, 1), (recibo.protocolo, recibo.versao_minuta))
+
+    def test_api08_lista_tentativa_e_checkpoint_sem_ampliar_permissoes(self):
+        anexo = self.caso.anexar()
+        evento = self.caso.evento(anexos=[anexo.id])
+        contexto = self.caso.contexto()
+        auditoria = ServicoAuditoria(contexto.database)
+        auditoria.executar_etapa(EtapaEntrada(execucao_id="PREPARACAO-TESTE", etapa="receber",
+                                             ferramenta="processamento", entrada_sha256="a" * 64,
+                                             protocolo=evento.protocolo), lambda _: None)
+        atendimento.preparar_atendimento(contexto, evento)
+        revisor = autenticar(contexto.database, self.caso.dados.tokens["R"])
+        pagina = auditoria.listar(revisor, protocolo=evento.protocolo, limite=1)
+        segunda = auditoria.listar(revisor, protocolo=evento.protocolo, apos_id=pagina[0]["id"])
+        self.assertEqual([TIPO_EVENTO], [linha["tipo"] for linha in pagina])
+        self.assertEqual([atendimento.AUDITORIA_TENTATIVA], [linha["tipo"] for linha in segunda])
+        self.assertEqual(str(contexto.correlacao_id), segunda[0]["detalhes"]["execucao_id"])
+        self.assertNotIn(anexo.id, str(segunda[0]["detalhes"]))
+        cidadao = autenticar(contexto.database, contexto.credencial)
+        with self.assertRaises(PermissaoPersistencia):
+            auditoria.listar(cidadao, protocolo=evento.protocolo)
+
+    def test_prazo_e_entregue_ao_conector_e_expiracao_preserva_estado(self):
+        prazos = []
+
+        class AcervoComPrazo:
+            def responder(self, _):
+                raise AssertionError("Foi chamado o caminho sem prazo")
+
+            def responder_com_prazo(self, entrada, prazo):
+                prazos.append(prazo)
+                raise TimeoutError()
+
+        entrada = self.caso.evento(pergunta_geral="Qual é o valor de QA-COR em 2027?")
+        contexto = self.caso.contexto(rag=AcervoComPrazo())
+        inicio = monotonic()
+        with self.assertRaisesRegex(LimiteWorkflow, "prazo_excedido"):
+            atendimento.preparar_atendimento(contexto, entrada, limites=LimitesWorkflow(duracao_s=2.0))
+        self.assertEqual(1, len(prazos))
+        self.assertGreater(prazos[0], inicio)
+        self.assertLess(prazos[0], inicio + 3.0)
+        self.assertEqual(self.caso.dados.pedido, self.caso.dados.repo.obter_solicitacao(entrada.protocolo))
+
+
+class TestAuditoriaWorkflowHTTP(unittest.TestCase):
+    def test_tentativa_com_prazo_excedido_aparece_com_id_do_workflow(self):
+        class AcervoComPrazo:
+            def responder_com_prazo(self, entrada, prazo):
+                raise TimeoutError()
+
+        caso = http.TestWorkflowHTTP()
+        self.addCleanup(caso.doCleanups)
+        caso.setUp()
+        caso.iniciar(rag=AcervoComPrazo())
+        evento = caso.caso.evento(pergunta_geral="Qual é o valor de QA-COR em 2027?")
+        status, referencia = caso.postar(http.REGISTRO, evento.model_dump(mode="json"), pessoa="A")
+        self.assertEqual(202, status)
+        status, erro = caso.postar(http.EXECUCAO, referencia, chave=http.CHAVE_FICTICIA)
+        self.assertEqual(503, status)
+        self.assertNotIn(evento.pergunta_geral, erro["mensagem"])
+        pedido = caso.dados.repo.obter_solicitacao(evento.protocolo)
+        self.assertEqual(caso.dados.pedido, pedido)
+
+        rota = caso.base + f"/api/v1/auditoria/solicitacoes/{evento.protocolo}"
+        requisicao = Request(rota, headers={"Authorization": "Bearer " + caso.dados.tokens["R"]})
+        with urlopen(requisicao, timeout=5) as resposta:
+            linhas = json.load(resposta)["eventos"]
+        self.assertEqual([atendimento.AUDITORIA_TENTATIVA], [linha["tipo"] for linha in linhas])
+        detalhes = linhas[0]["detalhes"]
+        self.assertEqual(referencia["execucao_id"], detalhes["execucao_id"])
+        self.assertEqual(("rag", "falha", "prazo_excedido"),
+                         (detalhes["ferramenta"], detalhes["resultado"], detalhes["erro"]))
