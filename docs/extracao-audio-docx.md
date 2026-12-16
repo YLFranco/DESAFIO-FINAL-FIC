@@ -199,13 +199,12 @@ Comportamento conferido por execução em 15/12/2026. O envio é aceito e a extr
   transcritos hoje em nenhum formato, o impacto atual é de expectativa e diagnóstico.
 
 **Recomendação.** A Issue #12 exige transcrição de áudio fictício, limites e diagnóstico de falhas. Não exige MP3 ou M4A, e a fixture
-oficial é WAV. A solução proporcional tem três partes, e só a primeira foi aplicada:
+oficial é WAV. IA03 e UI02 cobrem o diagnóstico e o aviso para quem envia o anexo.
 
 1. **IA03 (aplicada):** MP3, M4A e WAV com parâmetros fora do suportado recebem `formato_audio_nao_suportado`, com o código existente
    `EXTRACAO_INCOMPLETA` e orientação para leitura humana. O contrato v1 não mudou. O reconhecimento usa só a assinatura e não atesta
    que o arquivo esteja íntegro. Conteúdo irreconhecível ou WAV corrompido continua `ARQUIVO_INVALIDO`.
-2. **UI02 (pendente):** avisar no envio que só WAV de até 10 minutos está previsto para transcrição automática e que MP3/M4A ficam guardados
-   para leitura humana. A API06 continua aceitando e guardando os três formatos, sem mudança.
+2. **UI02 (aplicada):** a tela de envio distingue WAV PCM dentro dos limites da transcrição de MP3 e M4A guardados para leitura humana. A API06 aceita e guarda os três formatos. [PR #62](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/62)
 3. **Suporte real a MP3/M4A (fora desta entrega):** tarefa separada, junto da liberação de anexos reais. O provedor aceita os formatos, mas a IA03 precisa
    medir a duração localmente para aplicar o limite e validar os segmentos. Isso pede `ffprobe` na imagem, ou leitor equivalente, e fixtures próprias.
 
@@ -268,8 +267,7 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
   O SDK só é importado na chamada real.
 
 ## 9. Pendências de integração
-- Transcrição real fiel ao gabarito. Nenhum dos dois modelos reconheceu matrícula e 2027 juntos na QA-ENT-02. Recomenda-se a fixture adicional,
-  aprovada pela QA01, e a migração para `gpt-transcribe` (seção 3).
+- A candidata Piper da QA-ENT-12 aguarda duas escutas independentes, aprovação do SHA-256 pela QA01 e ensaio real com o adaptador do PR. [Registro da candidata](../evidencias/IA03/execucao.md#candidata-piper-para-a-escuta-independente)
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
-- Aviso de formatos na UI02 (seção 6) e nova tentativa após falha (seção 7).
+- Alinhamento sobre nova tentativa após falha persistida e metadados da transcrição (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.

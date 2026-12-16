@@ -236,7 +236,7 @@ Manter a QA-ENT-02 e seu gabarito como caso difícil e acrescentar uma fixture, 
 
 Responsabilidades: a QA01 aprova e registra o arquivo, o catálogo e o gabarito; a IA03 inclui o hash no registro do servidor e ajusta o teste.
 
-### Decisão da QA01 e candidata QA-ENT-12 — 16/12/2026
+### Decisão da QA01 e candidata inicial QA-ENT-12 — 16/12/2026
 A QA01 aceitou a amostra complementar ([decisão na Issue #12](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7761391990)), condicionada à
 escuta independente, à aprovação do material **antes de qualquer chamada ao modelo** e ao ensaio real com o modelo e o adaptador da versão candidata ao merge.
 A QA-ENT-02, o QA-EXP-02 e os resultados reprovados acima não mudaram.
@@ -262,11 +262,35 @@ A QA-ENT-02, o QA-EXP-02 e os resultados reprovados acima não mudaram.
 
 As medidas descrevem o sinal e não comprovam a clareza da fala; isso cabe à escuta.
 
-O caso `TestQAENT12Real.test_transcricao_real_complementar` está preparado para o QA-EXP-12. Ele exige política de fixtures, SDK e credencial no ambiente e verifica se o SHA-256 do arquivo está autorizado para `QA-ENT-12` antes da primeira chamada. O teste offline usa um cliente simulado para validar os conceitos e os intervalos do gabarito.
+### Candidata Piper para a escuta independente
+
+A QA01 autorizou a publicação da candidata Piper Faber para escuta. A autorização de envio externo depende de nova decisão sobre os bytes abaixo. A QA-ENT-02, o QA-EXP-02 e as duas reprovações continuam como referência histórica. [Decisão da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7778652986)
+
+| Aspecto | Candidata Piper |
+|---|---|
+| Arquivo | `tests/qa01/originais/QA-ENT-12_audio_sintetico.wav` · 280.892 bytes |
+| SHA-256 do WAV | `8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171` |
+| Voz e revisão | `pt_BR-faber-medium` (`pt-BR`), revisão `58a8b9408e89ae616f72cdef2df05ebce43aa58d` |
+| SHA-256 dos pesos ONNX | `75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc` |
+| SHA-256 da configuração ONNX | `6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261` |
+| Geração local | `piper-tts==1.9.2`, CPU, texto UTF-8 de `QA-EXP-02`, `--length-scale 2.0 --noise-scale 0.5 --noise-w-scale 0.333 --sentence-silence 0.55 --volume 0.80` |
+| Conversão local | FFmpeg 7.1.6, de 22.050 Hz para WAV PCM mono de 16 bits a 16.000 Hz, filtro `adelay=280,apad=pad_dur=0.4` |
+| Medidas do WAV | 140.424 amostras, 8,7765 s, pico de 0,800049 da escala, zero amostras saturadas. Pausa interna de cerca de 1,56 s por medição da energia do sinal |
+| Gabarito | `QA-EXP-12`, localizador em 0,0–8,7765 s e os mesmos conceitos. `QA-C02-COMP` permanece como `Não executado` |
+
+Crédito pelas gravações de Faber a Nabu Casa e OHF-Voice (CC0). Crédito pelo conjunto Hi-Fi TTS, usado no modelo base, a E. Bakhturina, V. Lavrukhin, B. Ginsburg e Y. Zhang (CC BY 4.0). O Piper sintetizou a frase fictícia e o FFmpeg converteu o sinal para o formato da fixture. [Ficha da voz na revisão usada](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pt/pt_BR/faber/medium/MODEL_CARD) · [Gravações Faber](https://github.com/OHF-Voice/voice-datasets) · [Hi-Fi TTS](https://www.openslr.org/109/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+As duas pessoas que fizerem a escuta independente recebem apenas o WAV, sem acesso prévio à frase ou ao gabarito. Cada escuta deve registrar o que a pessoa ouviu e o SHA-256 do arquivo. A QA01 então pode decidir sobre a autorização do hash. Até essa decisão, a candidata fica fora do registro de envio. O teste simulado valida os conceitos com origem e confirma o bloqueio do envio para um hash sem aprovação.
+
+Após a autorização da QA01 e a inclusão do hash no servidor, o ensaio do commit candidato usa o adaptador `whisper-1`, com uma tentativa e credencial autorizada no ambiente. O teste registra o hash da fixture e a saída sanitizada, mesmo quando o gabarito reprova.
+
+```sh
+EDUORIENTA_ASR_EXTERNO=fixtures_ficticias python -m unittest tests.test_ia03_audio.TestQAENT12Real -v
+```
 
 ## 9. Pendências
 
-- Transcrição real fiel ao gabarito: nenhum modelo reconheceu os dois conceitos na QA-ENT-02. A QA-ENT-12 aguarda escuta, aprovação da QA01 e ensaio real (seção 8). Decidir sobre a migração (`docs/extracao-audio-docx.md`, seção "Depreciação").
+- A candidata Piper da QA-ENT-12 aguarda as duas escutas, a aprovação do hash pela QA01 e o ensaio real (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
-- Aviso de formatos na UI02 (`docs/extracao-audio-docx.md`, seção 6) e decisões com o Dev 3: nova tentativa, metadados técnicos e disparo da extração (seção 7).
+- Nova tentativa após falha persistida, metadados técnicos e disparo da extração dependem do alinhamento com o Dev 3 (`docs/extracao-audio-docx.md`, seção 7). O aviso de formatos da UI02 foi integrado no [PR #62](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/62).
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").

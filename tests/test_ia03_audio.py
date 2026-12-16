@@ -71,14 +71,22 @@ def conferir_transcricao_qa(caso, doc, anexo, saida, *, fixture="QA-ENT-02"):
     caso.assertTrue(doc.processamento_externo)
     caso.assertEqual(fixture, doc.fixture_autorizada)
     caso.assertIn(doc.estado, {"concluida", "parcial"}, [d.tipo for d in doc.diagnosticos])
-    ex = adaptar_anexo_audio(doc, anexo, conceitos_audio_qa01(doc))
+    conceitos = conceitos_audio_qa01(doc)
+    ex = adaptar_anexo_audio(doc, anexo, conceitos)
     gabaritos = json.loads((QA / "gabaritos" / "extracoes.json").read_text(encoding="utf-8"))["itens"]
     esperado = next(item for item in gabaritos if item["entrada"] == fixture)
-    caso.assertEqual(set(esperado["conceitos_esperados"]), {str(c.valor) for c in ex.campos}, doc.texto_tratado)
+    caso.assertEqual(anexo.id, ex.anexo_id)
+    caso.assertEqual("openai:whisper-1", ex.metodo)
+    caso.assertCountEqual(esperado["conceitos_esperados"], [str(c.valor) for c in ex.campos], doc.texto_tratado)
     caso.assertEqual({"servico_mencionado", "ciclo"}, {c.nome for c in ex.campos})
+    segmentos = {s.id: s for s in doc.segmentos}
+    origem_por_campo = {c.nome: segmentos[c.elemento] for c in conceitos}
     for campo in ex.campos:
+        segmento = origem_por_campo[campo.nome]
         caso.assertEqual(EstadoCampo.A_CONFIRMAR, campo.estado)
         caso.assertEqual(anexo.id, campo.origem.anexo_id)
+        caso.assertEqual((segmento.inicio_s, segmento.fim_s),
+                         (campo.origem.inicio_segundos, campo.origem.fim_segundos))
         caso.assertGreater(campo.origem.fim_segundos, campo.origem.inicio_segundos)
         caso.assertLessEqual(campo.origem.fim_segundos, doc.duracao_local_s)
     caso.assertNotRegex(doc.texto_tratado, r"EST-TESTE-[0-9]+")
@@ -567,16 +575,17 @@ class TestQAENT02Real(unittest.TestCase):
         conferir_transcricao_qa(self, transcrever_anexo(WAV_QA, anexo), anexo, sys.stderr)
 
 
-@unittest.skipUnless(ASR_REAL_CONFIGURADO,
-                     "Execução real QA-ENT-12 pendente: exige política, credencial autorizada e SDK openai.")
 class TestQAENT12Real(unittest.TestCase):
     def test_transcricao_real_complementar(self):
         dados = WAV_QA_COMPLEMENTAR.read_bytes()
-        anexo = anexo_de(dados, nome=WAV_QA_COMPLEMENTAR.name)
+        anexo = anexo_de(dados, nome=WAV_QA_COMPLEMENTAR.name, id="QA-ENT-12")
         politica = PoliticaProcessamentoExterno.do_ambiente()
         if politica.registro.get(anexo.sha256) != "QA-ENT-12":
             self.skipTest("QA-ENT-12 exige aprovação da QA01 e inclusão do SHA-256 autorizado.")
-        doc = transcrever_anexo(WAV_QA_COMPLEMENTAR, anexo, politica=politica)
+        if not ASR_REAL_CONFIGURADO:
+            self.skipTest("Execução real exige política habilitada, credencial autorizada e SDK openai.")
+        print("SHA256_QA_ENT_12", anexo.sha256, file=sys.stderr, flush=True)
+        doc = transcrever_anexo(WAV_QA_COMPLEMENTAR, anexo, politica=politica, limites=LimitesAudio(tentativas=1))
         conferir_transcricao_qa(self, doc, anexo, sys.stderr, fixture="QA-ENT-12")
 
 
@@ -587,7 +596,7 @@ class TestQAENT12Simulado(BaseAudio):
         politica = PoliticaProcessamentoExterno.do_ambiente({"EDUORIENTA_ASR_EXTERNO": "fixtures_ficticias"})
         # Se a QA01 publicar outro conteúdo, este teste ainda verifica que um hash não listado é recusado.
         politica.registro.pop(anexo.sha256, None)
-        cliente = ClienteFalso(resposta((0.0, 8.0, "Solicito matrícula para 2027.")))
+        cliente = ClienteFalso(resposta((0.0, 2.0, "Solicito matrícula para 2027.")))
         doc, _ = self.executar(dados, cliente, anexo=anexo, politica=politica)
         self.assert_falha_sem_chamada(doc, anexo, cliente, "anexo_nao_autorizado")
 
@@ -595,11 +604,19 @@ class TestQAENT12Simulado(BaseAudio):
         dados = WAV_QA_COMPLEMENTAR.read_bytes()
         anexo = anexo_de(dados, nome=WAV_QA_COMPLEMENTAR.name)
         politica_de_teste = PoliticaProcessamentoExterno(True, {anexo.sha256: "QA-ENT-12"})
-        cliente = ClienteFalso(resposta((0.0, 8.0, "Solicito matrícula para 2027.")))
-        doc, _ = self.executar(dados, cliente, anexo=anexo, politica=politica_de_teste)
-        evidencia = io.StringIO()
-        conferir_transcricao_qa(self, doc, anexo, evidencia, fixture="QA-ENT-12")
-        self.assertTrue(evidencia.getvalue().startswith("EVIDENCIA_QA_ENT_12 "))
+        falas = (("Solicito matrícula para dois mil e vinte e sete.", True),
+                 ("Solicito matrícula.", False), ("Para dois mil e vinte e sete.", False))
+        for fala, atende in falas:
+            with self.subTest(fala=fala):
+                cliente = ClienteFalso(resposta((0.0, 2.0, fala)))
+                doc, _ = self.executar(dados, cliente, anexo=anexo, politica=politica_de_teste)
+                evidencia = io.StringIO()
+                if atende:
+                    conferir_transcricao_qa(self, doc, anexo, evidencia, fixture="QA-ENT-12")
+                else:
+                    with self.assertRaises(AssertionError):
+                        conferir_transcricao_qa(self, doc, anexo, evidencia, fixture="QA-ENT-12")
+                self.assertTrue(evidencia.getvalue().startswith("EVIDENCIA_QA_ENT_12 "))
 
 
 if __name__ == "__main__":

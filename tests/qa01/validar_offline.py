@@ -181,7 +181,7 @@ class ValidacaoQA01(unittest.TestCase):
         texto = (ORIGINAIS / "QA-ENT-01_texto_digitado.txt").read_text(encoding="utf-8")
         self.assertIn("2027", texto)
         self.assertIn("EST-TESTE-001", texto)
-        for entrada, duracao in (("QA-ENT-02", 7.525), ("QA-ENT-12", 9.779)):
+        for entrada, duracao in (("QA-ENT-02", 7.525), ("QA-ENT-12", 8.7765)):
             with self.subTest(audio=entrada):
                 with wave.open(str(ORIGINAIS / f"{entrada}_audio_sintetico.wav"), "rb") as audio:
                     self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()), (1, 2, 16000))
