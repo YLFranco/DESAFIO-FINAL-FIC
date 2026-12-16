@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
@@ -243,7 +244,7 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
         app = self.registrar(app)
         self.assertFalse(app.exception)
         self.assertIn("Teste local", self.textos(app.warning))
-        self.assertIn("Issue #8", self.textos(app.info))
+        self.assertIn("Perfil fictício de demonstração", self.textos(app.info))
         self.assertEqual(len(app.success), 0)
         self.assertNotIn("LAB-EDU", self.textos(app.markdown))
         enviado = json.loads(app.json[0].value)
@@ -313,6 +314,74 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
                 self.assertEqual(len(app.success), 0)
                 self.assertIn("continuam preenchidos", self.textos(app.error))
                 self.campos_preservados(app)
+
+    def test_login_real_envia_sete_originais_e_reenvia_sem_duplicar(self):
+        from sqlalchemy import select
+        from streamlit.testing.v1 import AppTest
+
+        from app.contracts.v1 import AnexoV1
+        from app.core.config import Settings
+        from app.main import create_app
+        from app.persistence.models import Anexo, Solicitacao
+        from app.persistence.repository import RepositorioOperacional
+        from tests.test_api06 import SENHA_TESTE, preparar
+        from tests.test_audit_http import servir
+        from ui.config import UISettings
+        from ui.conexao import ClienteAPI
+        from ui.sessao import entrar_api
+
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        api = create_app(Settings(database_path=Path(pasta.name) / "pedidos.sqlite3", private_path=Path(pasta.name) / "privado"))
+        db = api.state.operational_database
+        self.addCleanup(db.close)
+        db.migrate()
+        preparar(db)
+        preparar(db, "QA-ATOR-B")
+        preparar(db, "EST-TESTE-001")
+        RepositorioOperacional(db).registrar_vinculo(
+            "EST-TESTE-001", "QA-ATOR-A", Vinculo.RESPONSAVEL_LEGAL, verificado=True,
+        )
+        cliente = ClienteAPI(servir(self, api), 5)
+        estado = {}
+        entrar_api(estado, cliente, "QA-ATOR-A", SENHA_TESTE)
+        app = AppTest.from_function(roteiro_tela, default_timeout=20)
+        for chave, valor in estado.items():
+            app.session_state[chave] = valor
+        app.session_state["_config"] = UISettings(api_url=cliente.base_url)
+        app = self.tipos_pdf(self.anexar(self.preencher(app.run()), list(ARQUIVOS)))
+        chave_pedido = app.session_state["sol_chave"]
+        envio = ClienteAPI.enviar_anexo
+
+        def enviar_com_resposta_perdida(cliente, protocolo, anexo, *, token):
+            resultado = envio(cliente, protocolo, anexo, token=token)
+            if anexo.formato == FormatoEntrada.PDF_TEXTUAL:
+                raise FalhaConexao("A confirmação do envio não chegou.")
+            return resultado
+
+        with mock.patch.object(ClienteAPI, "enviar_anexo", enviar_com_resposta_perdida):
+            app = self.registrar(app)
+        self.assertFalse(app.exception)
+        self.assertFalse(app.success)
+        self.assertIn("Envio de «QA-ENT-03_pdf_textual.pdf» sem confirmação", self.textos(app.warning))
+        self.campos_preservados(app)
+        self.assertEqual(chave_pedido, app.session_state["sol_chave"])
+        protocolo = app.session_state["sol_parcial"].protocolo
+        app = self.registrar(app)
+        self.assertFalse(app.exception)
+        self.assertIn(f"Protocolo **{protocolo}**", self.textos(app.success))
+        with db.session() as session:
+            self.assertEqual(list(session.scalars(select(Solicitacao.protocolo))), [protocolo])
+            salvos = [AnexoV1.model_validate(item.payload) for item in session.scalars(select(Anexo))]
+        self.assertEqual(len(salvos), len(ARQUIVOS))
+        token_b = cliente.entrar("QA-ATOR-B", SENHA_TESTE).access_token
+        for item in salvos:
+            self.assertEqual(item.protocolo, protocolo)
+            self.assertEqual(item.formato, ARQUIVOS[item.nome_original])
+            self.assertEqual(api.state.private_files.ler(item), original(item.nome_original))
+            with self.assertRaises(FalhaConexao) as outra_pessoa:
+                cliente.obter_json(f"/api/v1/anexos/{item.id}", token=token_b)
+            self.assertEqual(outra_pessoa.exception.status_http, 404)
 
     def test_outros_perfis_nao_veem_o_formulario(self):
         app = self.abrir("QA-ATOR-R")
