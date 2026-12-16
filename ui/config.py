@@ -16,7 +16,7 @@ class UISettings(BaseModel):
     app_env: Literal["local", "homologacao", "producao"] = "local"
     api_url: str = "http://127.0.0.1:8000"
     api_timeout: float = Field(default=5.0, gt=0, le=30)
-    # Perfis ficticios existem apenas para testar a navegacao enquanto a #8 nao entrega o login.
+    # Perfis fictícios para a demonstração e os testes de navegação local.
     perfis_demo: bool = False
 
     @field_validator("api_url")

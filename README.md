@@ -51,11 +51,11 @@ A interface usa dependências próprias, em requirements-ui.txt, que incluem as 
 .\.venv\Scripts\python.exe -m streamlit run ui/streamlit_app.py
 ~~~
 
-A interface abre em http://localhost:8501. Sem a API em execução, ela continua navegável e informa a falha de conexão. Variáveis: EDUORIENTA_API_URL, EDUORIENTA_API_TIMEOUT e EDUORIENTA_UI_PERFIS_DEMO. Os perfis fictícios da QA01 só são aceitos com EDUORIENTA_APP_ENV=local, enquanto o login da #8 não existe. Detalhes em [docs/ui01.md](docs/ui01.md). A área do cidadão tem três telas:
+A interface abre em http://localhost:8501 e usa o login da API06 (#8). Para demonstração sem a API, os perfis fictícios da QA01 ficam disponíveis com `EDUORIENTA_APP_ENV=local` e `EDUORIENTA_UI_PERFIS_DEMO=true`. O roteiro para migrar o banco e preparar uma conta está em [docs/ui01.md](docs/ui01.md).
 
-- **Nova solicitação** — enquanto a rota de registro da #8 não existe, mostra uma prévia identificada como teste local, sem protocolo ([docs/ui02.md](docs/ui02.md)).
-- **Minhas solicitações** — consulta protocolos e recebe complementos; sem as rotas da #8, funciona apenas como simulação local com os casos fictícios da QA01 ([docs/ui03.md](docs/ui03.md)).
-- **Assistente virtual** — separa a orientação geral com fontes da consulta de protocolo. Enquanto o RAG (#16), o workflow do n8n (#18) e a consulta autorizada (#8) não existem, responde apenas em simulação local com os casos fictícios da QA01; a consulta de protocolo usa a mesma simulação de Minhas solicitações na sessão, de modo que um complemento enviado lá aparece no chat ([docs/ui04.md](docs/ui04.md)).
+- **Nova solicitação** — mostra uma prévia de teste local, sem protocolo. O registro pela interface depende da integração com as rotas da API06 ([docs/ui02.md](docs/ui02.md)).
+- **Minhas solicitações** — consulta protocolos e recebe complementos na simulação com os casos fictícios da QA01. A tela ainda precisa consumir as rotas operacionais ([docs/ui03.md](docs/ui03.md)).
+- **Assistente virtual** — separa a orientação geral com fontes da consulta de protocolo. A simulação usa a mesma sessão de acompanhamento de Minhas solicitações. A integração com o RAG (#16), o n8n (#18) e a consulta autorizada está pendente ([docs/ui04.md](docs/ui04.md)).
 
 A área do revisor tem a **Fila de revisão individual**: anexo, campos extraídos com a origem, fontes, pendências e versões da minuta, com edição e decisão por versão. Enquanto os endpoints de revisão (#13) e o workflow (#18) não existem, funciona apenas como simulação local com o caso fictício QA-C17 ([docs/ui05.md](docs/ui05.md)).
 
