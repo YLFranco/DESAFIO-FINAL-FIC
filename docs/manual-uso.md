@@ -16,6 +16,16 @@ $env:EDUORIENTA_UI_PERFIS_DEMO = 'true'
 
 A opção **Conexão com a API** mostra o estado da API local. As jornadas deste manual usam os dados fictícios da interface, mesmo quando o teste de conexão retorna uma falha.
 
+## Entrar em uma jornada autenticada
+
+Use uma conta de teste provisionada na API06 e a opção **Login**. A instância do Streamlit precisa apontar para a API que atende a conta. A geração automática de minutas depende do agendamento do despachante no n8n. Use contas e anexos fictícios na homologação. [Configuração da composição](compatibilidade-pr70-pr73.md)
+
+| Perfil | Jornada com a API |
+| --- | --- |
+| Cidadão | Em **Nova solicitação**, confira o protocolo e os arquivos confirmados pela API. Em **Minhas solicitações**, consulte o andamento e envie um complemento no mesmo protocolo. A resposta aparece depois que o revisor libera a versão aprovada. |
+| Revisor individual | Abra **Fila de revisão individual** e escolha o protocolo. Confira originais, extrações e fontes. Registre a decisão da versão exibida. Depois de aprovar, use **Entregar resposta aprovada** para disponibilizar a resposta ao titular. |
+| Gestor | Em **Dashboard gerencial**, confira o recorte, solicite e envie a geração da minuta. Atualize o andamento. Em **Revisão do relatório**, abra a versão persistida, registre a decisão e publique a versão vigente quando estiver aprovada. |
+
 ## Cidadão
 
 ### Preparar uma nova solicitação
