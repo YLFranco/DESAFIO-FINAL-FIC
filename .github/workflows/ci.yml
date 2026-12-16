@@ -76,6 +76,8 @@ jobs:
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12'
+      - name: Conferir politica com Compose real e segredo sintetico
+        run: /usr/bin/python3 -B scripts/check_compose_policy_runtime.py
       - name: Preparar caminho externo do segredo ficticio
         shell: bash
         run: printf '%s\n' "N8N_ENV_FILE=$RUNNER_TEMP/eduorienta-n8n-ci.env" >> "$GITHUB_ENV"
@@ -159,7 +161,7 @@ jobs:
           root=/srv/eduorienta-homologacao
           sudo install -d -o 0 -g 0 -m 700 "$root/secrets"
           sudo install -o 0 -g 0 -m 600 "$N8N_ENV_FILE" "$root/secrets/n8n.env"
-          sudo -E "$(command -v python)" - <<'PY'
+          sudo -E /usr/bin/python3 - <<'PY'
           import json
           import os
           from pathlib import Path
@@ -171,7 +173,7 @@ jobs:
           path.chmod(0o600)
           (root / '.api04-runtime-fixture').write_text('eduorienta-api04-runtime-fixture\n', encoding='ascii')
           PY
-          sudo -E "$(command -v python)" -B scripts/check_stack_deploy_runtime.py \
+          sudo -E /usr/bin/python3 -B scripts/check_stack_deploy_runtime.py \
             --root "$root" --environment "$APP_ENV" --commit "$APP_COMMIT"
       - name: Encerrar simulacao
         if: always()

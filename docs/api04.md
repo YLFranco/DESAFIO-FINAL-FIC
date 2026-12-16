@@ -16,7 +16,9 @@ O acesso remoto passa por gateway instalado manualmente por `root`, associado a 
 
 ## Stack e estado
 
-O engine exige volumes existentes, valida a configuração Compose efetiva, constrói API/UI e obtém n8n com versão exata. Antes da troca verifica o schema com a imagem candidata, sem migrar. Troca a stack e só confirma o novo estado após os três healths, commit/ambiente API, rede interna e portas de loopback. Os volumes separados por ambiente preservam SQLite, logs, anexos privados, índice e estado n8n.
+O engine exige volumes existentes, valida a configuração Compose efetiva, constrói API/UI e obtém n8n com versão exata. Antes de qualquer troca faz preflight do schema com a imagem alvo e, quando há versão atual registrada, também com a imagem atual. Incompatibilidade em qualquer uma recusa a troca; migração continua uma operação administrativa própria, com backup e compatibilidade de retorno revisada. Troca a stack e só confirma o novo estado após os três healths, commit/ambiente API, rede interna, portas de loopback e inspeção das fontes reais dos bind mounts. Adoção e rollback também precisam usar os diretórios persistentes exatos do ambiente, graváveis e distintos; health e IDs de imagem corretos não bastam. Os volumes separados por ambiente preservam SQLite, logs, anexos privados, índice e estado n8n.
+
+A política considera as representações distintas de `env_file` nas CLIs Compose 2 e 5. Confere primeiro a fonte sem resolução para exigir o arquivo n8n privado e as constantes permitidas. Quando a CLI expande esse arquivo no JSON, compara o ambiente resolvido com um modelo confiável privado, usando o parser dotenv da própria CLI. Não há parser caseiro nem impressão dos valores resolvidos.
 
 `stack-state.json` e `stack-manifest.json` usam schema 2. Registram releases, ambiente, portas, IDs das três imagens e hashes dos arquivos da release, incluindo Compose e exports versionados. Um artefato existente com conteúdo ou ID divergente é recusado. O manifesto registra exports disponíveis; sua importação/ativação e a execução de workflows n8n de negócio não estão implementadas por esta entrega.
 
@@ -25,6 +27,8 @@ Uma stack manual saudável pode ser adotada explicitamente, sem migração ou re
 ## Verificação entregue
 
 Os testes unitários exercitam validação de entrada, integridade, estado, falhas e recuperação usando dublês. O job Linux executa Docker/Compose reais: inicia a stack, adota A, constrói/promove a release fictícia B, confere persistência, retorna a A e confirma os três healths. Depois constrói C com alteração apenas na cópia de fixture, observa seu health com commit incorreto e exige falha do deploy, restauração de A e preservação do estado anterior. Quatro arquivos fictícios em data/private/index/n8n e um registro SQLite exclusivo sobrevivem às trocas; a limpeza remove somente esses marcadores.
+
+Antes de iniciar a stack, `scripts/check_compose_policy_runtime.py` exercita a CLI Compose real em diretório temporário, sem consultar o daemon ou iniciar containers. Usa somente segredo sintético com aspas e `$`, exige aceitação do modelo permitido e rejeição de seis mutações adversariais de fonte, constantes e variáveis extras. Esse ensaio valida a política de configuração; não constitui teste de runtime dos serviços.
 
 Esse é o cenário implementado no job; sua execução deve ser conferida no resultado do CI antes de registrar o aceite. A presença do script não comprova um ensaio concluído. O exercício não executa o gateway SSH da VPS, não acessa provedores de IA e não comprova jornadas RAG/OCR/n8n, restauração de backup ou produção. O ensaio de TLS/WebSocket usa certificado e domínios `.example` de fixture. A validação operacional de DNS/HTTPS de homologação já ocorreu separadamente, com evidência privada.
 

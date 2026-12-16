@@ -29,6 +29,56 @@ COMMIT_B = "b" * 40
 COMMIT_C = "c" * 40
 INVALID_COMMIT = "0" * 40
 ENGINE_WATCHDOG_SECONDS = 2400
+# Somente textos literais revisados do engine. Nunca refletir stderr desconhecido,
+# mesmo que comece por ERRO:, nem traceback, stdout ou saida dos subprocessos.
+ENGINE_PUBLIC_ERRORS = frozenset({
+    "A implantacao exige host Linux.",
+    "A raiz deve ser preparada previamente pelo operador.",
+    "Adocao e rollback sao modos exclusivos.",
+    "Adocao exige ausencia de estado registrado.",
+    "Arquivo JSON invalido; detalhes privados omitidos.",
+    "Arquivo regular obrigatorio ausente ou invalido.",
+    "Caminho simbolico proibido.",
+    "Comando operacional falhou; saida privada omitida.",
+    "Commit deve ser um SHA completo.",
+    "Compose efetivo viola o contrato restrito da stack.",
+    "Configuracao de portas diverge da release anterior.",
+    "Configuracao de portas diverge do estado registrado.",
+    "Configuracao privada possui chaves invalidas.",
+    "Container ativo diverge da imagem registrada.",
+    "Dados persistentes devem ser preparados pelo operador.",
+    "Diretorio privado deve ser preparado previamente.",
+    "Entrada irregular na release.",
+    "Esperado um container por servico.",
+    "Estado da stack invalido.",
+    "Estado possui releases duplicadas.",
+    "Estrutura JSON invalida.",
+    "Identidade da imagem do container invalida.",
+    "Identidade de imagem Docker invalida.",
+    "Identidade do container invalida.",
+    "Imagem local diverge da release; intervencao manual necessaria.",
+    "Imagem n8n ativa diverge da versao privada configurada.",
+    "Implantacao interrompida por sinal operacional.",
+    "Implantacao ou adocao exige release e commit.",
+    "Lock de implantacao invalido.",
+    "Manifesto possui imagens invalidas.",
+    "Mudanca de imagem n8n exige migracao manual administrada.",
+    "Mudanca de versao n8n exige migracao manual administrada.",
+    "Outra implantacao esta em andamento.",
+    "Portas devem ser distintas e estar entre 1024 e 65535.",
+    "Prazo global da operacao esgotado.",
+    "Raiz ou ambiente de implantacao invalido.",
+    "Registro da adocao falhou; estado preservado.",
+    "Registro de estado invalido.",
+    "Release deve ser ROOT/releases/COMMIT.",
+    "Release local ausente.",
+    "Release ou manifesto diverge do registro imutavel.",
+    "Rollback de versao n8n exige operacao manual administrada.",
+    "Rollback exige anterior registrado e dispensa release/commit.",
+    "Segredos exigem dono root e permissoes privadas 700/600.",
+    "Verificacao de saude da stack falhou.",
+    "n8n exige imagem com versao exata; tags moveis sao proibidas.",
+})
 
 SQLITE_FIXTURE = """
 import re, sys
@@ -57,6 +107,13 @@ try:
 finally:
     db.close()
 """
+
+
+def public_engine_error(stderr: str) -> str:
+    for message in ENGINE_PUBLIC_ERRORS:
+        if stderr in {"ERRO: " + message, "ERRO: " + message + "\n", "ERRO: " + message + "\r\n"}:
+            return message
+    return "Engine falhou; diagnostico privado omitido."
 
 
 class StackSmoke:
@@ -121,8 +178,15 @@ class StackSmoke:
         return arguments
 
     def deploy(self, commit: str | None = None, *, mode: str | None = None) -> None:
-        self.check(self.commit).command(self.engine_arguments(commit, mode=mode),
-                                        "engine de stack " + (mode or "deploy"), timeout=ENGINE_WATCHDOG_SECONDS)
+        try:
+            result = subprocess.run(self.engine_arguments(commit, mode=mode), stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                    check=False, timeout=ENGINE_WATCHDOG_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            raise RuntimeCheckError("Nao foi possivel concluir engine de stack; detalhes privados omitidos.") from None
+        if result.returncode:
+            raise RuntimeCheckError("Falhou engine de stack " + (mode or "deploy") + ": "
+                                    + public_engine_error(result.stderr))
 
     def state(self, current: str, previous: str | None) -> dict:
         value = json.loads((self.root / "stack-state.json").read_text(encoding="utf-8"))

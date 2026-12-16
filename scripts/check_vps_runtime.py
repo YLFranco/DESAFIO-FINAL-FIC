@@ -5,7 +5,8 @@ O chamador prepara volumes, arquivo secreto externo do n8n, imagens, up inicial
 e qualquer migracao explicita. Nao cria contas, nao migra bancos e nao imprime
 ambiente, respostas, configuracao ou logs privados.
 
-Sem --exercise-persistence, consulta somente healths, rede interna e bindings.
+Sem --exercise-persistence, consulta healths, rede interna, bindings e origens
+reais das montagens persistentes do ambiente, sem criar marcadores.
 Com a flag, cria quatro marcadores UUID ficticios para reiniciar e recriar
 api/ui/n8n, conferindo persistencia apos cada etapa. A limpeza remove apenas os
 arquivos exatos desta execucao, com conteudo conferido; nao remove diretorios
@@ -246,18 +247,41 @@ class RuntimeCheck:
                      "rede interna UI para API e n8n")
 
     def require_mounts(self, containers: dict[str, str]) -> None:
+        if self.environment not in {"homologacao", "producao"}:
+            raise RuntimeCheckError("Ambiente invalido para conferir montagens persistentes.")
+        # Docker retorna caminhos Linux; comparar texto exato evita que Windows
+        # normalize fontes POSIX nos testes e recusa aliases com .., // ou / final.
+        # O engine tambem rejeita symlinks nos caminhos do host antes do deploy.
+        shared = "/srv/eduorienta-" + self.environment + "/shared/"
+        expected = {"api": {"/app/data": "data", "/app/logs": "logs",
+                            "/app/private": "private", "/app/index": "chroma"},
+                    "n8n": {N8N_ROOT: "n8n"}}
+        if not isinstance(containers, dict) or any(not isinstance(containers.get(name), str) for name in expected):
+            raise RuntimeCheckError("Containers obrigatorios ausentes na verificacao de montagens.")
         sources = set()
-        for service, roots in (("api", API_ROOTS), ("n8n", (N8N_ROOT,))):
+        for service, destinations in expected.items():
             mounts = self.inspect(containers[service], "Mounts")
-            if not isinstance(mounts, list):
+            if not isinstance(mounts, list) or any(not isinstance(mount, dict) for mount in mounts):
                 raise RuntimeCheckError(f"Volumes invalidos em {service}.")
-            for root in roots:
-                matches = [m for m in mounts if isinstance(m, dict) and m.get("Destination") == root]
-                if len(matches) != 1 or matches[0].get("Type") not in {"bind", "volume"} or not matches[0].get("RW"):
-                    raise RuntimeCheckError(f"Volume persistente gravavel obrigatorio ausente em {service}.")
+            seen_destinations = set()
+            for mount in mounts:
+                destination = mount.get("Destination")
+                if not isinstance(destination, str) or destination in seen_destinations:
+                    raise RuntimeCheckError("Destino de montagem invalido ou duplicado.")
+                seen_destinations.add(destination)
+                temporary = (destination == "/tmp" and mount.get("Type") == "tmpfs"
+                             and mount.get("RW") is True and mount.get("Source", "") == "")
+                if destination not in destinations and not temporary:
+                    # Um bind filho pode ocultar o SQLite mesmo com /app/data
+                    # correto; binds pais tambem podem substituir codigo/dados.
+                    raise RuntimeCheckError("Montagem extra fora dos destinos permitidos da stack.")
+            for destination, directory in destinations.items():
+                matches = [mount for mount in mounts if mount.get("Destination") == destination]
+                if len(matches) != 1 or matches[0].get("Type") != "bind" or matches[0].get("RW") is not True:
+                    raise RuntimeCheckError(f"Bind mount persistente gravavel obrigatorio ausente em {service}.")
                 source = matches[0].get("Source")
-                if not isinstance(source, str) or not source or source in sources:
-                    raise RuntimeCheckError("Volumes de dados, privados, indice e n8n precisam ser distintos.")
+                if not isinstance(source, str) or source != shared + directory or source in sources:
+                    raise RuntimeCheckError("Origem real da montagem diverge do diretorio persistente exclusivo do ambiente.")
                 sources.add(source)
 
     def marker(self, service: str, mode: str, identifier: str) -> None:
@@ -322,9 +346,10 @@ def main(argv=None) -> int:
         check = RuntimeCheck(args.project_name, args.compose_file, args.timeout)
         check.health()
         containers = check.containers()
+        check.require_mounts(containers)
         if args.exercise_persistence:
             check.exercise(containers)
-        print("OK: tres healths, commit/ambiente, rede interna e portas de loopback conferidos."
+        print("OK: tres healths, commit/ambiente, rede interna, portas de loopback e origens persistentes conferidos."
               + (" Persistencia conferida apos reiniciar e recriar os tres servicos; marcadores removidos."
                  if args.exercise_persistence else " Persistencia nao exercitada (flag ausente)."))
         return 0

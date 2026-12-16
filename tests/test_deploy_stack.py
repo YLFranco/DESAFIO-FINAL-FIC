@@ -42,6 +42,10 @@ class FakeDocker:
         self.fail_build = self.fail_up = self.fail_schema = None
         self.fail_pull = False
         self.config_mutation = None
+        self.source_mutation = self.effective_mutation = None
+        self.expand_env_file = self.fail_reference = False
+        self.reference_models = []
+        self.private_environment = {"N8N_ENCRYPTION_KEY": SECRET}
         self.health_results, self.health_calls = [], []
 
     def seed(self, commit):
@@ -118,7 +122,25 @@ class FakeDocker:
                 self.images[command[-1]] = self.images[identifier] = identifier
         elif "config" in command:
             if "--format" in command:
-                result = json.dumps(self.effective_compose(options))
+                compose_file = Path(command[command.index("--file") + 1])
+                if compose_file.name.startswith(".stack-env-model."):
+                    self.reference_models.append(compose_file.read_text(encoding="utf-8"))
+                    result = json.dumps({"services": {"n8n": {"environment": dict(deploy.N8N_ENVIRONMENT, **self.private_environment)}}})
+                    code = 1 if self.fail_reference else 0
+                else:
+                    config = self.effective_compose(options)
+                    if "--no-interpolate" in command:
+                        if not self.config_mutation:
+                            config["services"]["n8n"]["env_file"] = [{"path": "${N8N_ENV_FILE:?required}", "required": True}]
+                        if self.source_mutation:
+                            self.source_mutation(config)
+                    else:
+                        if self.expand_env_file:
+                            config["services"]["n8n"]["environment"].update(self.private_environment)
+                            del config["services"]["n8n"]["env_file"]
+                        if self.effective_mutation:
+                            self.effective_mutation(config)
+                    result = json.dumps(config)
         elif "build" in command:
             if self.fail_build == commit:
                 code, result = 1, SECRET
@@ -400,12 +422,27 @@ class StackDeploymentTests(unittest.TestCase):
             self.install(B)
         self.assert_no_switch()
         self.assertEqual(self.engine.state(), old)
-        schema_command = self.commands("run")[0][0]
+        schema_command = next(command for command, options in self.commands("run") if options["env"]["APP_COMMIT"] == B)
         self.assertIn("-T", schema_command)
         self.assertIn("--no-deps", schema_command)
         self.assertIn("Database", schema_command[-1])
         self.assertIn("LATEST_SCHEMA_VERSION", schema_command[-1])
         self.assertNotIn(".migrate(", schema_command[-1])
+
+    def test_current_schema_refusal_prevents_candidate_switch_even_if_candidate_compatible(self):
+        old = self.install(A)
+        active = dict(self.docker.active)
+        before = (self.root / "stack-state.json").read_bytes()
+        self.reset()
+        self.docker.fail_schema = A
+        with self.assertRaises(deploy.DeployError):
+            self.install(B)
+        self.assert_no_switch()
+        self.assertEqual(self.engine.state(), old)
+        self.assertEqual(self.docker.active, active)
+        self.assertEqual((self.root / "stack-state.json").read_bytes(), before)
+        self.assertFalse(self.engine.restoring)
+        self.assertEqual([options["env"]["APP_COMMIT"] for _, options in self.commands("run")], [A])
 
     def test_rollback_schema_refusal_never_switches(self):
         self.install(A)
@@ -677,6 +714,84 @@ class StackDeploymentTests(unittest.TestCase):
             del config["services"]["n8n"]["env_file"][0]["required"]
         self.docker.config_mutation = normalize
         self.assertEqual(self.install(A)["current"]["commit"], A)
+
+    def test_compose_v2_expanded_private_environment_matches_native_trusted_model(self):
+        self.docker.expand_env_file = True
+        self.docker.private_environment["N8N_HOST"] = "fixture.example.invalid"
+        state = self.install(A)
+        self.assertEqual(state["current"]["commit"], A)
+        self.assertTrue(self.docker.reference_models)
+        for raw in self.docker.reference_models:
+            model = json.loads(raw)
+            self.assertEqual(set(model["services"]), {"n8n"})
+            self.assertEqual(model["services"]["n8n"]["environment"], deploy.N8N_ENVIRONMENT)
+            self.assertEqual(model["services"]["n8n"]["env_file"],
+                             [{"path": str(self.root / "secrets" / "n8n.env"), "required": True}])
+            self.assertNotIn(SECRET, raw)
+            self.assertNotIn("fixture.example.invalid", raw)
+        source_commands = self.commands("--no-interpolate")
+        self.assertTrue(source_commands)
+        for command, _ in source_commands:
+            self.assertIn("--no-normalize", command)
+            self.assertIn("--no-env-resolution", command)
+            self.assertIn("--no-path-resolution", command)
+        self.assertFalse(list((self.root / "secrets").glob(".stack-env-model.*")))
+        self.assertNotIn(SECRET, json.dumps(state))
+        self.assertNotIn(SECRET, (self.root / "releases" / A / "stack-manifest.json").read_text(encoding="utf-8"))
+
+    def test_expanded_environment_extra_keys_and_changed_values_are_refused(self):
+        release = self.release(A)
+        self.docker.expand_env_file = True
+        mutations = [lambda c: c["services"]["n8n"]["environment"].update(UNEXPECTED=SECRET),
+                     lambda c: c["services"]["n8n"]["environment"].update(N8N_ENCRYPTION_KEY="different"),
+                     lambda c: c["services"]["n8n"]["environment"].pop("N8N_ENCRYPTION_KEY")]
+        for index, mutation in enumerate(mutations):
+            with self.subTest(index=index):
+                self.docker.effective_mutation = mutation
+                self.reset()
+                with self.assertRaises(deploy.DeployError) as error:
+                    self.engine.execute(release, A)
+                self.assertNotIn(SECRET, str(error.exception))
+                self.assertFalse(self.commands("build"))
+                self.assert_no_switch()
+                self.assertFalse(list((self.root / "secrets").glob(".stack-env-model.*")))
+
+    def test_env_file_source_override_extra_file_and_environment_override_are_refused(self):
+        release = self.release(A)
+        self.docker.expand_env_file = True
+        mutations = [
+            lambda c: c["services"]["n8n"]["env_file"][0].update(path="/etc/untrusted.env"),
+            lambda c: c["services"]["n8n"]["env_file"].append({"path": "/etc/untrusted.env"}),
+            lambda c: c["services"]["n8n"]["env_file"][0].update(required=False),
+            lambda c: c["services"]["n8n"]["env_file"][0].update(format="raw"),
+            lambda c: c["services"]["n8n"]["environment"].update(N8N_ENCRYPTION_KEY=SECRET),
+            lambda c: c["services"]["n8n"]["environment"].update(TZ="unexpected"),
+            lambda c: c["services"]["api"].update(env_file=[{"path": "/etc/untrusted.env"}]),
+        ]
+        for index, mutation in enumerate(mutations):
+            with self.subTest(index=index):
+                self.docker.source_mutation = mutation
+                self.reset()
+                with self.assertRaises(deploy.DeployError) as error:
+                    self.engine.execute(release, A)
+                self.assertNotIn(SECRET, str(error.exception))
+                self.assertFalse(self.commands("build"))
+                self.assert_no_switch()
+                self.assertFalse(self.commands("--quiet"))
+                self.assertEqual(len(self.commands("--no-interpolate")), 1)
+        self.assertFalse(self.docker.reference_models)
+
+    def test_trusted_environment_reference_failure_cleans_its_file_and_keeps_stack(self):
+        old = self.install(A)
+        self.docker.expand_env_file = True
+        self.docker.fail_reference = True
+        self.reset()
+        with self.assertRaises(deploy.DeployError) as error:
+            self.install(B)
+        self.assertNotIn(SECRET, str(error.exception))
+        self.assertFalse(list((self.root / "secrets").glob(".stack-env-model.*")))
+        self.assert_no_switch()
+        self.assertEqual(self.engine.state(), old)
 
     def test_global_deadline_limits_each_command_and_refuses_new_work_after_expiry(self):
         clock = FakeClock()

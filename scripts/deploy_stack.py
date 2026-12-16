@@ -37,6 +37,9 @@ STATE_KEYS = {"schema_version", "current", "previous"}
 RECORD_KEYS = {"commit", "release", "environment", "ports", "n8n_image", "images"}
 MANIFEST_KEYS = {"schema_version", "commit", "environment", "api_commit", "ui_commit",
                  "n8n_image", "images", "files", "n8n_exports"}
+N8N_ENVIRONMENT = {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba",
+                   "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true", "N8N_LOG_LEVEL": "warn",
+                   "N8N_LOG_OUTPUT": "console", "N8N_DIAGNOSTICS_ENABLED": "false"}
 
 # Executado pela imagem candidata, antes de qualquer troca. Nao chama migrate.
 SCHEMA_CHECK = """
@@ -345,18 +348,68 @@ class StackDeployment:
     def validate_compose(self, record: dict) -> None:
         """Codigo recebido so pode executar nos tres containers restritos.
 
-        O JSON resolvido fica apenas em memoria. --no-env-resolution preserva
-        o caminho env_file para conferir sua origem sem ler seus valores.
+        Os modelos e valores resolvidos ficam apenas em memoria. Compose v2
+        pode expandir env_file no JSON mesmo com --no-env-resolution; a origem
+        e conferida antes e a expansao comparada com um modelo confiavel.
         """
-        self.compose(record, "config", "--quiet")
-        raw = self.compose(record, "config", "--no-env-resolution", "--format", "json")
+        source = self.compose(record, "config", "--no-interpolate", "--no-normalize",
+                              "--no-env-resolution", "--no-path-resolution", "--format", "json")
         try:
+            self._n8n_source_policy(json.loads(source))
+            self.compose(record, "config", "--quiet")
+            raw = self.compose(record, "config", "--no-env-resolution", "--format", "json")
             config = json.loads(raw)
-            self._compose_policy(config, record)
+            resolved = self.trusted_n8n_environment(record) if "env_file" not in config["services"]["n8n"] else None
+            self._compose_policy(config, record, resolved_n8n=resolved)
         except (ValueError, TypeError, KeyError, AttributeError):
             raise DeployError("Compose efetivo viola o contrato restrito da stack.") from None
 
-    def _compose_policy(self, config: dict, record: dict) -> None:
+    def _n8n_source_policy(self, source: dict) -> None:
+        if any("env_file" in source["services"][name] for name in ("api", "ui")):
+            raise ValueError("source")
+        service = source["services"]["n8n"]
+        entries = service["env_file"]
+        if not isinstance(entries, list) or len(entries) != 1 or service.get("environment") != N8N_ENVIRONMENT:
+            raise ValueError("source")
+        entry = entries[0]
+        if isinstance(entry, dict):
+            if set(entry) - {"path", "required"} or entry.get("required", True) is not True:
+                raise ValueError("source")
+            entry = entry["path"]
+        if (not isinstance(entry, str) or not (entry == str(self.root / "secrets" / "n8n.env")
+                or re.fullmatch(r"\$\{N8N_ENV_FILE(?::\?[^}\r\n]*)?\}", entry))):
+            raise ValueError("source")
+
+    def trusted_n8n_environment(self, record: dict) -> dict:
+        """Compose interpreta dotenv da fonte privada; nao ha parser caseiro.
+
+        O temporario exclusivo600 contem somente caminho fixo e constantes,
+        nunca valores secretos. Sua saida permanece apenas em memoria.
+        """
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.root / "secrets",
+                                             prefix=".stack-env-model.", suffix=".json", delete=False) as stream:
+                temporary = Path(stream.name)
+                model = {"services": {"n8n": {"image": record["n8n_image"],
+                         "env_file": [{"path": str(self.root / "secrets" / "n8n.env"), "required": True}],
+                         "environment": N8N_ENVIRONMENT}}}
+                json.dump(model, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            raw = self.run(["docker", "compose", "--project-name", f"eduorienta-{self.environment}",
+                            "--env-file", os.devnull, "--file", str(temporary), "config", "--format", "json"], record)
+            environment = json.loads(raw)["services"]["n8n"]["environment"]
+            if (not isinstance(environment, dict)
+                    or any(not isinstance(key, str) or not isinstance(value, str) for key, value in environment.items())):
+                raise ValueError("environment")
+            return environment
+        finally:
+            if temporary is not None:
+                regular_file(temporary)
+                temporary.unlink()
+
+    def _compose_policy(self, config: dict, record: dict, *, resolved_n8n=None) -> None:
         def require(condition):
             if not condition:
                 raise ValueError("policy")
@@ -378,9 +431,7 @@ class StackDeployment:
                     "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private"},
             "ui": {"EDUORIENTA_APP_ENV": self.environment, "EDUORIENTA_API_URL": "http://api:8000",
                    "EDUORIENTA_API_TIMEOUT": "5", "EDUORIENTA_UI_PERFIS_DEMO": "false", "HOME": "/tmp"},
-            "n8n": {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba",
-                    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true", "N8N_LOG_LEVEL": "warn",
-                    "N8N_LOG_OUTPUT": "console", "N8N_DIAGNOSTICS_ENABLED": "false"},
+            "n8n": N8N_ENVIRONMENT if resolved_n8n is None else resolved_n8n,
         }
         common = {"image", "user", "restart", "environment", "ports", "volumes", "networks",
                   "tmpfs", "security_opt", "cap_drop", "healthcheck", "read_only", "command", "entrypoint"}
@@ -404,9 +455,10 @@ class StackDeployment:
                 require(item["image"] == record["images"].get(service, self.image_reference(record, service)))
             else:
                 require(item["image"] == record["images"].get("n8n", record["n8n_image"]))
-                env_file = item["env_file"]
-                require(env_file in ([{"path": str(self.root / "secrets" / "n8n.env"), "required": True}],
-                                     [{"path": str(self.root / "secrets" / "n8n.env")}]))
+                if resolved_n8n is None:
+                    env_file = item["env_file"]
+                    require(env_file in ([{"path": str(self.root / "secrets" / "n8n.env"), "required": True}],
+                                         [{"path": str(self.root / "secrets" / "n8n.env")}]))
                 logging = item.get("logging", {})
                 require(logging == {"driver": "local", "options": {"max-size": "10m", "max-file": "3"}})
             bindings = item["ports"]
@@ -624,7 +676,7 @@ class StackDeployment:
             raise DeployError("Mudanca de imagem n8n exige migracao manual administrada.")
         # Exige a versao atual restauravel ANTES de qualquer troca.
         if current is not None:
-            self.require_images(current)
+            self.preflight(current)
         self.preflight(target)
         if adopt:
             self.verify(target)
