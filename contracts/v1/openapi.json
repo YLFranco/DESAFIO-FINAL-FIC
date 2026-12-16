@@ -458,6 +458,46 @@
         "title": "Editar",
         "type": "object"
       },
+      "EditarGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "esperado_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Esperado Sha256",
+            "type": "string"
+          },
+          "justificativa": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justificativa"
+          },
+          "texto": {
+            "minLength": 1,
+            "title": "Texto",
+            "type": "string"
+          }
+        },
+        "required": [
+          "esperado_sha256",
+          "chave_idempotencia",
+          "texto"
+        ],
+        "title": "EditarGerencial",
+        "type": "object"
+      },
       "ErroCodigo": {
         "enum": [
           "VALIDACAO_CONTRATO",
@@ -809,6 +849,23 @@
         "title": "HealthCheck",
         "type": "object"
       },
+      "HistoricoRelatorioGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "versoes": {
+            "items": {
+              "$ref": "#/components/schemas/LeituraVersaoGerencial"
+            },
+            "title": "Versoes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versoes"
+        ],
+        "title": "HistoricoRelatorioGerencial",
+        "type": "object"
+      },
       "IndicadoresV1": {
         "additionalProperties": false,
         "properties": {
@@ -921,6 +978,92 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LeituraVersaoGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato": {
+            "$ref": "#/components/schemas/RelatorioGerencialV1"
+          },
+          "editor_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editor Id"
+          },
+          "justificativa_edicao": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justificativa Edicao"
+          },
+          "publicada_em": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicada Em"
+          },
+          "publicada_por": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicada Por"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artefato",
+          "sha256"
+        ],
+        "title": "LeituraVersaoGerencial",
+        "type": "object"
+      },
+      "ListaRelatoriosGerenciais": {
+        "additionalProperties": false,
+        "properties": {
+          "relatorios": {
+            "items": {
+              "$ref": "#/components/schemas/ResumoRelatorioGerencial"
+            },
+            "title": "Relatorios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "relatorios"
+        ],
+        "title": "ListaRelatoriosGerenciais",
+        "type": "object"
+      },
       "MedianaV1": {
         "additionalProperties": false,
         "properties": {
@@ -1625,6 +1768,32 @@
           "requer_revisao"
         ],
         "title": "RespostaRAGV1",
+        "type": "object"
+      },
+      "ResumoRelatorioGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "recorte"
+        ],
+        "title": "ResumoRelatorioGerencial",
         "type": "object"
       },
       "RevisaoGerencialV1": {
@@ -3327,6 +3496,69 @@
         ]
       }
     },
+    "/api/v1/revisoes/gerencial": {
+      "get": {
+        "operationId": "listar_gerenciais_api_v1_revisoes_gerencial_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaRelatoriosGerenciais"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Gerenciais",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial/{artefato_id}": {
+      "get": {
+        "operationId": "historico_gerencial_api_v1_revisoes_gerencial__artefato_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricoRelatorioGerencial"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Historico Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
     "/api/v1/revisoes/gerencial/{artefato_id}/{versao}": {
       "get": {
         "operationId": "consultar_gerencial_api_v1_revisoes_gerencial__artefato_id___versao__get",
@@ -3462,7 +3694,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Editar"
+                "$ref": "#/components/schemas/EditarGerencial"
               }
             }
           },

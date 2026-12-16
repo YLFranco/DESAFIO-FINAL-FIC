@@ -149,6 +149,53 @@ class ServicoRevisao:
             row = self._versao(session, artefato_id, versao, protocolo, gerencial)
             return {"artefato": row.payload, "sha256": fingerprint(row.payload)}
 
+    def listar_gerenciais(self):
+        with self.database.session() as session:
+            self._permitir(session, gerencial=True)
+            tabela = VersaoGerencial
+            vigentes = select(tabela.id, func.max(tabela.versao).label("versao")).group_by(tabela.id).subquery()
+            consulta = (
+                select(tabela.id, tabela.versao, tabela.payload["indicadores"]["recorte"])
+                .join(vigentes, (tabela.id == vigentes.c.id) & (tabela.versao == vigentes.c.versao))
+                .order_by(tabela.criado_em.desc(), tabela.id)
+            )
+            return {"relatorios": [
+                {"id": identificador, "versao": versao, "recorte": recorte}
+                for identificador, versao, recorte in session.execute(consulta)
+            ]}
+
+    def historico_gerencial(self, artefato_id):
+        with self.database.session() as session:
+            self._permitir(session, gerencial=True)
+            versoes = session.scalars(
+                select(VersaoGerencial).where(VersaoGerencial.id == artefato_id).order_by(VersaoGerencial.versao)
+            ).all()
+            if not versoes:
+                raise RegistroNaoEncontrado("Relatorio nao encontrado")
+            publicadas = dict(session.execute(
+                select(EntregaGerencial.versao, EntregaGerencial.publicada_em)
+                .where(EntregaGerencial.artefato_id == artefato_id)
+            ).all())
+            eventos = {
+                (evento.tipo, evento.detalhes.get("versao")): evento
+                for evento in session.scalars(select(Evento).where(
+                    Evento.tipo.in_(("edicao_gerencial", "relatorio_publicado")),
+                    Evento.detalhes["artefato_id"].as_string() == artefato_id,
+                ))
+            }
+            registros = []
+            for row in versoes:
+                edicao = eventos.get(("edicao_gerencial", row.versao))
+                publicacao = eventos.get(("relatorio_publicado", row.versao))
+                registros.append({
+                    "artefato": row.payload, "sha256": fingerprint(row.payload),
+                    "editor_id": edicao.ator_id if edicao else None,
+                    "justificativa_edicao": edicao.detalhes.get("justificativa") if edicao else None,
+                    "publicada_em": publicadas.get(row.versao),
+                    "publicada_por": publicacao.ator_id if publicacao else None,
+                })
+            return {"versoes": registros}
+
     def revisar(self, artefato_id, versao, decisao, justificativa, esperado_sha256, chave,
                 *, protocolo=None, gerencial=False):
         decisao = DecisaoRevisao(decisao)
@@ -193,10 +240,13 @@ class ServicoRevisao:
         return self._executar("revisar_gerencial" if gerencial else "revisar_individual",
                               chave, payload, efeito, gerencial)
 
-    def editar(self, artefato_id, versao, texto, esperado_sha256, chave, *, protocolo=None, gerencial=False):
+    def editar(self, artefato_id, versao, texto, esperado_sha256, chave,
+               *, protocolo=None, gerencial=False, justificativa=None):
         texto = TypeAdapter(Texto).validate_python(texto)
         payload = dict(artefato_id=artefato_id, versao=versao, protocolo=protocolo,
                        texto=texto, sha256=esperado_sha256)
+        if gerencial and justificativa is not None:
+            payload["justificativa"] = TypeAdapter(Texto).validate_python(justificativa)
 
         def efeito(session):
             row = self._versao(session, artefato_id, versao, protocolo, gerencial)
@@ -221,9 +271,12 @@ class ServicoRevisao:
                             {"artefato_id": artefato_id, "versao": novo.versao})
             session.add(classe(**dados_row))
             self._repo._checkpoint(session, "apos_nova_versao")
+            detalhes = {"artefato_id": artefato_id, "versao": novo.versao}
+            if "justificativa" in payload:
+                detalhes["justificativa"] = payload["justificativa"]
             self._repo._evento(session, "edicao_gerencial" if gerencial else "edicao_individual",
                                protocolo=protocolo, ator_id=self.ator.id,
-                               detalhes={"artefato_id": artefato_id, "versao": novo.versao})
+                               detalhes=detalhes)
             return {"artefato": novo.model_dump(mode="json"), "sha256": fingerprint(novo)}, False
 
         return self._executar("editar_gerencial" if gerencial else "editar_individual",
