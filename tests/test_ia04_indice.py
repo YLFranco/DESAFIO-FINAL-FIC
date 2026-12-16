@@ -356,6 +356,23 @@ class TestAutorizacao(BaseIndice):
         self.assertEqual({"F90", "F91"}, self.ids_fontes(indice))
         self.assertEqual(["revogada", "restaurada"], [e.acao for e in indice.revogacoes.eventos()])
 
+    def test_edicao_de_metadados_invalida_cache_sem_reindexacao(self):
+        indice = self.preparar()
+        escopo = {"servico": "SED10", "ano_letivo": 2027}
+        anterior = indice.assinatura_cache(**escopo)
+        colecao = indice._colecao().id
+
+        self.politica.fontes = dict(reversed(tuple(self.politica.fontes.items())))
+        self.assertEqual(anterior, indice.assinatura_cache(**escopo))
+
+        editada = fonte("F90", titulo="Título corrigido — DADO FICTÍCIO")
+        self.assertEqual(self.a.chave, editada.chave)
+        self.politica.fontes[editada.id] = editada
+        self.assertNotEqual(anterior, indice.assinatura_cache(**escopo))
+        self.assertEqual(colecao, indice._colecao().id)
+        resultado = next(t for t in self.buscar(indice) if t.fonte.id == editada.id)
+        self.assertEqual(editada.titulo, resultado.fonte.titulo)
+
     def test_restaurar_nao_autoriza_fonte_fora_da_politica(self):
         indice = self.preparar()
         indice.revogar("F90", *DECISAO)
@@ -550,9 +567,10 @@ class TestQuedaDuranteSincronizacao(BaseIndice):
                 antes, r = self.cair_e_reabrir(ponto)
                 aberto, reparado = r["aberto"], r["reparado"]
                 self.assertEqual(["Título antigo"] * 2, antes["titulos"])
-                # Ao reabrir há uma geração inteira, e o conteúdo novo nunca aparece sob a assinatura antiga.
-                geracoes = {antes["assinatura"]: ["Título antigo"] * 2}
-                self.assertEqual(geracoes.get(aberto["assinatura"], ["Título novo"] * 2), aberto["titulos"])
+                # A política já mudou nos dois processos. Só a troca da coleção publica os vetores novos.
+                publicado = ponto == "publicacao"
+                self.assertEqual(["Título novo" if publicado else "Título antigo"] * 2, aberto["titulos"])
+                self.assertEqual(publicado, aberto["assinatura"] == reparado["assinatura"])
                 self.assertEqual(antes["fisicos"], aberto["fisicos"])
                 # Repetir a sincronização repara sem duplicar e sem voltar à assinatura antiga.
                 self.assertEqual(["Título novo"] * 2, reparado["titulos"])

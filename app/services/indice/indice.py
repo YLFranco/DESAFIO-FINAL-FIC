@@ -483,8 +483,13 @@ class IndiceAcervo:
             referencia, registro = self._estado_local()
             servico, fontes = self._escopo(self._vigentes(registro), servico, ano_letivo)
             colecao = self._colecao_ativa(referencia)
+            # A busca usa a descrição vigente da fonte, inclusive antes de reindexar.
+            metadados = [
+                {**f.model_dump(mode="json", exclude={"servicos"}), "servicos": sorted(f.servicos)}
+                for _, f in sorted(fontes.items())
+            ]
             return _digest([str(colecao.id), colecao.metadata["versao_indice"], servico, ano_letivo,
-                            sorted(fontes), registro.marco().model_dump(mode="json")])
+                            metadados, registro.marco().model_dump(mode="json")])
 
     def estado(self) -> dict:
         with self.revogacoes.travada():

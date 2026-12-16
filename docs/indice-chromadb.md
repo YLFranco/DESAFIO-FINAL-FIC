@@ -23,7 +23,7 @@ Reaproveitado do desafio de IA Generativa: estrutura do índice, agrupamento de 
 - A trava de `revogacoes.lock` é exclusiva e curta. Em cada tentativa, a autorização é conferida antes de abrir a conexão e de novo no início do envio, com a trava retida só até o corpo ser escrito (cada escrita parada é interrompida em 5 s). A espera pela resposta ocorre sem trava: buscas simultâneas não formam fila e a revogação não aguarda o provedor. Confirmada a revogação, nenhum envio novo da fonte começa. A conferência se repete antes de gravar, publicar ou devolver resultados.
 - `restaurar` desfaz o bloqueio local. A fonte continua dependendo da IA01. Uma nova sincronização repõe os vetores que foram expurgados.
 - Respostas anteriores guardam o próprio `FonteV1` no banco operacional. O índice não altera esse histórico.
-- Ainda não existe cache de respostas. A IA05 deve incluir `assinatura_cache(servico, ano_letivo)` na chave de qualquer cache: ela muda com revogação, autorização ou alteração do índice.
+- Ainda não existe cache de respostas. A IA05 deve incluir `assinatura_cache(servico, ano_letivo)` na chave de qualquer cache. A assinatura muda com a revogação, a autorização, a alteração do índice ou a correção de metadados de uma fonte no recorte, mesmo antes da reindexação.
 
 ## Trechos
 
