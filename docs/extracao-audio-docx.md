@@ -253,7 +253,7 @@ artefato completo na raiz privada, como `persistir_anexo` da IA02. Contém a fal
 ### 7.3 Disparo da extração após o upload
 **Situação.** O upload guarda o anexo e termina. Nada chama IA02, IA03 ou DAT01 na aplicação.
 
-**Proposta.** Um serviço interno único, `processar_anexo`, escrito pelo Dev 2, com a sequência da seção 4 e escolha do extrator pelo formato. O Dev 3
+**Proposta.** Um serviço interno único, `processar_anexo`, com responsável a definir com o Dev 3, a sequência da seção 4 e escolha do extrator pelo formato. O Dev 3
 decide o ponto de chamada: recomenda-se uma tarefa em segundo plano do FastAPI, agendada depois do commit do upload, e uma rota autenticada para
 repetir. A falha da extração não pode desfazer nem atrasar o upload. Antes de extrair, consultar se já existe resultado para o anexo. Depende da
 decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira falha passageira.
