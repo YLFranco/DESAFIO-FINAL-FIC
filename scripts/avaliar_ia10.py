@@ -21,6 +21,7 @@ CASOS = (
     ("Atendimento", "tests.test_ia07_atendimento", "Reenvio, falha após gravação e complemento"),
     ("Tentativas e prazo", "tests.test_ia08_limites", "QA-C20 parcial, limites e auditoria"),
     ("Minuta gerencial", "tests.test_ia09_minuta", "QA-C19 parcial, recorte e revisão separada"),
+    ("Atendimento HTTP", "tests.test_ia07_workflow_http", "Autenticação, referência persistida e retomada sem duplicação"),
     ("Integração do índice com o atendimento", "tests.ia10_integracao", "Fora de escopo e isolamento QA-C16"),
 )
 
