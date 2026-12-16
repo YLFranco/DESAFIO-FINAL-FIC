@@ -13,7 +13,8 @@ from app.contracts.v1.enums import Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, agora
-from .audit import AUDITORIA_TENTATIVA, DetalhesTentativaWorkflow, Referencia
+from app.services.indice.embeddings import UsoEmbeddings, observar_embeddings
+from .audit import AUDITORIA_TENTATIVA, DetalhesTentativaWorkflow, NomeTecnico, Referencia
 from .auth import AcessoRecusado
 from .limites_workflow import FalhaTransitoria, LimiteWorkflow, LimitesWorkflow, OrcamentoWorkflow
 from .permissions import autorizar_solicitacao
@@ -22,6 +23,7 @@ from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS
 
 OPERACAO = "ia07_atendimento"
 IDS_FONTES = TypeAdapter(Annotated[list[Referencia], Field(max_length=100)])
+MODELO_AUDITORIA = TypeAdapter(NomeTecnico | None)
 LOG = logging.getLogger(__name__)
 
 
@@ -65,6 +67,7 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
     pessoa = contexto.autenticar()
     repo = RepositorioOperacional(db)
     processamento = ServicoProcessamento(db)
+    uso_embeddings = UsoEmbeddings()
 
     def autorizar(session):
         return autorizar_solicitacao(session, contexto.autenticar_em(session), evento.protocolo)
@@ -75,11 +78,15 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
         except ValidationError:
             fontes = []
             LOG.warning("IDs de fontes omitidos do registro da execução %s.", contexto.correlacao_id)
+        try:
+            modelo = MODELO_AUDITORIA.validate_python(uso_embeddings.modelo)
+        except ValidationError:
+            modelo = None
         with db.transaction() as session:
             autorizar(session)
             detalhes = DetalhesTentativaWorkflow(**asdict(medicao), execucao_id=str(contexto.correlacao_id),
-                                                  fontes_ids=fontes, modelo=None, versao_prompt=None,
-                                                  tokens_consumidos=None)
+                                                  fontes_ids=fontes, modelo=modelo, versao_prompt=None,
+                                                  tokens_consumidos=uso_embeddings.tokens)
             repo._evento(session, AUDITORIA_TENTATIVA, protocolo=evento.protocolo, ator_id=pessoa.id,
                          detalhes=detalhes.model_dump(mode="json"))
 
@@ -87,7 +94,12 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
     contexto_ferramenta = replace(contexto, prazo=orcamento.prazo)
 
     def consultar(nome, argumentos):
-        return orcamento.chamar(nome, lambda _: _chamar(nome, argumentos, contexto_ferramenta), idempotente=True)
+        def chamar(_):
+            nonlocal uso_embeddings
+            with observar_embeddings() as uso_embeddings:
+                return _chamar(nome, argumentos, contexto_ferramenta)
+
+        return orcamento.chamar(nome, chamar, idempotente=True)
 
     with db.session() as session:
         pedido = autorizar(session)

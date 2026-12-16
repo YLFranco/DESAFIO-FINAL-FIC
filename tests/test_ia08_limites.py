@@ -6,6 +6,7 @@ from time import monotonic
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
+import httpx
 from sqlalchemy import func, select
 
 from app.operational import atendimento
@@ -15,6 +16,9 @@ from app.operational.limites_workflow import FalhaTransitoria, LimiteWorkflow, L
 from app.persistence.models import Evento, Extracao, VersaoIndividual
 from app.persistence.repository import PermissaoPersistencia
 from app.services.documentos import ocr
+from app.services.indice.embeddings import EmbeddingOpenAI
+from app.services.rag import OrientacaoRAG
+from tests import test_ia04_indice as indice_suporte
 from tests import test_ia07_atendimento as suporte
 from tests import test_ia07_workflow_http as http
 
@@ -168,6 +172,40 @@ class TestAtendimentoComLimites(unittest.TestCase):
         self.assertGreater(prazos[0], inicio)
         self.assertLess(prazos[0], inicio + 3.0)
         self.assertEqual(self.caso.dados.pedido, self.caso.dados.repo.obter_solicitacao(entrada.protocolo))
+
+    def test_auditoria_registra_tokens_da_consulta_sem_contar_reindexacao_ou_reenvio(self):
+        consumos = iter((11, 7))
+
+        def responder(_):
+            return httpx.Response(200, json={
+                "data": [{"index": 0, "embedding": [1.0, 0.0]}],
+                "usage": {"total_tokens": next(consumos)},
+            })
+
+        provedor = EmbeddingOpenAI(dimensao=2, transporte=httpx.MockTransport(responder))
+        indice_teste = indice_suporte.BaseIndice()
+        self.addCleanup(indice_teste.doCleanups)
+        indice_teste.setUp()
+        texto = "Para este teste, o valor do marcador QA-COR é ALFA."
+        fonte = indice_suporte.fonte("QA-FONTE-01", texto)
+        indice = indice_teste.abrir(indice_suporte.PoliticaFicticia(fonte), provedor=provedor)
+        contexto = self.caso.contexto(rag=OrientacaoRAG(indice))
+        evento = self.caso.evento(pergunta_geral="Qual é o valor de QA-COR em 2027?")
+
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "chave-ficticia"}):
+            indice.sincronizar([indice_suporte.documento(fonte, texto)])
+            atendimento.preparar_atendimento(contexto, evento)
+            self.assertTrue(atendimento.preparar_atendimento(contexto, evento).repetida)
+
+        revisor = autenticar(contexto.database, self.caso.dados.tokens["R"])
+        linhas = ServicoAuditoria(contexto.database).listar(revisor, protocolo=evento.protocolo)
+        tentativa, = [linha["detalhes"] for linha in linhas if linha["tipo"] == atendimento.AUDITORIA_TENTATIVA]
+        self.assertEqual(18, provedor.tokens_usados)
+        self.assertEqual(str(contexto.correlacao_id), tentativa["execucao_id"])
+        self.assertEqual((provedor.modelo, 7, ["QA-FONTE-01"]),
+                         (tentativa["modelo"], tentativa["tokens_consumidos"], tentativa["fontes_ids"]))
+        self.assertIsNone(tentativa["versao_prompt"])
+        self.assertNotIn(evento.pergunta_geral, json.dumps(tentativa, ensure_ascii=False))
 
 
 class TestAuditoriaWorkflowHTTP(unittest.TestCase):

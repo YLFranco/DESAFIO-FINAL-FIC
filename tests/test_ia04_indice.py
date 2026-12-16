@@ -19,6 +19,7 @@ from io import StringIO
 from pathlib import Path
 from shutil import copytree
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 
@@ -845,6 +846,37 @@ class TestBloqueiosAuditoria(BaseIndice):
         self.assertEqual(antes, self.registros(indice))
         self.assertEqual(1, len(indice._nomes()))
 
+    def test_limpeza_nao_apaga_pasta_uuid_estranha_ao_indice(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        alheia = self.pasta / "chroma" / str(uuid4())
+        alheia.mkdir()
+        arquivo = alheia / "marcador"
+        arquivo.write_bytes(b"fora do indice")
+        indice.sincronizar([documento(f)])
+        indice.reconstruir([documento(f)])
+        indice.expurgar()
+        self.assertEqual(b"fora do indice", arquivo.read_bytes())
+
+    def test_descarte_interrompido_remove_apenas_segmentos_da_geracao_anterior(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        pasta = self.pasta / "chroma"
+        anteriores = {p for p in pasta.iterdir() if p.is_dir()}
+        self.assertTrue(anteriores)
+        with patch("app.services.indice.indice.shutil.rmtree", side_effect=OSError("ocupado")):
+            indice.reconstruir([documento(f)])
+        self.assertTrue((pasta / "descarte_pendente.json").is_file())
+        alheia = pasta / str(uuid4())
+        alheia.mkdir()
+        indice.expurgar()
+        self.assertTrue(alheia.is_dir())
+        self.assertFalse((pasta / "descarte_pendente.json").exists())
+        self.assertFalse(any(p.exists() for p in anteriores))
+        self.assertEqual({f.id}, self.ids_fontes(indice))
+
     def test_geracoes_substituidas_nao_deixam_vetores_no_disco(self):
         f = fonte()
         politica = PoliticaFicticia(f)
@@ -1159,9 +1191,22 @@ class TestEmbeddingOpenAI(unittest.TestCase):
 
     def test_lotes_ordem_e_normalizacao(self):
         p = self.provedor(self.ok([3.0, 4.0], [0.0, 2.0]), self.ok([1.0, 0.0]))
-        self.assertEqual([[0.6, 0.8], [0.0, 1.0], [1.0, 0.0]], self.gerar(p, "abc"))
+        with embeddings.observar_embeddings() as uso:
+            self.assertEqual([[0.6, 0.8], [0.0, 1.0], [1.0, 0.0]], self.gerar(p, "abc"))
+        self.assertEqual((p.modelo, 6), (uso.modelo, uso.tokens))
         self.assertEqual(6, p.tokens_usados)
         self.assertEqual(["a", "b"], self.pedidos[0]["input"])
+
+    def test_resposta_sem_medicao_preserva_modelo_e_tokens_indisponiveis(self):
+        resposta = httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+        provedor = self.provedor(self.ok([1.0, 0.0]), resposta)
+        with embeddings.observar_embeddings() as anterior:
+            self.gerar(provedor)
+        with embeddings.observar_embeddings() as uso:
+            self.assertEqual([[1.0, 0.0]], self.gerar(provedor))
+        self.assertEqual(3, anterior.tokens)
+        self.assertEqual(provedor.modelo, uso.modelo)
+        self.assertIsNone(uso.tokens)
 
     def test_uma_nova_tentativa_so_em_falha_transitoria(self):
         self.assertEqual([[1.0, 0.0]], self.gerar(self.provedor(httpx.Response(429), self.ok([1.0, 0.0]))))

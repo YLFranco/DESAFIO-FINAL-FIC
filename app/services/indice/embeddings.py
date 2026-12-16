@@ -8,7 +8,9 @@ import re
 import time
 import unicodedata
 import weakref
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 import httpx
 
@@ -16,6 +18,32 @@ from .modelos import ErroIndice
 
 ENDPOINT = "https://api.openai.com/v1/embeddings"
 LIMITE_ENVIO_S = 5.0  # A autorização fica retida durante a escrita do corpo; um envio parado não pode segurá-la.
+
+
+@dataclass
+class UsoEmbeddings:
+    modelo: str | None = None
+    tokens: int | None = None
+
+
+_uso_atual: ContextVar[UsoEmbeddings | None] = ContextVar("uso_embeddings", default=None)
+
+
+@contextmanager
+def observar_embeddings():
+    """Isola a medição de cada tentativa, mesmo quando o provedor é compartilhado."""
+    uso = UsoEmbeddings()
+    anterior = _uso_atual.set(uso)
+    try:
+        yield uso
+    finally:
+        _uso_atual.reset(anterior)
+
+
+def _registrar_modelo(modelo):
+    uso = _uso_atual.get()
+    if uso is not None:
+        uso.modelo = modelo
 
 
 class ErroEmbedding(ErroIndice):
@@ -88,7 +116,9 @@ class EmbeddingOpenAI:
                 # Recusa a tentativa antes de abrir conexão; o envio confere de novo, com a trava retida.
                 with autorizar():
                     pass
-                resposta = cliente.post(ENDPOINT, content=envio, headers=cabecalhos, timeout=self._timeout(prazo))
+                timeout = self._timeout(prazo)
+                _registrar_modelo(self.modelo)
+                resposta = cliente.post(ENDPOINT, content=envio, headers=cabecalhos, timeout=timeout)
             except httpx.TimeoutException:
                 conferir_prazo(prazo)
                 if ultima:
@@ -112,10 +142,16 @@ class EmbeddingOpenAI:
     def _vetores(self, resposta, total):
         try:
             dados = resposta.json()
+            medicao = dados.get("usage")
+            tokens = medicao.get("total_tokens") if isinstance(medicao, dict) else None
+            if type(tokens) is int and tokens >= 0:
+                self.tokens_usados += tokens
+                uso = _uso_atual.get()
+                if uso is not None:
+                    uso.tokens = (uso.tokens or 0) + tokens
             itens = sorted(dados["data"], key=lambda item: item["index"])
             vetores = [[float(v) for v in item["embedding"]] for item in itens]
             indices = [item["index"] for item in itens]
-            self.tokens_usados += int(dados.get("usage", {}).get("total_tokens", 0))
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ErroEmbedding("Resposta inválida do provedor de embedding.") from None
         if indices != list(range(total)) or any(
@@ -148,6 +184,7 @@ class EmbeddingSimulado:
     def gerar(self, textos, *, autorizar=nullcontext, prazo=None):
         conferir_prazo(prazo)
         with autorizar():
+            _registrar_modelo(self.modelo)
             vetores = []
             for texto in textos:
                 conferir_prazo(prazo)
