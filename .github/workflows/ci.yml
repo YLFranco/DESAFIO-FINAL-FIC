@@ -153,6 +153,9 @@ jobs:
             echo 'Verificador aceitou porta divergente'
             exit 1
           fi
+          if [ -f app/services/indice/indice.py ]; then
+            smoke+=(--ci-chroma)
+          fi
           "${smoke[@]}"
       - name: Validar ingresso TLS e WebSocket com certificado de fixture
         shell: bash

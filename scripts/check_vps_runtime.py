@@ -183,6 +183,7 @@ class RuntimeCheck:
         if project != "eduorienta-" + self.environment:
             raise RuntimeCheckError("Projeto Compose diverge de APP_ENV.")
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
+        self.chroma_fixture = None
 
     def model(self, *, clean=False):
         env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ} if clean else None
@@ -320,6 +321,10 @@ class RuntimeCheck:
         program = ["python", "-B", "-c", API_MARKER] if service == "api" else ["node", "-e", N8N_MARKER]
         self.compose(["exec", "-T", service, *program, mode, identifier], f"marcador fixture em {service} ({mode})")
 
+        if service == "api" and self.chroma_fixture and mode in ("write", "read"):
+            self.compose(["exec", "-T", "api", "python", "-B", "-c", self.chroma_fixture, mode, identifier],
+                         f"consulta Chroma da IA04 ({mode})", timeout=90)
+
     def before_change(self, containers: dict[str, str]) -> None:
         """Revalidar antes de cada operacao. Uma recriacao nao pode virar um deploy."""
         if self.containers() != containers:
@@ -403,6 +408,7 @@ def main(argv=None) -> int:
                         help="Prazo por etapa de health/reinicio/recriacao: 1 a 600 segundos.")
     parser.add_argument("--exercise-persistence", action="store_true",
                         help="Autoriza criar quatro arquivos fixture, reiniciar e recriar api/ui/n8n e limpar so esses arquivos.")
+    parser.add_argument("--ci-chroma", action="store_true", help="Exige IA04 em runner CI descartavel.")
     args = parser.parse_args(argv)
     try:
         if not sys.platform.startswith("linux"):
@@ -410,11 +416,18 @@ def main(argv=None) -> int:
         if not 1 <= args.timeout <= 600:
             raise RuntimeCheckError("--timeout deve estar entre 1 e 600 segundos.")
         check = RuntimeCheck(args.project_name, args.compose_file, args.timeout, args.env_file)
+        if args.ci_chroma:
+            if not (args.exercise_persistence and check.environment == "homologacao"
+                    and os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
+                raise RuntimeCheckError("Ensaio Chroma permitido apenas no CI descartavel de homologacao.")
+            check.chroma_fixture = (Path(__file__).resolve().parents[1] / "tests" / "vps_chroma_fixture.py").read_text("utf-8")
         check.health()
         containers = check.containers()
         check.require_mounts(containers)
         if args.exercise_persistence:
             check.exercise(containers)
+            if args.ci_chroma:
+                print("OK: busca e revogacao na IA04 antes e depois de reiniciar e recriar a API.")
         print("OK: tres healths, commit/ambiente, rede interna, portas de loopback e origens persistentes conferidos."
               + (" Persistencia conferida apos reiniciar e recriar os tres servicos; marcadores removidos."
                  if args.exercise_persistence else " Persistencia nao exercitada (flag ausente)."))

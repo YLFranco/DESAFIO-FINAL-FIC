@@ -3,15 +3,14 @@
 !Dockerfile.ui
 !requirements.txt
 !requirements-ui.txt
-!app/
-!app/**
 !ui/
 !ui/**
 !.streamlit/
 !.streamlit/config.toml
-!scripts/
 !scripts/manage_database.py
 !scripts/provisionar_usuario.py
+!app/
+!app/**
 **/__pycache__/
 **/*.pyc
 **/.env
