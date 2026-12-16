@@ -2,7 +2,7 @@
 
 Projeto acadêmico de atendimento escolar para o FIC_DEV, no contexto SEDUC-MT.
 
-Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7), preparação do CD API04 (#14), a estrutura da interface UI01 (#9), a tela Nova solicitação da UI02 (#19), a tela Minhas solicitações da UI03 (#20) e o Assistente virtual da UI04 (#21). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS ainda será disponibilizada; o deploy está desativado até a configuração e validação dos ambientes.
+Esta base reúne API01 (#2), dados fictícios QA01 (#3), curadoria IA01 (#4), CI API02 (#5), persistência API05 (#7), preparação do CD API04 (#14), a estrutura da interface UI01 (#9), a tela Nova solicitação da UI02 (#19), a tela Minhas solicitações da UI03 (#20) e o Assistente virtual da UI04 (#21). O contexto aprovado está em [docs/contexto-mvp.md](docs/contexto-mvp.md). A VPS e o HTTPS de homologação já foram preparados; a ativação do CD depende da instalação do gateway restrito, da configuração do GitHub e do aceite dos ambientes, conforme [API04](docs/api04.md).
 
 ## Executar localmente
 
@@ -108,6 +108,6 @@ docs/               contexto, decisões e integração entre as frentes
 
 A validação de um payload comprova sua estrutura e as invariantes locais do contrato. A persistência e os protocolos únicos estão disponíveis como camada interna na API05. Autenticação, anexos privados, extração, RAG e a integração completa de aprovação/entrega serão implementados nas Issues correspondentes.
 
-Branches de tarefa são criadas da release e retornam a ela por PR revisado. A release é destinada à homologação; após validação, um PR de release para main promove a versão destinada à produção. O [CI](docs/ci.md) verifica testes, estilo, contratos, fixtures, acervo e exports n8n. O [CD preparado](docs/deploy.md) publica o mesmo commit validado, verifica `/health`, preserva diretórios persistentes e permite rollback. A ativação e o aceite real na VPS permanecem nas Issues #6 e #14.
+Branches de tarefa são criadas da release e retornam a ela por PR revisado. A release é destinada à homologação; após validação, um PR de release para main promove a versão destinada à produção. O [CI](docs/ci.md) verifica testes, estilo, contratos, fixtures, acervo e exports n8n. O [CD preparado](docs/deploy.md) publica API, Streamlit e n8n do commit validado, confere os três serviços e permite rollback por IDs das imagens, preservando diretórios persistentes. A ativação e o aceite real na VPS permanecem nas Issues #6 e #14.
 
 Detalhes: [API01 e decisões de contrato](docs/api01.md) · [integração com QA01](docs/api01-qa01.md).

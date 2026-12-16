@@ -1,0 +1,6 @@
+# Helper confiavel instalado ao lado de deploy_stack.py, sempre o ultimo overlay.
+services:
+  api:
+    image: ${API_IMAGE:?imagem API explicita obrigatoria}
+  ui:
+    image: ${UI_IMAGE:?imagem UI explicita obrigatoria}
