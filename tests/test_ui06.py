@@ -340,7 +340,7 @@ class ConsultaAPI09Tests(unittest.TestCase):
         self.assertEqual(previa.versao_dados, "API09-FICTICIA/1")
         self.assertEqual(previa.indicadores, ind.model_dump(mode="json"))
         self.assertIn("API09", previa.origem)
-        self.assertIn("#27", previa.situacao_envio)
+        self.assertIn("Confira os dados antes de enviar", previa.situacao_envio)
 
 
 class VisoesTests(unittest.TestCase):
@@ -404,7 +404,7 @@ class SolicitacaoMinutaTests(unittest.TestCase):
         self.assertEqual(primeira.corte, datetime.fromisoformat("2026-12-13T00:00:00-04:00"))
         self.assertEqual(primeira.versao_dados, "QA-IND-01/0.1")
         self.assertTrue(primeira.simulacao)
-        for issue in ("#27", "#28"):
+        for issue in ("não enviada", "#28"):
             self.assertIn(issue, primeira.situacao_envio)
 
 
@@ -630,7 +630,7 @@ class TelaDashboardTests(unittest.TestCase):
             self.assertFalse(previa.simulacao)
             texto = self.texto(app)
             for trecho in ("Versão dos dados: API09-FICTICIA/3", "Prévia nº 1 · DADOS DA API09",
-                           "Origem dos dados: API09 (GET /api/v1/indicadores)", "Envio pendente da #27"):
+                           "Origem dos dados: API09 (GET /api/v1/indicadores)", "Confira os dados antes de enviar"):
                 self.assertIn(trecho, texto)
 
             app = self.filtrar(app, "SED10")  # recorte divergente: painel bloqueado, previa preservada
@@ -638,6 +638,36 @@ class TelaDashboardTests(unittest.TestCase):
             self.assertTrue(self.botao_minuta(app).disabled)
             self.assertEqual(app.session_state[dsh.CHAVE_SOLICITACOES], [previa])
             self.assertEqual(parse_qs(urlsplit(api.pedidos[-1].full_url).query)["categoria"], ["SED10"])
+
+    def test_envio_usa_previa_da_api09_e_confirma_o_evento(self):
+        api = APIFicticia(versao_exemplo)
+        carregar = api.abrir
+        enviados = []
+
+        def abrir(pedido, timeout):
+            if pedido.get_method() == "POST":
+                self.assertEqual(urlsplit(pedido.full_url).path, "/api/v1/workflows/gerencial/solicitacoes")
+                self.assertEqual(pedido.get_header("Authorization"), f"Bearer {TOKEN.get_secret_value()}")
+                enviados.append(json.loads(pedido.data))
+                resposta = io.BytesIO(b'{"evento_id": 123, "relatorio_id": "REL-WF-123", "repetida": false}')
+                resposta.status = 202
+                return resposta
+            return carregar(pedido, timeout)
+
+        with mock.patch.object(api, "abrir", abrir), mock.patch.object(dsh, "ClienteAPI", api.cliente):
+            app = self.filtrar(self.abrir_api(), periodo=(date(2026, 12, 11), date(2026, 12, 12)))
+            self.botao_minuta(app).click().run()
+            previa, = app.session_state[dsh.CHAVE_SOLICITACOES]
+            app = self.filtrar(app, "SED10")
+            app.button(key="edu-enviar-1").click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(enviados, [{
+                "recorte": previa.indicadores["recorte"],
+                "versao_dados": previa.versao_dados,
+                "chave_idempotencia": previa.chave_envio,
+            }])
+            self.assertIn("REL-WF-123", self.texto(app))
+            self.assertEqual(app.session_state[dsh.CHAVE_SOLICITACOES], [previa])
 
     def test_409_da_api09_informa_processamento_sem_valores(self):
         api = APIFicticia(lambda _: erro_http(409))
@@ -675,7 +705,8 @@ class TelaDashboardTests(unittest.TestCase):
         self.assertIn("Prévia nº 1 · SIMULAÇÃO LOCAL", texto)
         self.assertIn("Prévia nº 2 · SIMULAÇÃO LOCAL", texto)
         self.assertIn("Origem dos dados: fictícia (QA-IND-01", texto)
-        self.assertIn("Envio pendente da #27", texto)
+        self.assertIn("Simulação local · não enviada", texto)
+        self.assertFalse(any(item.label == "Enviar para gerar minuta" for item in app.button))
         self.assertTrue(primeira.simulacao and segunda.simulacao)  # UI07 em demo continua recebendo as previas
         self.assertIn("Recorte: 11/12/2026 a 12/12/2026 · todos os serviços · todas as situações", texto)
         self.assertIn("Versão dos dados: QA-IND-01/0.1", texto)
