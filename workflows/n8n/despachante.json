@@ -1,0 +1,146 @@
+{
+  "name": "IA07-IA09 Despachante da fila persistida",
+  "active": false,
+  "nodes": [
+    {
+      "id": "69038ce0-a042-57c5-9dc4-a21f02e230af",
+      "name": "Conferir fila a cada minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "79a60581-d0ae-59c4-8370-eabebaf0095a",
+      "name": "Buscar evento confirmado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8000/api/v1/workflows/eventos?limite=1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 130000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta API workflow"
+        }
+      }
+    },
+    {
+      "id": "e3ff96a2-10ea-5859-b25a-e91e0323fec9",
+      "name": "Separar referência",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "eventos",
+        "options": {}
+      }
+    },
+    {
+      "id": "d48555ba-56af-5926-9e0f-949fbd93c217",
+      "name": "Encaminhar evento na API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "url": "=http://127.0.0.1:8000/api/v1/workflows/{{ $json.fluxo }}/executar",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 130000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { evento_id: $json.evento_id } }}"
+      },
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta API workflow"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Conferir fila a cada minuto": {
+      "main": [
+        [
+          {
+            "node": "Buscar evento confirmado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar evento confirmado": {
+      "main": [
+        [
+          {
+            "node": "Separar referência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar referência": {
+      "main": [
+        [
+          {
+            "node": "Encaminhar evento na API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 145,
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "timezone": "America/Cuiaba"
+  }
+}
