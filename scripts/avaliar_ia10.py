@@ -1,5 +1,6 @@
 """Executa as regressões da IA10 presentes na árvore e emite evidência sanitizada."""
 
+from argparse import ArgumentParser
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 from io import StringIO
@@ -45,7 +46,12 @@ def avaliar(modulo, esperado):
             "duracao_ms": int((monotonic() - inicio) * 1000)}
 
 
-def main():
+def main(argv=None):
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--exigir-integracao", action="store_true", help="Exige aprovação de todos os grupos automatizados.")
+    argumentos = parser.parse_args(argv)
+
     sha = run(["git", "rev-parse", "HEAD"], cwd=RAIZ, capture_output=True, text=True, check=True).stdout.strip()
     estado = run(["git", "status", "--porcelain"], cwd=RAIZ, capture_output=True, text=True, check=True).stdout
     integrado = all(find_spec(modulo) is not None for _, modulo, _ in CASOS[:5])
@@ -55,13 +61,16 @@ def main():
             grupos[nome] = {"esperado": esperado, "situacao": "pendente", "motivo": "dependências de integração ausentes"}
         else:
             grupos[nome] = avaliar(modulo, esperado)
+    falhou = any(grupo["situacao"] == "falhou" or
+                 (argumentos.exigir_integracao and grupo["situacao"] != "aprovada")
+                 for grupo in grupos.values())
     grupos["Execução n8n e produção"] = {"situacao": "pendente", "motivo": "fora da execução offline deste avaliador"}
     fontes = (["QA-FONTE-01", "QA-FONTE-02", "QA-FONTE-03", "QA-FONTE-04"]
               if grupos["Orientação com fontes"].get("executados") else [])
     print(json.dumps({"commit": sha, "mudancas_locais": bool(estado.strip()), "natureza": "teste offline com dados fictícios",
                       "fontes_de_teste": fontes,
                       "consumo_e_custo": "não medidos", "grupos": grupos}, ensure_ascii=False, indent=2))
-    return int(any(grupo["situacao"] == "falhou" for grupo in grupos.values()))
+    return int(falhou)
 
 
 if __name__ == "__main__":
