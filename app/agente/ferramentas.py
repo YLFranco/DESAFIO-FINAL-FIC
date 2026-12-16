@@ -2,7 +2,8 @@
 
 O agente escolhe só o nome e os argumentos. O servidor monta o Contexto com a
 credencial da sessão, que é conferida a cada chamada. Autorização, cálculos e
-estados continuam nos serviços existentes; nenhuma ferramenta grava dados.
+estados continuam nos serviços existentes. Só o encaminhamento grava, pela
+operação montada no servidor, e termina em uma minuta que aguarda revisão humana.
 """
 
 from collections import Counter, defaultdict
@@ -26,14 +27,14 @@ from app.operational.files import ArquivoInvalido, ArquivosPrivados
 from app.operational.permissions import autorizar_solicitacao
 from app.persistence.database import Database, DatabaseError
 from app.persistence.models import Anexo
-from app.persistence.repository import PermissaoPersistencia, RepositorioOperacional
+from app.persistence.repository import ConflitoPersistencia, PermissaoPersistencia, RepositorioOperacional
 from app.services.documentos.adaptadores import adaptar_anexo
 from app.services.documentos.pdf import FORMATOS_PDF, extrair_anexo
 from app.services.estruturados import extrair_entrada
 from app.services.estruturados.normalizacao import ALIASES
 
 from .contratos import (
-    ConectorRAG, EntradaAnexo, EntradaIndicadores, EntradaSolicitacao, PerguntaRAG,
+    AtendimentoEncaminhado, AtendimentoRegistrado, ConectorRAG, EntradaAnexo, EntradaIndicadores, EntradaSolicitacao, PerguntaRAG,
     RespostaFerramenta, ResultadoValidacao, ResumoCampo, ResumoSolicitacao,
 )
 
@@ -55,6 +56,7 @@ class Contexto:
     correlacao_id: UUID = field(default_factory=uuid4)
     extrair_docx: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
     extrair_audio: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
+    encaminhar: Callable[["Contexto", AtendimentoRegistrado], AtendimentoEncaminhado] | None = None
 
 
 class Recusa(Exception):
@@ -145,6 +147,17 @@ def consultar_rag(contexto: Contexto, pessoa: Actor, entrada: PerguntaRAG) -> Re
     return resposta
 
 
+def encaminhar_atendimento(contexto: Contexto, pessoa: Actor, entrada: AtendimentoRegistrado) -> AtendimentoEncaminhado:
+    if contexto.encaminhar is None:
+        raise Recusa(503, ErroCodigo.ERRO_INTERNO, "O encaminhamento à revisão ainda não está disponível.")
+    with contexto.database.session() as session:
+        autorizar_solicitacao(session, pessoa, entrada.protocolo)
+    recibo = AtendimentoEncaminhado.model_validate(contexto.encaminhar(contexto, entrada).model_dump())
+    if recibo.protocolo != entrada.protocolo:
+        raise Recusa(503, ErroCodigo.ERRO_INTERNO, "O recibo do encaminhamento não confere com o pedido.")
+    return recibo
+
+
 @dataclass(frozen=True)
 class Ferramenta:
     descricao: str
@@ -173,10 +186,11 @@ FERRAMENTAS = {
     "rag": Ferramenta(
         "Orientação geral com fontes do acervo autorizado. Não decide pedidos individuais.",
         PerguntaRAG, RespostaRAGV1, frozenset(Perfil), consultar_rag),
+    "encaminhamento": Ferramenta(
+        "Prepara a minuta de uma versão registrada e a envia à fila de revisão humana. Não aprova nem libera.",
+        AtendimentoRegistrado, AtendimentoEncaminhado, frozenset({Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL}),
+        encaminhar_atendimento),
 }
-
-# Previstas na #17, sem execução: docs/ia06.md registra o que falta a cada uma.
-PENDENTES = frozenset({"encaminhamento"})
 
 
 def _detalhes_da_entrada(erro, contrato):
@@ -188,8 +202,6 @@ def _detalhes_da_entrada(erro, contrato):
 
 def _despachar(nome, argumentos, contexto):
     pessoa = autenticar(contexto.database, contexto.credencial)
-    if nome in PENDENTES:
-        raise Recusa(503, ErroCodigo.ERRO_INTERNO, "Ferramenta prevista, ainda sem integração autorizada.")
     if nome is None:
         raise Recusa(404, ErroCodigo.ROTA_NAO_ENCONTRADA, "Ferramenta não disponível para o agente.")
     ferramenta = FERRAMENTAS[nome]
@@ -205,7 +217,7 @@ def _despachar(nome, argumentos, contexto):
 
 def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerramenta:
     """Única entrada do agente. Falhas viram ErroV1, sem exceção nem dado interno."""
-    conhecida = nome if isinstance(nome, str) and (nome in FERRAMENTAS or nome in PENDENTES) else None
+    conhecida = nome if isinstance(nome, str) and nome in FERRAMENTAS else None
     detalhes = []
     try:
         return RespostaFerramenta(ferramenta=conhecida, status=200, correlacao_id=contexto.correlacao_id,
@@ -216,6 +228,9 @@ def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerrame
         status, codigo, mensagem = erro.status, ErroCodigo.VALIDACAO_CONTRATO, str(erro)
     except PermissaoPersistencia:
         status, codigo, mensagem = 403, ErroCodigo.VALIDACAO_CONTRATO, "Perfil sem acesso a esta ferramenta."
+    except ConflitoPersistencia:
+        status, codigo = 409, ErroCodigo.VERSAO_DIVERGENTE
+        mensagem = "A versão ou a situação do pedido mudou. Consulte o pedido antes de encaminhar."
     except ArquivoInvalido as erro:
         status, codigo, mensagem = 422, ErroCodigo.ARQUIVO_INVALIDO, str(erro)
     except HistoricoInsuficiente as erro:
