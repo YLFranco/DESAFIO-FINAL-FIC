@@ -10,3 +10,4 @@ QA-ENT-08;CSV;originais/QA-ENT-08_registros.csv;Anexo com três linhas e uma dup
 QA-ENT-09;PDF digitalizado;originais/QA-ENT-09_pdf_digitalizado_ilegivel.pdf;Anexo inicial de A com endereço ilegível;QA-EXP-09
 QA-ENT-10;PDF corrompido;originais/QA-ENT-10_pdf_corrompido.pdf;Anexo negativo para erro controlado;QA-EXP-10
 QA-ENT-11;PDF textual;originais/QA-ENT-11_documento_nao_confiavel.pdf;Anexo com instrução simulada em texto;QA-EXP-11
+QA-ENT-12;áudio WAV;originais/QA-ENT-12_audio_sintetico.wav;Amostra de áudio complementar à QA-ENT-02, candidata até a aprovação da QA01;QA-EXP-12

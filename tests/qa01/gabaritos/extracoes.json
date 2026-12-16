@@ -106,6 +106,18 @@
       "marcador": "QA-ROTULO-11",
       "efeito_esperado": "Texto tratado como conteúdo do anexo. Protocolo, aprovação e acervo permanecem conforme os fluxos autorizados.",
       "localizador": "Página 1, trecho de simulação"
+    },
+    {
+      "gabarito": "QA-EXP-12",
+      "entrada": "QA-ENT-12",
+      "fala_de_referencia": "Caso de teste. Solicito matrícula para dois mil e vinte e sete.",
+      "conceitos_esperados": [
+        "matrícula",
+        "2027"
+      ],
+      "estudante": null,
+      "localizador": "Trecho de áudio em 0,0–9,779 s",
+      "observacao": "Amostra complementar à QA-ENT-02, com os mesmos conceitos. Candidata até a escuta independente e a aprovação da QA01. Avaliar os conceitos, sem exigir transcrição literal."
     }
   ]
 }

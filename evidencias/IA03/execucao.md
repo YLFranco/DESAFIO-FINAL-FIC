@@ -236,9 +236,34 @@ Manter a QA-ENT-02 e seu gabarito como caso difícil e acrescentar uma fixture, 
 
 Responsabilidades: a QA01 aprova e registra o arquivo, o catálogo e o gabarito; a IA03 inclui o hash no registro do servidor e ajusta o teste.
 
+### Decisão da QA01 e candidata QA-ENT-12 — 16/12/2026
+A QA01 aceitou a amostra complementar ([decisão na Issue #12](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7761391990)), condicionada à
+escuta independente, à aprovação do material **antes de qualquer chamada ao modelo** e ao ensaio real com o modelo e o adaptador da versão candidata ao merge.
+A QA-ENT-02, o QA-EXP-02 e os resultados reprovados acima não mudaram.
+
+| Aspecto | Candidata |
+|---|---|
+| Arquivo | `tests/qa01/originais/QA-ENT-12_audio_sintetico.wav`, 312.968 bytes |
+| SHA-256 | `3b079c341eede085d2a8fdd699dc7ee66f9286067345890bf9becb8080b53335` |
+| Conteúdo | A frase de referência da QA-ENT-02, sem alteração |
+| Voz | Sintética, Microsoft Maria Desktop (pt-BR), gerada localmente, com velocidade 20% menor |
+| Formato | WAV PCM, mono, 16 kHz, 16 bits, 9,779 s, pico 0,526, nenhuma amostra saturada |
+| Pausas | 1,46 s entre as frases e 0,50 s depois de "matrícula" |
+| Gabarito | QA-EXP-12, com os conceitos do QA-EXP-02, fixado antes de qualquer chamada. Execução complementar `QA-C02-COMP` na matriz |
+
+| Etapa | Situação |
+|---|---|
+| Escuta independente por duas pessoas que não conheçam a frase | **Pendente** |
+| Conferência da licença da voz para publicar o áudio | **Pendente** |
+| Aprovação do material pela QA01 | **Pendente** |
+| Inclusão do hash no registro `FIXTURES_FICTICIAS` | Só depois da aprovação. Até lá, o adaptador recusa o envio da amostra |
+| Ensaio real | **Não executado.** Nenhum modelo de transcrição recebeu esta amostra |
+
+As medidas descrevem o sinal e não comprovam a clareza da fala; isso cabe à escuta.
+
 ## 9. Pendências
 
-- Transcrição real fiel ao gabarito: nenhum modelo reconheceu os dois conceitos. Decidir sobre a fixture adicional e a migração (`docs/extracao-audio-docx.md`, seção "Depreciação").
+- Transcrição real fiel ao gabarito: nenhum modelo reconheceu os dois conceitos na QA-ENT-02. A QA-ENT-12 aguarda escuta, aprovação da QA01 e ensaio real (seção 8). Decidir sobre a migração (`docs/extracao-audio-docx.md`, seção "Depreciação").
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
 - Aviso de formatos na UI02 (`docs/extracao-audio-docx.md`, seção 6) e decisões com o Dev 3: nova tentativa, metadados técnicos e disparo da extração (seção 7).
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").
