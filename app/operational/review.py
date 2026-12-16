@@ -18,7 +18,7 @@ from app.contracts.v1.models import (
     RevisaoGerencialV1, RevisaoIndividualV1,
 )
 from app.persistence.models import (
-    EntregaGerencial, EntregaIndividual, Evento, RevisaoGerencial,
+    Anexo, EntregaGerencial, EntregaIndividual, Evento, RevisaoGerencial,
     RevisaoIndividual, VersaoGerencial, VersaoIndividual,
 )
 from app.persistence.repository import (
@@ -60,6 +60,13 @@ TRANSICOES_OPERACIONAIS = {
     Situacao.EM_CORRECAO: {Situacao.EM_PROCESSAMENTO},
     Situacao.REPROVADA: {Situacao.EM_PROCESSAMENTO},
 }
+
+
+def pode_reprocessar_anexo(session, pedido, anexo_id):
+    if pedido.situacao != Situacao.AGUARDANDO_REVISAO or anexo_id is None:
+        return False
+    anexo = session.get(Anexo, anexo_id)
+    return anexo is not None and anexo.protocolo == pedido.protocolo and anexo.recebido_em > pedido.atualizada_em
 
 
 def detalhes_transicao(session, pedido, anterior, destino):
@@ -291,11 +298,14 @@ class ServicoProcessamento:
         with self._repo.database.transaction() as session:
             return self.transicionar_na_sessao(session, protocolo, versao_solicitacao, destino)
 
-    def transicionar_na_sessao(self, session, protocolo, versao_solicitacao, destino):
+    def transicionar_na_sessao(self, session, protocolo, versao_solicitacao, destino, *, anexo_novo=None):
         destino = Situacao(destino)
         versao_solicitacao = TypeAdapter(Versao).validate_python(versao_solicitacao)
         pedido = self._repo._solicitacao(session, protocolo)
-        if pedido.versao != versao_solicitacao or destino not in TRANSICOES_OPERACIONAIS.get(pedido.situacao, set()):
+        reprocessar = destino == Situacao.EM_PROCESSAMENTO and pode_reprocessar_anexo(session, pedido, anexo_novo)
+        if pedido.versao != versao_solicitacao or (
+            destino not in TRANSICOES_OPERACIONAIS.get(pedido.situacao, set()) and not reprocessar
+        ):
             raise ConflitoPersistencia("Estado anterior ou versao da solicitacao invalido")
         anterior = pedido.situacao
         pedido.situacao, pedido.atualizada_em = destino, agora()

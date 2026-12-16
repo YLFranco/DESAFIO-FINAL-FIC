@@ -220,6 +220,32 @@
         "title": "ComandoVersao",
         "type": "object"
       },
+      "ComplementoPendente": {
+        "additionalProperties": false,
+        "properties": {
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "situacao": {
+            "const": "aguardando_complementacao",
+            "default": "aguardando_complementacao",
+            "title": "Situacao",
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocolo",
+          "repetida"
+        ],
+        "title": "ComplementoPendente",
+        "type": "object"
+      },
       "Decidir": {
         "additionalProperties": false,
         "properties": {
@@ -303,6 +329,69 @@
           "eventos"
         ],
         "title": "DecisoesPendentes",
+        "type": "object"
+      },
+      "DespachoAtendimento": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "fluxo": {
+            "const": "atendimentos",
+            "title": "Fluxo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "fluxo"
+        ],
+        "title": "DespachoAtendimento",
+        "type": "object"
+      },
+      "DespachoMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "fluxo": {
+            "const": "minutas-gerenciais",
+            "title": "Fluxo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "fluxo"
+        ],
+        "title": "DespachoMinuta",
+        "type": "object"
+      },
+      "DespachoRetomada": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "minimum": 1.0,
+            "title": "Evento Id",
+            "type": "integer"
+          },
+          "fluxo": {
+            "const": "retomadas",
+            "title": "Fluxo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evento_id",
+          "fluxo"
+        ],
+        "title": "DespachoRetomada",
         "type": "object"
       },
       "DetalheErroV1": {
@@ -532,6 +621,41 @@
           "erro"
         ],
         "title": "ExtracaoV1",
+        "type": "object"
+      },
+      "FilaDespachos": {
+        "additionalProperties": false,
+        "properties": {
+          "eventos": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "atendimentos": "#/components/schemas/DespachoAtendimento",
+                  "minutas-gerenciais": "#/components/schemas/DespachoMinuta",
+                  "retomadas": "#/components/schemas/DespachoRetomada"
+                },
+                "propertyName": "fluxo"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DespachoAtendimento"
+                },
+                {
+                  "$ref": "#/components/schemas/DespachoMinuta"
+                },
+                {
+                  "$ref": "#/components/schemas/DespachoRetomada"
+                }
+              ]
+            },
+            "title": "Eventos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "eventos"
+        ],
+        "title": "FilaDespachos",
         "type": "object"
       },
       "FonteV1": {
@@ -1209,7 +1333,15 @@
         "additionalProperties": false,
         "properties": {
           "encaminhamento": {
-            "$ref": "#/components/schemas/AtendimentoEncaminhado"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtendimentoEncaminhado"
+              },
+              {
+                "$ref": "#/components/schemas/ComplementoPendente"
+              }
+            ],
+            "title": "Encaminhamento"
           },
           "execucao_id": {
             "format": "uuid",
@@ -1664,6 +1796,66 @@
         ],
         "title": "Situacao",
         "type": "string"
+      },
+      "SituacaoSolicitacaoMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "estado": {
+            "enum": [
+              "pendente",
+              "em_processamento",
+              "aguardando_revisao",
+              "falha"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "minuta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReciboMinuta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sessao_encerrada",
+                  "versao_divergente",
+                  "limite_tentativas",
+                  "falha_workflow"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "estado",
+          "versao_dados"
+        ],
+        "title": "SituacaoSolicitacaoMinuta",
+        "type": "object"
       },
       "SolicitacaoCriarV1": {
         "additionalProperties": false,
@@ -2871,6 +3063,130 @@
         ]
       }
     },
+    "/api/v1/interno/workflows/despachos": {
+      "get": {
+        "operationId": "listar_api_v1_interno_workflows_despachos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilaDespachos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Listar",
+        "tags": [
+          "Despachante n8n"
+        ]
+      },
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_despachos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "atendimentos": "#/components/schemas/DespachoAtendimento",
+                    "minutas-gerenciais": "#/components/schemas/DespachoMinuta",
+                    "retomadas": "#/components/schemas/DespachoRetomada"
+                  },
+                  "propertyName": "fluxo"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DespachoAtendimento"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DespachoMinuta"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DespachoRetomada"
+                  }
+                ],
+                "title": "Referencia"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReciboWorkflow"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReciboMinutaWorkflow"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReciboRetomada"
+                    }
+                  ],
+                  "title": "Response Executar Api V1 Interno Workflows Despachos Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Despachante n8n"
+        ]
+      }
+    },
     "/api/v1/interno/workflows/minutas-gerenciais": {
       "post": {
         "operationId": "executar_api_v1_interno_workflows_minutas_gerenciais_post",
@@ -3974,6 +4290,49 @@
           }
         },
         "summary": "Registrar",
+        "tags": [
+          "Minuta gerencial por workflow"
+        ]
+      }
+    },
+    "/api/v1/workflows/minutas-gerenciais/{execucao_id}": {
+      "get": {
+        "operationId": "consultar_api_v1_workflows_minutas_gerenciais__execucao_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execucao_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Execucao Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SituacaoSolicitacaoMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consultar",
         "tags": [
           "Minuta gerencial por workflow"
         ]

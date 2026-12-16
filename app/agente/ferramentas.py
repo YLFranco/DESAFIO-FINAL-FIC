@@ -258,7 +258,10 @@ def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerrame
     except TimeoutError:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Prazo da ferramenta excedido."
         detalhes = [{"local": ["workflow"], "tipo": "prazo_excedido", "mensagem": mensagem}]
-    except (FalhaTransitoria, LimiteWorkflow):
+    except FalhaTransitoria as erro:
+        status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Atendimento interrompido durante o processamento."
+        detalhes = [{"local": ["workflow"], "tipo": erro.codigo, "mensagem": mensagem}]
+    except LimiteWorkflow:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Atendimento interrompido durante o processamento."
     except DatabaseBusy:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "O serviço operacional está ocupado."

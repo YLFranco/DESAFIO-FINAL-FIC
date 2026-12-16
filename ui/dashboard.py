@@ -15,6 +15,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from hashlib import sha256
 import json
 from pathlib import Path
 from typing import Literal, MutableMapping, Protocol
@@ -26,6 +27,7 @@ from pydantic import ValidationError
 from app.contracts.v1 import IndicadoresV1
 from app.contracts.v1.enums import Categoria, DecisaoRevisao, Perfil, Situacao
 from app.contracts.v1.models import MedianaV1, TaxaV1
+from app.indicators.router_workflow import ReferenciaMinuta, SituacaoSolicitacaoMinuta
 from ui.conexao import ClienteAPI, FalhaConexao
 from ui.sessao import CHAVE_SESSAO_API, SessaoAPI
 
@@ -170,6 +172,7 @@ class SemSessaoAPI:
 
 
 CAMINHO_INDICADORES = "/api/v1/indicadores"
+CAMINHO_MINUTAS = "/api/v1/workflows/minutas-gerenciais"
 
 
 class IndicadoresAPI:
@@ -196,6 +199,41 @@ class IndicadoresAPI:
                     erro.correlacao_id, erro.status_http,
                 ) from None
             raise
+
+    def _conferir_previa(self, previa: SolicitacaoMinuta) -> None:
+        if previa.simulacao or previa.solicitante_id != self._sessao.usuario_id:
+            raise FalhaConexao("A prévia precisa pertencer à sessão atual do gestor na API.")
+
+    def enviar_minuta(self, previa: SolicitacaoMinuta) -> ReferenciaMinuta:
+        self._conferir_previa(previa)
+        try:
+            resposta = self._cliente.enviar_json(
+                CAMINHO_MINUTAS,
+                {"recorte": previa.indicadores["recorte"], "versao_dados": previa.versao_dados,
+                 "chave_idempotencia": previa.chave_envio},
+                token=self._sessao.token, status_esperado=202,
+            )
+            return ReferenciaMinuta.model_validate(resposta)
+        except FalhaConexao as erro:
+            if erro.status_http == 409:
+                raise FalhaConexao(
+                    "A API recusou esta versão do recorte. Atualize o painel e confira uma nova prévia.",
+                    erro.correlacao_id, erro.status_http,
+                ) from None
+            raise
+        except ValidationError:
+            raise FalhaConexao("A API retornou uma confirmação de solicitação inválida.") from None
+
+    def consultar_minuta(self, previa: SolicitacaoMinuta, referencia: ReferenciaMinuta) -> SituacaoSolicitacaoMinuta:
+        self._conferir_previa(previa)
+        try:
+            resposta = self._cliente.obter_json(f"{CAMINHO_MINUTAS}/{referencia.execucao_id}", token=self._sessao.token)
+            andamento = SituacaoSolicitacaoMinuta.model_validate(resposta)
+        except ValidationError:
+            raise FalhaConexao("A API retornou um andamento inválido para a minuta.") from None
+        if andamento.execucao_id != referencia.execucao_id or andamento.versao_dados != previa.versao_dados:
+            raise FalhaConexao("O andamento recebido não corresponde à execução e à versão desta prévia.")
+        return andamento
 
 
 def _ler_json(caminho: Path):
@@ -466,13 +504,18 @@ class SolicitacaoMinuta:
     @property
     def situacao_envio(self) -> str:
         if self.simulacao:
-            return ("Simulação local · não enviada. Envio pendente da #27. "
+            return ("Simulação local · não enviada. "
                     "Para conferir a prévia, abra Revisão do relatório (#28).")
-        return ("Prévia guardada nesta sessão. Envio pendente da #27. "
-                "A revisão gerencial com dados da API09 depende da #28.")
+        return "Prévia guardada nesta sessão. Confira os dados antes de enviar."
+
+    @property
+    def chave_envio(self) -> str:
+        congelado = [self.solicitante_id, self.indicadores["recorte"], self.versao_dados]
+        return sha256(json.dumps(congelado, sort_keys=True).encode()).hexdigest()
 
 
 CHAVE_SOLICITACOES = "ui06_solicitacoes"
+CHAVE_ENVIOS = "ui06_solicitacoes_enviadas"
 
 
 def solicitar_minuta(estado: MutableMapping, usuario_id: str, filtros: Filtros, ind: IndicadoresV1,
@@ -486,5 +529,9 @@ def solicitar_minuta(estado: MutableMapping, usuario_id: str, filtros: Filtros, 
         corte=ind.recorte.corte, versao_dados=ind.versao_dados,
         indicadores=ind.model_dump(mode="json"), simulacao=simulacao,
     )
+    if not simulacao:
+        anterior = next((i for i in anteriores if not i.simulacao and i.chave_envio == item.chave_envio), None)
+        if anterior is not None:
+            return anterior
     estado[CHAVE_SOLICITACOES] = anteriores + [item]
     return item

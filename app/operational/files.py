@@ -197,7 +197,7 @@ class ArquivosPrivados:
         return dados
 
 
-def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo, sha, chave):
+def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo, sha, chave, *, ao_registrar=None):
     try:
         chave = IDENTIFICADOR.validate_python(chave)
     except ValidationError:
@@ -205,7 +205,7 @@ def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo
     mime = validar_arquivo(nome, formato, conteudo, sha)
     payload_hash = hashlib.sha256(canonico(dict(nome=nome, formato=formato, sha=sha, tamanho=len(conteudo))).encode()).hexdigest()
     with database.transaction() as session:
-        autorizar_solicitacao(session, pessoa, protocolo, escrita=True)
+        pedido = autorizar_solicitacao(session, pessoa, protocolo, escrita=True)
         operacao = "upload:" + protocolo
         anterior = session.scalar(select(Idempotencia).where(
             Idempotencia.titular_id == pessoa.id, Idempotencia.operacao == operacao, Idempotencia.chave == chave))
@@ -225,4 +225,7 @@ def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo
                                 payload_sha256=payload_hash, resultado=payload, concluida_em=utc_now()))
         session.add(Evento(protocolo=protocolo, ator_id=pessoa.id, tipo="anexo_registrado",
                            detalhes={"anexo_id": item.id}, instante=utc_now()))
+        if ao_registrar is not None:
+            session.flush()
+            ao_registrar(session, pedido, item.id)
     return item, False

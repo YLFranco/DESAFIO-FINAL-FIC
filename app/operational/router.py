@@ -1,5 +1,6 @@
 """Rotas operacionais da API06, sem confiar em identidades da interface."""
 
+from functools import partial
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Request, Response
@@ -16,8 +17,15 @@ from . import auth
 from .dependencies import actor, database, recusar, token
 from .files import LIMITE_BYTES, ArquivoInvalido, guardar_anexo
 from .permissions import autorizar_solicitacao, listar_solicitacoes
+from .router_workflow import registrar_atendimento_automatico
 
 router = APIRouter(prefix="/api/v1", tags=["Operacoes autenticadas"])
+
+
+def agendamento_atendimento(request: Request, credencial: str):
+    if request.app.state.settings.n8n_chave_api is not None:
+        return partial(registrar_atendimento_automatico, credencial=credencial)
+    return None
 
 
 class Login(BaseModel):
@@ -89,7 +97,8 @@ async def criar_solicitacao(request: Request, response: Response, pessoa=Depends
         if Perfil.CIDADAO not in atual.perfis or dados.solicitante_id != atual.id:
             raise auth.AcessoRecusado("A solicitacao precisa ser registrada pela pessoa autenticada.", 403)
 
-    repo = RepositorioOperacional(db, registrar_recebimentos=True, autorizar_criacao=autorizar_criacao)
+    repo = RepositorioOperacional(db, registrar_recebimentos=True, autorizar_criacao=autorizar_criacao,
+                                  ao_criar_solicitacao=agendamento_atendimento(request, credencial))
     resultado = await run_in_threadpool(repo.criar_solicitacao, entrada)
     response.headers["Idempotency-Replayed"] = str(resultado.repetida).lower()
     response.headers["Cache-Control"] = "no-store"
@@ -134,7 +143,8 @@ async def upload_anexo(
         autorizar_solicitacao(session, pessoa, protocolo, escrita=True)
     dados = await ler_corpo(request, LIMITE_BYTES)
     item, repetida = await run_in_threadpool(guardar_anexo, db, request.app.state.private_files, pessoa, protocolo,
-                                            nome, formato, dados, x_content_sha256, idempotency_key)
+                                            nome, formato, dados, x_content_sha256, idempotency_key,
+                                            ao_registrar=agendamento_atendimento(request, token(request)))
     response.headers["Idempotency-Replayed"] = str(repetida).lower()
     response.headers["Cache-Control"] = "no-store"
     return item

@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
 from urllib.request import Request, urlopen
 
 from sqlalchemy import func, select
@@ -85,11 +84,9 @@ class TestRetomada(unittest.TestCase):
             linha = session.get(VersaoIndividual, (self.minuta.id, 1))
             original = linha.payload
             linha.payload = {**original, "texto": "ALTERADO FORA DA REVISAO"}
-        with patch.dict("os.environ", {"EDUORIENTA_WORKFLOW_TENTATIVAS": "2"}):
-            for restantes in ([evento_id], []):
-                status, erro = self.http.postar(RETOMADAS, {"evento_id": evento_id}, chave=http.CHAVE_FICTICIA)
-                self.assertEqual((409, "VERSAO_DIVERGENTE"), (status, erro["codigo"]))
-                self.assertEqual(restantes, self.buscar())
+        status, erro = self.http.postar(RETOMADAS, {"evento_id": evento_id}, chave=http.CHAVE_FICTICIA)
+        self.assertEqual((409, "VERSAO_DIVERGENTE"), (status, erro["codigo"]))
+        self.assertEqual([], self.buscar())
         # Depois de tratar a causa, o mesmo evento pode ser reenviado.
         with self.db.transaction() as session:
             session.get(VersaoIndividual, (self.minuta.id, 1)).payload = original
@@ -97,7 +94,7 @@ class TestRetomada(unittest.TestCase):
 
     def test_credencial_de_servico_e_tipo_de_evento_sao_exigidos(self):
         self.decidir()
-        evento_id, = decisoes_pendentes(self.db, tentativas=2, limite=10)
+        evento_id, = decisoes_pendentes(self.db, limite=10)
         for credencial in ({"pessoa": "R"}, {"chave": http.CHAVE_FICTICIA + "-outra"}, {}):
             with self.subTest(credencial=credencial):
                 self.assertEqual(403, self.http.postar(RETOMADAS, {"evento_id": evento_id}, **credencial)[0])
@@ -121,7 +118,7 @@ class TestRetomada(unittest.TestCase):
         gestor = Actor("G", "Pessoa ficticia G", frozenset({Perfil.GESTOR}))
         revisao = ServicoRevisao(caso.db, gestor)
         revisao.revisar(relatorio.id, 1, "aprovada", "JUSTIFICATIVA FICTICIA", fingerprint(relatorio), "g1", gerencial=True)
-        evento_id, = decisoes_pendentes(caso.db, tentativas=2, limite=10)
+        evento_id, = decisoes_pendentes(caso.db, limite=10)
         recibo = retomar(caso.db, evento_id)
         self.assertEqual((None, relatorio.id, 1, "aprovada", "aprovada", True),
                          (recibo.protocolo, recibo.artefato_id, recibo.versao, recibo.decisao, recibo.situacao,
@@ -146,10 +143,10 @@ class TestRetomada(unittest.TestCase):
         self.assertFalse(export["active"])
         self.assertTrue(agenda["type"].endswith("scheduleTrigger"))
         self.assertEqual("eventos", separa["parameters"]["fieldToSplitOut"])
-        self.assertTrue(busca["parameters"]["url"].endswith(RETOMADAS))
+        self.assertTrue(busca["parameters"]["url"].endswith("/api/v1/interno/workflows/despachos"))
         self.assertEqual(busca["parameters"]["url"], retoma["parameters"]["url"])
-        self.assertEqual([{"name": "evento_id", "value": "={{ $json.evento_id }}"}],
-                         retoma["parameters"]["bodyParameters"]["parameters"])
+        self.assertEqual("={{ $json }}", retoma["parameters"]["jsonBody"])
+        self.assertFalse(retoma["retryOnFail"])
         self.assertFalse(any("wait" in no["type"].lower() for no in export["nodes"]))
 
 

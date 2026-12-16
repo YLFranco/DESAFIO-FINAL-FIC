@@ -79,11 +79,13 @@ def situacao_decidida(decisao):
 
 
 class RepositorioOperacional:
-    def __init__(self, database: Database, *, fault_hook=None, registrar_recebimentos=False, autorizar_criacao=None):
+    def __init__(self, database: Database, *, fault_hook=None, registrar_recebimentos=False,
+                 autorizar_criacao=None, ao_criar_solicitacao=None):
         self.database = database
         self.fault_hook = fault_hook
         self.registrar_recebimentos = registrar_recebimentos
         self.autorizar_criacao = autorizar_criacao
+        self.ao_criar_solicitacao = ao_criar_solicitacao
 
     def _recebimento(self, session, operacao, chave, resultado, repetida, ator_id):
         if self.registrar_recebimentos and operacao == "criar_solicitacao":
@@ -215,6 +217,8 @@ class RepositorioOperacional:
             self._evento(session, "solicitacao_criada", protocolo=row.protocolo,
                          ator_id=entrada.solicitante_id,
                          detalhes={"categoria": entrada.categoria, "situacao_nova": Situacao.RECEBIDA})
+            if self.ao_criar_solicitacao is not None:
+                self.ao_criar_solicitacao(session, row)
             return self._solicitacao_contrato(row).model_dump(mode="json"), False
 
         result = self._idempotente(entrada.titular_id, "criar_solicitacao", entrada.chave_idempotencia,

@@ -18,7 +18,7 @@ from .audit import AUDITORIA_TENTATIVA, DetalhesTentativaWorkflow, NomeTecnico, 
 from .auth import AcessoRecusado
 from .limites_workflow import FalhaTransitoria, LimiteWorkflow, LimitesWorkflow, OrcamentoWorkflow
 from .permissions import autorizar_solicitacao
-from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS
+from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS, pode_reprocessar_anexo
 
 
 OPERACAO = "ia07_atendimento"
@@ -47,10 +47,13 @@ def _chamar(nome, argumentos, contexto):
     return resposta.dados
 
 
-def _conferir_pedido(session, pedido, evento):
+def _conferir_pedido(session, pedido, evento, *, anexo_novo=None):
     destinos = TRANSICOES_OPERACIONAIS.get(pedido.situacao, ())
-    if (pedido.versao != evento.versao_solicitacao
-            or (pedido.situacao != Situacao.EM_PROCESSAMENTO and Situacao.EM_PROCESSAMENTO not in destinos)):
+    pode_processar = (
+        pedido.situacao == Situacao.EM_PROCESSAMENTO or Situacao.EM_PROCESSAMENTO in destinos
+        or (anexo_novo in evento.anexos and pode_reprocessar_anexo(session, pedido, anexo_novo))
+    )
+    if pedido.versao != evento.versao_solicitacao or not pode_processar:
         raise ConflitoPersistencia("Estado ou versão do atendimento mudou.")
     anexos = [session.get(Anexo, anexo_id) for anexo_id in evento.anexos]
     if any(anexo is None or anexo.protocolo != pedido.protocolo for anexo in anexos):
@@ -61,7 +64,8 @@ def _conferir_pedido(session, pedido, evento):
         raise ConflitoPersistencia("O complemento exige um anexo posterior à pendência.")
 
 
-def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, limites=None) -> AtendimentoEncaminhado:
+def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, limites=None,
+                         conferir_registro=None, anexo_novo=None, anexos_excedentes=False) -> AtendimentoEncaminhado:
     """Recebe contexto montado no servidor. Grava extrações, minuta e recibo atomicamente."""
     db = contexto.database
     pessoa = contexto.autenticar()
@@ -71,6 +75,11 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
 
     def autorizar(session):
         return autorizar_solicitacao(session, contexto.autenticar_em(session), evento.protocolo)
+
+    def conferir(session, pedido):
+        if conferir_registro is not None:
+            conferir_registro(session)
+        _conferir_pedido(session, pedido, evento, anexo_novo=anexo_novo)
 
     def registrar_tentativa(medicao, valor):
         try:
@@ -107,7 +116,7 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
                                  Idempotencia.operacao == OPERACAO, Idempotencia.chave == evento.chave_idempotencia))
         repetida = recibo is not None
         if not repetida:
-            _conferir_pedido(session, pedido, evento)
+            conferir(session, pedido)
         categoria, ciclo = pedido.categoria, pedido.ano_letivo
         prontas = {}
         for anexo_id in (() if repetida else evento.anexos):
@@ -128,9 +137,11 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
     def encaminhar(session):
         orcamento.tempo_restante()
         pedido = autorizar(session)
-        _conferir_pedido(session, pedido, evento)
+        conferir(session, pedido)
         if pedido.situacao != Situacao.EM_PROCESSAMENTO:
-            processamento.transicionar_na_sessao(session, pedido.protocolo, pedido.versao, Situacao.EM_PROCESSAMENTO)
+            processamento.transicionar_na_sessao(
+                session, pedido.protocolo, pedido.versao, Situacao.EM_PROCESSAMENTO, anexo_novo=anexo_novo,
+            )
         for extracao in extracoes:
             if extracao.anexo_id not in prontas:
                 repo.salvar_extracao_na_sessao(session, extracao)
@@ -138,6 +149,8 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
                                .order_by(VersaoIndividual.versao.desc()).limit(1))
         texto = "A documentação foi processada. Confira os campos e suas origens na revisão."
         pendencias = [f"A extração do anexo {e.anexo_id} requer conferência." for e in extracoes if e.estado != "concluida"]
+        if anexos_excedentes:
+            pendencias.append("O protocolo tem mais anexos que o limite do processamento automático. Confira os demais originais.")
         if orientacao is not None:
             texto = orientacao.texto
             pendencias = ["O acervo exige esclarecimento ou revisão da orientação."] if orientacao.requer_revisao else []

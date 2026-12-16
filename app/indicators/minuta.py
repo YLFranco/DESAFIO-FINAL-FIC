@@ -67,7 +67,7 @@ def conferir_versao(session, ator, comando: SolicitarMinuta, *, instante=None) -
     return indicadores
 
 
-def gerar_minuta(database, ator, comando: SolicitarMinuta) -> ReciboMinuta:
+def gerar_minuta(database, ator, comando: SolicitarMinuta, *, retrato=None, conferir_sessao=None) -> ReciboMinuta:
     if Perfil.GESTOR not in ator.perfis:
         raise PermissaoPersistencia("Perfil gestor necessário para gerar minuta")
     repositorio = RepositorioOperacional(database)
@@ -75,10 +75,15 @@ def gerar_minuta(database, ator, comando: SolicitarMinuta) -> ReciboMinuta:
 
     def conferir_papel(session):
         repositorio._usuario(session, ator.id, Perfil.GESTOR)
+        if conferir_sessao is not None and conferir_sessao(session).id != ator.id:
+            raise PermissaoPersistencia("A sessão não corresponde ao gestor da solicitação")
 
     def gravar(session):
         instante = agora()
-        indicadores = conferir_versao(session, ator, comando, instante=instante)
+        atualizados = conferir_versao(session, ator, comando, instante=instante)
+        indicadores = retrato or atualizados
+        if indicadores.recorte != comando.recorte or indicadores.versao_dados != comando.versao_dados:
+            raise ConflitoPersistencia("O retrato não corresponde à versão solicitada do painel.")
         relatorio = RelatorioGerencialV1(id=str(uuid4()), versao=1, situacao="aguardando_revisao",
                                         criado_em=instante, indicadores=indicadores,
                                         texto=redigir_minuta(indicadores), revisao=None)
