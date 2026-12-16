@@ -1,7 +1,8 @@
 """UI06 (#26): dados do Dashboard gerencial, sem dependencia do Streamlit.
 
-A API09 (#25) ainda nao publica os indicadores. Enquanto isso, o modo local usa
-os valores ja calculados de QA-IND-01 (app/examples/v1/indicadores.json) e os
+O gestor autenticado (UI01/API06) consulta GET /api/v1/indicadores (API09, #25)
+com o token da sessao. Apenas o perfil ficticio em demonstracao local usa os
+valores ja calculados de QA-IND-01 (app/examples/v1/indicadores.json) e os
 recortes transcritos do gabarito da QA01 (ui/dados/ui06_recortes.json).
 
 A interface nao calcula indicadores: ela apenas escolhe, rotula e formata os
@@ -17,13 +18,16 @@ from datetime import UTC, date, datetime, time, timedelta
 import json
 from pathlib import Path
 from typing import Literal, MutableMapping, Protocol
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
 from app.contracts.v1 import IndicadoresV1
-from app.contracts.v1.enums import Categoria, DecisaoRevisao, Situacao
+from app.contracts.v1.enums import Categoria, DecisaoRevisao, Perfil, Situacao
 from app.contracts.v1.models import MedianaV1, TaxaV1
+from ui.conexao import ClienteAPI, FalhaConexao
+from ui.sessao import CHAVE_SESSAO_API, SessaoAPI
 
 FUSO_CUIABA = ZoneInfo("America/Cuiaba")
 RAIZ = Path(__file__).resolve().parents[1]
@@ -73,6 +77,21 @@ class Filtros:
     def ultimo_dia(self) -> date:
         return self.fim - timedelta(days=1)
 
+    def instantes(self) -> tuple[datetime, datetime, datetime]:
+        """Inicio inclusivo, fim exclusivo e corte (igual ao fim) a meia-noite de America/Cuiaba."""
+        inicio, fim = (datetime.combine(dia, time.min, FUSO_CUIABA) for dia in (self.inicio, self.fim))
+        return inicio, fim, fim
+
+    def parametros(self) -> dict[str, str]:
+        """Query de GET /api/v1/indicadores: um unico recorte em ISO 8601 com o fuso de Cuiaba."""
+        inicio, fim, corte = self.instantes()
+        parametros = {"inicio": inicio.isoformat(), "fim": fim.isoformat(), "corte": corte.isoformat()}
+        if self.categoria:
+            parametros["categoria"] = self.categoria.value
+        if self.situacao:
+            parametros["situacao"] = self.situacao.value
+        return parametros
+
     def descrever(self) -> str:
         periodo = (f"{self.inicio:%d/%m/%Y}" if self.inicio == self.ultimo_dia
                    else f"{self.inicio:%d/%m/%Y} a {self.ultimo_dia:%d/%m/%Y}")
@@ -99,8 +118,18 @@ def filtros_do_recorte(indicadores: IndicadoresV1) -> Filtros:
 
 # --- Fontes de indicadores ------------------------------------------------------------------
 
+def periodo_recente(hoje: date | None = None) -> tuple[date, date]:
+    """Ultimos sete dias, inclusive hoje, no calendario de Cuiaba."""
+    hoje = hoje or datetime.now(FUSO_CUIABA).date()
+    return hoje - timedelta(days=6), hoje
+
+
 class IndicadoresIndisponiveis(Exception):
-    """A API ainda nao oferece os indicadores (API09, #25)."""
+    """Nao ha sessao valida da API para consultar os indicadores; nada foi consultado."""
+
+
+class ProcessamentoPendente(FalhaConexao):
+    """A API09 respondeu 409: os indicadores do recorte ainda nao podem ser calculados."""
 
 
 class RecorteNaoSimulado(Exception):
@@ -112,30 +141,61 @@ class FalhaCarga(Exception):
 
 
 def conferir_recorte(indicadores: IndicadoresV1, filtros: Filtros) -> None:
-    """Confere os instantes de início inclusivo e fim exclusivo definidos pelos filtros."""
+    """Confere os instantes completos de inicio, fim e corte, o fuso e os dois filtros pedidos.
+
+    A comparacao e por instante: o retorno pode expressar os mesmos limites em UTC.
+    """
     recorte = indicadores.recorte
-    esperado = tuple(
-        datetime.combine(dia, time.min, FUSO_CUIABA).astimezone(UTC)
-        for dia in (filtros.inicio, filtros.fim)
-    )
-    recebido = (recorte.inicio, recorte.fim)
+    # Comparar em UTC também trata a meia-noite na transição do horário de verão.
+    esperado = tuple(instante.astimezone(UTC) for instante in filtros.instantes())
+    recebido = tuple(instante.astimezone(UTC) for instante in (recorte.inicio, recorte.fim, recorte.corte))
     if (recebido != esperado or recorte.fuso != FUSO_CUIABA.key
             or (recorte.categoria, recorte.situacao) != (filtros.categoria, filtros.situacao)):
         raise FalhaCarga("Os indicadores recebidos são de outro recorte. Confira o período e os filtros solicitados.")
 
 
 class FonteIndicadores(Protocol):
-    def consultar(self, filtros: Filtros) -> IndicadoresV1:
+    def consultar(self, filtros: Filtros) -> IndicadoresV1 | dict:
         """Indicadores ja calculados pela API para o recorte pedido."""
 
 
-class IndicadoresPendentes:
-    """Ponto de integracao: substituir pela chamada real quando a API09 (#25) publicar a rota."""
+class SemSessaoAPI:
+    """Sem sessao da API valida para o gestor: nenhum dado e consultado nem simulado."""
 
     def consultar(self, filtros: Filtros) -> IndicadoresV1:
         raise IndicadoresIndisponiveis(
-            "A API ainda não oferece os indicadores gerenciais (API09, Issue #25). Nenhum dado foi consultado."
+            "Os indicadores gerenciais exigem uma sessão válida de gestor na API. Entre novamente com "
+            "usuário e senha. Nenhum dado foi consultado."
         )
+
+
+CAMINHO_INDICADORES = "/api/v1/indicadores"
+
+
+class IndicadoresAPI:
+    """GET /api/v1/indicadores (API09, #25) com o token da sessao aberta na UI01."""
+
+    def __init__(self, cliente: ClienteAPI, sessao: SessaoAPI):
+        self._cliente = cliente
+        self._sessao = sessao
+
+    def consultar(self, filtros: Filtros) -> dict:
+        caminho = CAMINHO_INDICADORES + "?" + urlencode(filtros.parametros())
+        try:
+            return self._cliente.obter_json(caminho, token=self._sessao.token)
+        except FalhaConexao as erro:
+            if erro.status_http == 409:
+                raise ProcessamentoPendente(
+                    "A API ainda não consegue calcular os indicadores deste recorte (processamento ou histórico "
+                    "incompleto). Tente mais tarde ou escolha outro período. Nenhum valor foi exibido.",
+                    erro.correlacao_id, erro.status_http,
+                ) from None
+            if erro.status_http == 422:
+                raise FalhaConexao(
+                    "A API recusou o período, o corte ou os filtros pedidos (validação). Nenhum valor foi exibido.",
+                    erro.correlacao_id, erro.status_http,
+                ) from None
+            raise
 
 
 def _ler_json(caminho: Path):
@@ -202,13 +262,19 @@ CHAVE_SIMULACAO = "ui06_simulacao"
 
 
 def criar_fonte(config, usuario, estado: MutableMapping) -> FonteIndicadores:
-    """Simulacao apenas com perfil ficticio em ambiente local; nos demais casos, o ponto de integracao."""
+    """Simulacao so com perfil ficticio em ambiente local; API09 so com sessao do mesmo gestor e mesma API."""
+    if usuario.perfil != Perfil.GESTOR:
+        return SemSessaoAPI()
     if usuario.origem == "demo" and config.perfis_demo and config.app_env == "local":
         simulacao = estado.get(CHAVE_SIMULACAO)
         if not isinstance(simulacao, SimulacaoIndicadores):
             simulacao = estado[CHAVE_SIMULACAO] = SimulacaoIndicadores()
         return simulacao
-    return IndicadoresPendentes()
+    sessao = estado.get(CHAVE_SESSAO_API)
+    if (usuario.origem == "api" and isinstance(sessao, SessaoAPI)
+            and sessao.usuario_id == usuario.id and sessao.base_url == config.api_url):
+        return IndicadoresAPI(ClienteAPI(config.api_url, config.api_timeout), sessao)
+    return SemSessaoAPI()
 
 
 # --- Formatacao (sem recalculo) -------------------------------------------------------------
@@ -390,16 +456,27 @@ class SolicitacaoMinuta:
     simulacao: bool = True
 
     @property
+    def origem(self) -> str:
+        return "fictícia (QA-IND-01, simulação local)" if self.simulacao else "API09 (GET /api/v1/indicadores)"
+
+    @property
+    def rotulo(self) -> str:
+        return "SIMULAÇÃO LOCAL" if self.simulacao else "DADOS DA API09"
+
+    @property
     def situacao_envio(self) -> str:
-        return ("Simulação local — não enviada. O envio real depende da API09 (#25) e da geração da minuta (#27). "
-                "Para conferir a prévia, abra Revisão do relatório (#28).")
+        if self.simulacao:
+            return ("Simulação local · não enviada. Envio pendente da #27. "
+                    "Para conferir a prévia, abra Revisão do relatório (#28).")
+        return ("Prévia guardada nesta sessão. Envio pendente da #27. "
+                "A revisão gerencial com dados da API09 depende da #28.")
 
 
 CHAVE_SOLICITACOES = "ui06_solicitacoes"
 
 
 def solicitar_minuta(estado: MutableMapping, usuario_id: str, filtros: Filtros, ind: IndicadoresV1,
-                     agora=lambda: datetime.now(FUSO_CUIABA)) -> SolicitacaoMinuta:
+                     agora=lambda: datetime.now(FUSO_CUIABA), simulacao: bool = True) -> SolicitacaoMinuta:
     """Registra a previa na sessao com copias profundas dos filtros e dos indicadores exibidos."""
     conferir_recorte(ind, filtros)
     anteriores = list(estado.get(CHAVE_SOLICITACOES, []))
@@ -407,7 +484,7 @@ def solicitar_minuta(estado: MutableMapping, usuario_id: str, filtros: Filtros, 
         numero=len(anteriores) + 1, solicitada_em=agora(), solicitante_id=usuario_id,
         filtros=deepcopy(filtros.como_dict()), descricao_recorte=filtros.descrever(),
         corte=ind.recorte.corte, versao_dados=ind.versao_dados,
-        indicadores=ind.model_dump(mode="json"),
+        indicadores=ind.model_dump(mode="json"), simulacao=simulacao,
     )
     estado[CHAVE_SOLICITACOES] = anteriores + [item]
     return item
