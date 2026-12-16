@@ -60,6 +60,13 @@ class EtapaEntrada(ModeloEstrito):
         return self
 
 
+class MedicaoFerramenta(ModeloEstrito):
+    duracao_ms: Annotated[int, Field(strict=True, ge=0)]
+    tentativas: Annotated[int, Field(strict=True, ge=0)]
+    tokens_entrada: Annotated[int, Field(strict=True, ge=0)] | None = None
+    tokens_saida: Annotated[int, Field(strict=True, ge=0)] | None = None
+
+
 class DetalhesAuditoria(ModeloEstrito):
     execucao_id: Referencia
     etapa: NomeTecnico
@@ -73,7 +80,8 @@ class DetalhesAuditoria(ModeloEstrito):
     relatorio_versao: Versao | None
     duracao_ms: Annotated[int, Field(strict=True, ge=0)]
     resultado: Literal["concluida", "falha"]
-    erro_codigo: Literal["FALHA_ETAPA"] | None
+    erro_codigo: Literal["FALHA_ETAPA", "LIMITE_EXECUCAO", "INTEGRACAO_PENDENTE", "FALHA_FERRAMENTA"] | None
+    medicao: MedicaoFerramenta | None = None
 
     @model_validator(mode="after")
     def coerencia(self) -> Self:
@@ -126,11 +134,11 @@ class ServicoAuditoria:
             if session.get(VersaoGerencial, (entrada.relatorio_id, entrada.relatorio_versao)) is None:
                 raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
 
-    def _registrar(self, session, entrada, digest, duracao, resultado):
+    def _registrar(self, session, entrada, digest, duracao, resultado, *, medicao=None, erro_codigo=None):
         detalhes = DetalhesAuditoria(
             **entrada.model_dump(exclude={"protocolo", "ator_id"}),
             payload_sha256=digest, duracao_ms=duracao, resultado=resultado,
-            erro_codigo="FALHA_ETAPA" if resultado == "falha" else None,
+            erro_codigo=erro_codigo, medicao=medicao,
         )
         row = Evento(protocolo=entrada.protocolo, ator_id=entrada.ator_id,
                      tipo=TIPO_EVENTO, instante=agora(), detalhes=detalhes.model_dump(mode="json"))
@@ -138,7 +146,7 @@ class ServicoAuditoria:
         session.flush()
         return row.id
 
-    def _registrar_falha(self, entrada, digest, inicio):
+    def _registrar_falha(self, entrada, digest, inicio, *, medicao=None, erro_codigo="FALHA_ETAPA"):
         with self.database.transaction() as session:
             self._contexto(session, entrada, exigir_relatorio=False)
             registros = self._eventos_etapa(session, entrada)
@@ -148,17 +156,34 @@ class ServicoAuditoria:
                 # Outro concorrente concluiu no intervalo apos nosso rollback.
                 # Nao cria falha posterior que obscureceria esse checkpoint.
                 return ResultadoEtapa(concluida.id, entrada.execucao_id, entrada.etapa, True)
-            self._registrar(session, entrada, digest, int((monotonic() - inicio) * 1000), "falha")
+            self._registrar(session, entrada, digest, int((monotonic() - inicio) * 1000), "falha",
+                            medicao=medicao, erro_codigo=erro_codigo)
         return None
 
-    def executar_etapa(self, entrada: EtapaEntrada, efeito_sql):
+    @staticmethod
+    def _digest(entrada):
+        return sha256(canonico(entrada.model_dump(mode="json")).encode("utf-8")).hexdigest()
+
+    def concluida(self, entrada: EtapaEntrada) -> bool:
+        """Permite pular uma ferramenta de leitura cujo resultado já foi persistido."""
+        with self.database.session() as session:
+            registros = self._eventos_etapa(session, entrada)
+            self._conferir(registros, self._digest(entrada))
+            return any(r.detalhes["resultado"] == "concluida" for r in registros)
+
+    def falha_ferramenta(self, entrada: EtapaEntrada, medicao: MedicaoFerramenta, codigo):
+        """Registra falha antes do efeito SQL, com código fixo e sem entrada privada."""
+        return self._registrar_falha(entrada, self._digest(entrada), monotonic(),
+                                     medicao=medicao, erro_codigo=codigo)
+
+    def executar_etapa(self, entrada: EtapaEntrada, efeito_sql, *, medicao=None):
         """Efeito deve usar somente a Session recebida, sem commit/rollback ou I/O.
 
         O retorno do callback e ignorado: nenhum resultado/payload e serializado
         no log. entrada_sha256 deve identificar a entrada real no chamador.
         """
         entrada = EtapaEntrada.model_validate(entrada.model_dump() if isinstance(entrada, EtapaEntrada) else entrada)
-        digest = sha256(canonico(entrada.model_dump(mode="json")).encode("utf-8")).hexdigest()
+        digest = self._digest(entrada)
         inicio = monotonic()
         try:
             with self.database.transaction() as session:
@@ -196,12 +221,13 @@ class ServicoAuditoria:
                         # Com os guards removidos, fecha/reverte a conexao caso
                         # SQLAlchemy tenha desassociado a RootTransaction.
                         session.invalidate()
-                event_id = self._registrar(session, entrada, digest, int((monotonic() - inicio) * 1000), "concluida")
+                event_id = self._registrar(session, entrada, digest, int((monotonic() - inicio) * 1000),
+                                           "concluida", medicao=medicao)
                 return ResultadoEtapa(event_id, entrada.execucao_id, entrada.etapa, False)
         except _FalhaCallback:
             # A transacao anterior ja foi revertida. A falha nao e checkpoint de
             # sucesso, portanto um reenvio pode executar esta etapa novamente.
-            concluida = self._registrar_falha(entrada, digest, inicio)
+            concluida = self._registrar_falha(entrada, digest, inicio, medicao=medicao)
             if concluida is not None:
                 return concluida
             raise FalhaEtapa("Etapa revertida; reenvie a mesma entrada para retomar") from None
