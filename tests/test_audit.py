@@ -281,11 +281,11 @@ class AuditTests(unittest.TestCase):
     def test_sucesso_concorrente_entre_rollback_e_log_falha_preserva_estado_concluido(self):
         rollback_concluido, segunda_concluida = Event(), Event()
         original = self.srv._registrar_falha
-        def aguardar(entrada, digest, inicio):
+        def aguardar(entrada, digest, inicio, **medicao):
             rollback_concluido.set()
             if not segunda_concluida.wait(timeout=10):
                 raise RuntimeError("Concorrente nao concluiu")
-            return original(entrada, digest, inicio)
+            return original(entrada, digest, inicio, **medicao)
         def falhar(session):
             self.incrementar(session)
             session.flush()
