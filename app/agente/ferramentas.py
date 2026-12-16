@@ -24,7 +24,7 @@ from app.indicators.sqlite import ler_painel
 from app.operational.auth import AcessoRecusado, Actor, autenticar
 from app.operational.files import ArquivoInvalido, ArquivosPrivados
 from app.operational.permissions import autorizar_solicitacao
-from app.persistence.database import Database, DatabaseError
+from app.persistence.database import Database, DatabaseBusy, DatabaseError
 from app.persistence.models import Anexo
 from app.persistence.repository import PermissaoPersistencia, RepositorioOperacional
 from app.services.documentos.adaptadores import adaptar_anexo
@@ -221,6 +221,9 @@ def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerrame
     except HistoricoInsuficiente as erro:
         status, codigo = 409, ErroCodigo.EXTRACAO_INCOMPLETA
         mensagem = "Indicadores não calculados: " + erro.codigo
+    except DatabaseBusy:
+        status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "O serviço operacional está ocupado."
+        detalhes = [{"local": ["banco"], "tipo": "banco_ocupado", "mensagem": "A operação pode ser repetida."}]
     except DatabaseError:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "O serviço operacional não está disponível."
     except Exception as erro:

@@ -1,9 +1,11 @@
 """Coordena o processamento de uma versão já registrada e prepara revisão humana."""
 
+from dataclasses import asdict
+import logging
 from typing import Annotated, Self
 from uuid import uuid4
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import select
 
 from app.agente import Contexto, executar
@@ -12,12 +14,17 @@ from app.contracts.v1.enums import Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, agora
+from .audit import Referencia
 from .auth import AcessoRecusado, autenticar
+from .limites_workflow import FalhaTransitoria, LimitesWorkflow, OrcamentoWorkflow
 from .permissions import autorizar_solicitacao
 from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS
 
 
 OPERACAO = "ia07_atendimento"
+AUDITORIA_TENTATIVA = "auditoria_tentativa_workflow"
+IDS_FONTES = TypeAdapter(list[Referencia])
+LOG = logging.getLogger(__name__)
 
 
 class AtendimentoRegistrado(ModeloEstrito):
@@ -52,6 +59,8 @@ class FalhaFerramenta(RuntimeError):
 def _chamar(nome, argumentos, contexto):
     resposta = executar(nome, argumentos, contexto)
     if resposta.erro is not None:
+        if resposta.status == 503 and any(d.tipo == "banco_ocupado" for d in resposta.erro.detalhes):
+            raise FalhaTransitoria("banco_ocupado")
         raise FalhaFerramenta(resposta)
     return resposta.dados
 
@@ -70,7 +79,7 @@ def _conferir_pedido(session, pedido, evento):
         raise ConflitoPersistencia("O complemento exige um anexo posterior à pendência.")
 
 
-def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado) -> AtendimentoEncaminhado:
+def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, limites=None) -> AtendimentoEncaminhado:
     """Recebe contexto montado no servidor. Grava extrações, minuta e recibo atomicamente."""
     db = contexto.database
     pessoa = autenticar(db, contexto.credencial)
@@ -79,6 +88,23 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado) -> A
 
     def autorizar(session):
         return autorizar_solicitacao(session, pessoa, evento.protocolo)
+
+    def registrar_tentativa(medicao, valor):
+        try:
+            fontes = IDS_FONTES.validate_python(sorted({f.id for f in getattr(valor, "fontes", ())}))
+        except ValidationError:
+            fontes = []
+            LOG.warning("IDs de fontes omitidos do registro da execução %s.", contexto.correlacao_id)
+        with db.transaction() as session:
+            autorizar(session)
+            repo._evento(session, AUDITORIA_TENTATIVA, protocolo=evento.protocolo, ator_id=pessoa.id,
+                         detalhes={**asdict(medicao), "execucao_id": str(contexto.correlacao_id), "fontes_ids": fontes,
+                                   "modelo": None, "versao_prompt": None, "tokens_consumidos": None})
+
+    orcamento = OrcamentoWorkflow(limites or LimitesWorkflow.do_ambiente(), observar=registrar_tentativa)
+
+    def consultar(nome, argumentos):
+        return orcamento.chamar(nome, lambda _: _chamar(nome, argumentos, contexto), idempotente=True)
 
     with db.session() as session:
         pedido = autorizar(session)
@@ -100,12 +126,12 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado) -> A
     # Chamadas externas ou OCR ficam fora da transação SQLite. Nenhum efeito é publicado aqui.
     if not repetida:
         if evento.pergunta_geral:
-            orientacao = _chamar("rag", {"pergunta": evento.pergunta_geral, "categoria": categoria,
-                                        "ano_letivo": ciclo}, contexto)
+            orientacao = consultar("rag", {"pergunta": evento.pergunta_geral, "categoria": categoria, "ano_letivo": ciclo})
         else:
-            extracoes = [prontas.get(i) or _chamar("extracao", {"anexo_id": i}, contexto) for i in evento.anexos]
+            extracoes = [prontas.get(i) or consultar("extracao", {"anexo_id": i}) for i in evento.anexos]
 
     def encaminhar(session):
+        orcamento.tempo_restante()
         pedido = autorizar(session)
         _conferir_pedido(session, pedido, evento)
         if pedido.situacao != Situacao.EM_PROCESSAMENTO:
@@ -130,6 +156,7 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado) -> A
                                                  for e in extracoes for campo in e.campos if campo.origem is not None],
                                    criada_em=agora(), revisao=None)
         processamento.salvar_minuta_na_sessao(session, minuta)
+        orcamento.tempo_restante()
         return {"protocolo": minuta.protocolo, "minuta_id": minuta.id, "versao_minuta": minuta.versao}, False
 
     resultado = repo._idempotente(pessoa.id, OPERACAO, evento.chave_idempotencia,
