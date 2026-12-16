@@ -19,6 +19,7 @@ from io import StringIO
 from pathlib import Path
 from shutil import copytree
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 
@@ -844,6 +845,37 @@ class TestBloqueiosAuditoria(BaseIndice):
                 indice.sincronizar([documento(b)])
         self.assertEqual(antes, self.registros(indice))
         self.assertEqual(1, len(indice._nomes()))
+
+    def test_limpeza_nao_apaga_pasta_uuid_estranha_ao_indice(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        alheia = self.pasta / "chroma" / str(uuid4())
+        alheia.mkdir()
+        arquivo = alheia / "marcador"
+        arquivo.write_bytes(b"fora do indice")
+        indice.sincronizar([documento(f)])
+        indice.reconstruir([documento(f)])
+        indice.expurgar()
+        self.assertEqual(b"fora do indice", arquivo.read_bytes())
+
+    def test_descarte_interrompido_remove_apenas_segmentos_da_geracao_anterior(self):
+        f = fonte()
+        indice = self.abrir(PoliticaFicticia(f))
+        indice.sincronizar([documento(f)])
+        pasta = self.pasta / "chroma"
+        anteriores = {p for p in pasta.iterdir() if p.is_dir()}
+        self.assertTrue(anteriores)
+        with patch("app.services.indice.indice.shutil.rmtree", side_effect=OSError("ocupado")):
+            indice.reconstruir([documento(f)])
+        self.assertTrue((pasta / "descarte_pendente.json").is_file())
+        alheia = pasta / str(uuid4())
+        alheia.mkdir()
+        indice.expurgar()
+        self.assertTrue(alheia.is_dir())
+        self.assertFalse((pasta / "descarte_pendente.json").exists())
+        self.assertFalse(any(p.exists() for p in anteriores))
+        self.assertEqual({f.id}, self.ids_fontes(indice))
 
     def test_geracoes_substituidas_nao_deixam_vetores_no_disco(self):
         f = fonte()
