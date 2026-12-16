@@ -6,6 +6,7 @@ from typing import Protocol
 
 from app.contracts.v1.enums import Categoria, EstadoFonte
 from app.contracts.v1.models import RespostaRAGV1
+from app.services.indice.embeddings import conferir_prazo
 from app.services.indice.indice import IndiceAcervo
 
 
@@ -52,6 +53,13 @@ class OrientacaoRAG:
         self.indice = indice
 
     def responder(self, entrada: Pergunta) -> RespostaRAGV1:
+        return self._responder(entrada, prazo=None)
+
+    def responder_com_prazo(self, entrada: Pergunta, prazo: float) -> RespostaRAGV1:
+        return self._responder(entrada, prazo=prazo)
+
+    def _responder(self, entrada: Pergunta, *, prazo: float | None) -> RespostaRAGV1:
+        conferir_prazo(prazo)
         pergunta = _normalizar(entrada.pergunta)
         ano = entrada.ano_letivo
         anos = {int(valor) for valor in ANO.findall(pergunta)}
@@ -65,9 +73,11 @@ class OrientacaoRAG:
 
         recorte = {"servico": entrada.categoria, "ano_letivo": ano}
         assinatura = self.indice.assinatura_cache(**recorte)
-        trechos = self.indice.buscar(" ".join(sorted(termos)), **recorte, top_k=12)
+        trechos = self.indice.buscar(" ".join(sorted(termos)), **recorte, top_k=12, prazo=prazo)
         resposta = self._compor(trechos, termos, ano)
-        if assinatura != self.indice.assinatura_cache(**recorte):
+        atual = self.indice.assinatura_cache(**recorte)
+        conferir_prazo(prazo)
+        if assinatura != atual:
             return _limitacao(ano, "O acervo mudou durante a consulta. Refaça a pergunta ou solicite revisão humana.")
         return resposta
 

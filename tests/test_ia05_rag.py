@@ -1,6 +1,7 @@
 """IA05 com ChromaDB real e fontes de teste QA01, sem acesso a provedor remoto."""
 
 import json
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -34,6 +35,16 @@ class TestOrientacaoRAG(BaseIndice):
         self.assertFalse(resposta.requer_revisao)
         self.assertEqual([("QA-FONTE-01", "qa01-0.1", "p. 1")],
                          [(f.id, f.versao, f.localizador) for f in resposta.fontes])
+
+    def test_prazo_do_workflow_chega_ao_provedor_do_indice(self):
+        self.preparar(1)
+        entrada = SimpleNamespace(pergunta="Qual é o valor de QA-COR em 2027?", categoria=Categoria.SED10,
+                                  ano_letivo=2027)
+        prazo = monotonic() + 10
+        with patch.object(self.provedor, "gerar", wraps=self.provedor.gerar) as gerar:
+            resposta = self.rag.responder_com_prazo(entrada, prazo)
+            self.assertEqual(prazo, gerar.call_args.kwargs["prazo"])
+        self.assertEqual("fundamentada", resposta.resultado)
 
     def test_qa_c13_abstem_sem_evidencia_e_com_fonte_retirada(self):
         self.preparar(1, 4)

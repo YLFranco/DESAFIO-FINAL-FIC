@@ -1172,6 +1172,22 @@ class TestEmbeddingOpenAI(unittest.TestCase):
             self.assertEqual(total, len(self.pedidos))
             self.assertNotIn("chave-ficticia", str(erro.exception))
 
+    def test_http_usa_o_tempo_restante_e_nao_agenda_retry_fora_do_prazo(self):
+        limites = []
+
+        def responder(pedido):
+            limites.append(pedido.extensions["timeout"])
+            return httpx.Response(429)
+
+        provedor = EmbeddingOpenAI(dimensao=2, espera_s=2.0, transporte=httpx.MockTransport(responder))
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "chave-ficticia"}), patch.object(
+            embeddings.time, "monotonic", return_value=10.0
+        ), patch.object(embeddings.time, "sleep") as dormir:
+            with self.assertRaises(TimeoutError):
+                provedor.gerar(["pergunta fictícia"], prazo=10.5)
+            dormir.assert_not_called()
+        self.assertEqual([{"connect": 0.5, "read": 0.5, "write": 0.5, "pool": 0.5}], limites)
+
     def test_resposta_invalida_e_falta_de_chave(self):
         for r in (self.ok([1.0, 0.0], [1.0, 0.0]), self.ok([1.0]), httpx.Response(200, text="x"),
                   httpx.Response(200, json=[])):

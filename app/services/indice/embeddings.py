@@ -54,6 +54,11 @@ class _Envio:
             envio.close()
 
 
+def conferir_prazo(prazo):
+    if prazo is not None and time.monotonic() >= prazo:
+        raise TimeoutError("Prazo da consulta ao acervo excedido.")
+
+
 class EmbeddingOpenAI:
     """POST /v1/embeddings com timeout e no máximo uma nova tentativa em falha transitória."""
 
@@ -66,7 +71,14 @@ class EmbeddingOpenAI:
         self.tokens_usados = 0
         self._transporte = transporte
 
-    def _chamar(self, cliente, textos, autorizar):
+    def _timeout(self, prazo):
+        conferir_prazo(prazo)
+        segundos = self.timeout_s if prazo is None else min(self.timeout_s, prazo - time.monotonic())
+        if segundos <= 0:
+            raise TimeoutError("Prazo da consulta ao acervo excedido.")
+        return httpx.Timeout(segundos, write=min(segundos, LIMITE_ENVIO_S))
+
+    def _chamar(self, cliente, textos, autorizar, prazo):
         corpo = json.dumps({"model": self.modelo, "input": textos, "dimensions": self.dimensao},
                            ensure_ascii=False).encode()
         cabecalhos = {"Content-Type": "application/json", "Content-Length": str(len(corpo))}
@@ -76,8 +88,9 @@ class EmbeddingOpenAI:
                 # Recusa a tentativa antes de abrir conexão; o envio confere de novo, com a trava retida.
                 with autorizar():
                     pass
-                resposta = cliente.post(ENDPOINT, content=envio, headers=cabecalhos)
+                resposta = cliente.post(ENDPOINT, content=envio, headers=cabecalhos, timeout=self._timeout(prazo))
             except httpx.TimeoutException:
+                conferir_prazo(prazo)
                 if ultima:
                     raise ErroEmbedding("Tempo limite do provedor de embedding excedido.") from None
                 continue
@@ -85,10 +98,13 @@ class EmbeddingOpenAI:
                 raise ErroEmbedding("Falha de conexão com o provedor de embedding.") from None
             finally:
                 envio.fechar()
+            conferir_prazo(prazo)
             codigo = resposta.status_code
             if codigo == 200:
                 return self._vetores(resposta, len(textos))
             if (codigo == 429 or codigo >= 500) and not ultima:
+                if prazo is not None and prazo - time.monotonic() <= self.espera_s:
+                    raise TimeoutError("Prazo insuficiente para uma nova tentativa de embedding.")
                 time.sleep(self.espera_s)
                 continue
             raise ErroEmbedding(f"O provedor de embedding recusou a requisição (HTTP {codigo}).")
@@ -107,16 +123,16 @@ class EmbeddingOpenAI:
             raise ErroEmbedding("O provedor devolveu quantidade ou dimensão de vetores inesperada.")
         return [_normalizar(v) for v in vetores]
 
-    def gerar(self, textos, *, autorizar=nullcontext):
+    def gerar(self, textos, *, autorizar=nullcontext, prazo=None):
+        conferir_prazo(prazo)
         chave = os.getenv("OPENAI_API_KEY", "").strip()
         if not chave:
             raise ErroEmbedding("OPENAI_API_KEY não configurada.")
         vetores = []
-        limites = httpx.Timeout(self.timeout_s, write=min(self.timeout_s, LIMITE_ENVIO_S))
-        with httpx.Client(timeout=limites, transport=self._transporte,
+        with httpx.Client(transport=self._transporte,
                           headers={"Authorization": f"Bearer {chave}"}) as cliente:
             for i in range(0, len(textos), self.lote):
-                vetores.extend(self._chamar(cliente, textos[i:i + self.lote], autorizar))
+                vetores.extend(self._chamar(cliente, textos[i:i + self.lote], autorizar, prazo))
         return vetores
 
 
@@ -129,10 +145,12 @@ class EmbeddingSimulado:
     def __init__(self, dimensao=256):
         self.dimensao = dimensao
 
-    def gerar(self, textos, *, autorizar=nullcontext):
+    def gerar(self, textos, *, autorizar=nullcontext, prazo=None):
+        conferir_prazo(prazo)
         with autorizar():
             vetores = []
             for texto in textos:
+                conferir_prazo(prazo)
                 base = "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
                 vetor = [0.0] * self.dimensao
                 for palavra in re.findall(r"\w{3,}", base):

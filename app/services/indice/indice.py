@@ -25,6 +25,7 @@ from app.contracts.v1.enums import Categoria
 from app.services.documentos.modelos import ModeloInterno
 
 from .chunking import SOBREPOSICAO, TAMANHO, dividir
+from .embeddings import conferir_prazo
 from .modelos import (DocumentoFonte, ErroAutorizacao, ErroIndice, FonteAutorizada, IndiceDesatualizado,
                       IndiceIndisponivel, Politica, TrechoRecuperado, fonte_v1)
 from .revogacoes import MarcoRevogacoes, Revogacoes, gravar_json_atomico, trava
@@ -442,12 +443,14 @@ class IndiceAcervo:
         total = len(colecao.get(where=filtro, limit=limite, include=[])["ids"])
         return (colecao, fontes, filtro, total) if total else None
 
-    def buscar(self, consulta: str, *, servico, ano_letivo: int | None, top_k: int = 4) -> list[TrechoRecuperado]:
+    def buscar(self, consulta: str, *, servico, ano_letivo: int | None, top_k: int = 4,
+               prazo: float | None = None) -> list[TrechoRecuperado]:
         """Trechos mais próximos no recorte autorizado, com nova conferência após o embedding."""
         if not consulta.strip():
             raise ValueError("A consulta está vazia.")
         if type(top_k) is not int or not 1 <= top_k <= 50:
             raise ValueError("top_k precisa ficar entre 1 e 50.")
+        conferir_prazo(prazo)
         with self.revogacoes.travada():
             if self._recorte(servico, ano_letivo, 1) is None:
                 return []
@@ -455,21 +458,25 @@ class IndiceAcervo:
         @contextmanager
         def autorizar():
             with self.revogacoes.travada():
+                conferir_prazo(prazo)
                 if self._recorte(servico, ano_letivo, 1) is None:
                     raise _RecorteVazio
                 yield
 
         try:
-            vetores = self.provedor.gerar([consulta], autorizar=autorizar)
+            opcoes = {"prazo": prazo} if prazo is not None else {}
+            vetores = self.provedor.gerar([consulta], autorizar=autorizar, **opcoes)
         except _RecorteVazio:
             return []
         with self.revogacoes.travada():
+            conferir_prazo(prazo)
             recorte = self._recorte(servico, ano_letivo, top_k)
             if recorte is None:
                 return []
             colecao, fontes, filtro, total = recorte
             resposta = colecao.query(query_embeddings=vetores, n_results=total, where=filtro,
                                      include=["documents", "metadatas", "distances"])
+            conferir_prazo(prazo)
             return [TrechoRecuperado(
                         trecho_id=i, texto=texto, fonte=fonte_v1(fontes[m["fonte_chave"]], m["localizador"]),
                         sha256=m["sha256"], secao=m["secao"] or None, pagina=m["pagina"], pagina_final=m["pagina_final"],
