@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import Field, StringConstraints, model_validator
 
 from app.contracts.v1.base import (
-    AnoLetivo, Contagem, DataHora, Identificador, ModeloEstrito, Protocolo, Texto,
+    AnoLetivo, Contagem, DataHora, Identificador, ModeloEstrito, Protocolo, Texto, Versao,
 )
 from app.contracts.v1.enums import Categoria, EstadoCampo, FormatoEntrada, Situacao
 from app.contracts.v1.models import DetalheErroV1, ErroV1, ExtracaoV1, IndicadoresV1, RecorteV1, RespostaRAGV1
@@ -75,12 +75,38 @@ class ConectorRAG(Protocol):
     def responder(self, pergunta: PerguntaRAG) -> RespostaRAGV1: ...
 
 
+# Estes dois modelos também aparecem no OpenAPI da IA07. Um docstring mudaria o contrato exportado.
+class AtendimentoRegistrado(ModeloEstrito):
+    # Versão de um pedido já registrado. Não leva decisão, texto da minuta nem identidade.
+    protocolo: Protocolo
+    versao_solicitacao: Versao
+    chave_idempotencia: Identificador
+    anexos: list[Identificador] = Field(default_factory=list, max_length=8)
+    pergunta_geral: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1,
+                                                     max_length=2000)] | None = None
+
+    @model_validator(mode="after")
+    def conferir_caminho(self) -> Self:
+        if len(set(self.anexos)) != len(self.anexos) or bool(self.anexos) == bool(self.pergunta_geral):
+            raise ValueError("Informe anexos distintos ou uma pergunta geral para o atendimento.")
+        return self
+
+
+class AtendimentoEncaminhado(ModeloEstrito):
+    # Recibo da minuta que aguarda decisão humana.
+    protocolo: Protocolo
+    minuta_id: Identificador
+    versao_minuta: Versao
+    repetida: bool
+
+
 class RespostaFerramenta(ModeloEstrito):
     """Envelope único. `status` segue os códigos HTTP das rotas equivalentes."""
 
     ferramenta: Texto | None = Field(description="null quando o nome pedido não existe.")
     status: int
-    dados: ResumoSolicitacao | ResultadoValidacao | ExtracaoV1 | IndicadoresV1 | RespostaRAGV1 | None = None
+    dados: (ResumoSolicitacao | ResultadoValidacao | ExtracaoV1 | IndicadoresV1 | RespostaRAGV1
+            | AtendimentoEncaminhado | None) = None
     erro: ErroV1 | None = None
     correlacao_id: UUID
 
