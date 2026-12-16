@@ -109,8 +109,8 @@ class ClienteAPI:
         except OSError:
             raise FalhaConexao("A conexão com a API foi interrompida. Tente novamente.") from None
 
-    def _objeto(self, pedido: Request, *, protegido: bool = False) -> dict:
-        corpo = self._ler(pedido, protegido=protegido)
+    def _objeto(self, pedido: Request, *, protegido: bool = False, status_esperado: int | None = None) -> dict:
+        corpo = self._ler(pedido, protegido=protegido, status_esperado=status_esperado)
         try:
             dados = json.loads(corpo)
         except (ValueError, UnicodeDecodeError):
@@ -125,6 +125,14 @@ class ClienteAPI:
             cabecalhos["Authorization"] = f"Bearer {token.get_secret_value()}"
         pedido = Request(self.base_url + caminho, headers=cabecalhos)
         return self._objeto(pedido, protegido=token is not None)
+
+    def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr, status_esperado: int) -> dict:
+        pedido = Request(
+            self.base_url + caminho, data=json.dumps(dados).encode("utf-8"), method="POST",
+            headers={"Accept": "application/json", "Content-Type": "application/json",
+                     "Authorization": f"Bearer {token.get_secret_value()}"},
+        )
+        return self._objeto(pedido, protegido=True, status_esperado=status_esperado)
 
     def estado(self) -> EstadoAPI:
         try:
