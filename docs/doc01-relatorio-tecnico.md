@@ -75,6 +75,12 @@ O processamento real exercitado nesta rodada inclui OCR local em português, lei
 
 Para a avaliação integrada, vincule cada medição ao caso, ao commit, ao identificador de execução e às versões de dados, modelo e prompt. Registre duração do workflow e de suas etapas, tentativas, chamadas, tokens de entrada/saída quando disponíveis e valor cobrado com moeda e período de referência. Registre uma medição ausente como “não medido”. [IA08 #24](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/24) · [IA10 #30](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/30)
 
+### Reprodução independente
+
+André reproduziu o roteiro do PR #61 em uma cópia limpa do commit `9130de3d5d130e7554d526b0ea1a5859a35c27ea`. Em um contêiner Linux, passaram 566 testes em 36,616 s, seis verificações QA01, a conferência dos 13 contratos e a validação estrutural do acervo. No Windows com Chrome, conferiu conexão com a API, navegação por teclado com foco visível e retorno à tela Entrar. As jornadas manuais usaram os perfis fictícios.
+
+No Windows com pasta temporária curta, a suíte teve 559 testes aprovados, seis ignorados (cinco de OCR e um de link simbólico) e um erro de permissão na criação de link simbólico (WinError 1314). A reprodução completa da suíte foi feita no Linux. Os downloads, o reinício e a jornada implantada seguem na validação da #32. [Parecer de reprodução](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/61#pullrequestreview-6376092341)
+
 ## Limites, riscos e aceite restante
 
 | Risco ou lacuna | Controle e evidência esperada |
@@ -84,4 +90,4 @@ Para a avaliação integrada, vincule cada medição ao caso, ao commit, ao iden
 | Reenvio após falha ou perda de dados em reinício | Conferir os identificadores, o hash e a versão, o limite de tentativas e os efeitos já gravados. Restauração e recuperação no ambiente implantado seguem no [aceite #32](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/32). |
 | Expor originais, dados pessoais ou credenciais nas evidências | Usar dados QA, verificar o conteúdo de capturas e logs e preservar os conteúdos privados em seus ambientes de acesso autorizado. |
 
-A conclusão da [DOC01 #33](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/33) requer a reprodução do roteiro por outro integrante e o registro da homologação da #32. A ficha de reprodução identifica cada caso como aprovado, falhou, não executado ou limitação. [Roteiro e ficha](doc01-roteiro-demonstracao.md)
+O PR #61 já registra a reprodução independente do roteiro local. A conclusão da [DOC01 #33](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/33) aguarda as evidências de homologação da #32 e a revisão final. A ficha de reprodução identifica cada caso como aprovado, falhou, não executado ou limitação. [Roteiro e ficha](doc01-roteiro-demonstracao.md)
