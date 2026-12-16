@@ -15,10 +15,11 @@ from typing import Protocol
 from uuid import uuid4
 import zipfile
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
-from app.contracts.v1 import SolicitacaoCriarV1, SolicitacaoV1
+from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Vinculo
+from ui.conexao import ClienteAPI, FalhaConexao
 
 # Limite acordado no prototipo (prototipo/app.js, etapa Documentos): 10 MB por arquivo.
 LIMITE_MB = 10
@@ -237,27 +238,90 @@ def preparar_anexos(
 
 
 class RegistroIndisponivel(Exception):
-    """A rota de registro de solicitacoes ainda nao existe na API."""
+    """A sessao de demonstracao pode somente preparar a previa."""
+
+
+IdentidadeAnexo = tuple[str, FormatoEntrada, str]
+
+
+def identidade_anexo(item: AnexoEnvio | AnexoV1) -> IdentidadeAnexo:
+    return item.nome_original, item.formato, item.sha256
+
+
+@dataclass(frozen=True)
+class ProgressoRegistro:
+    solicitacao: SolicitacaoV1
+    recebidos: tuple[AnexoV1, ...] = ()
+    pendentes: tuple[IdentidadeAnexo, ...] = ()
+    dispensados: tuple[IdentidadeAnexo, ...] = ()
+
+    def removidos(self, anexos: list[AnexoEnvio]) -> tuple[IdentidadeAnexo, ...]:
+        selecionados = {identidade_anexo(anexo) for anexo in anexos}
+        return tuple(chave for chave in self.pendentes if chave not in selecionados)
+
+
+class FalhaEnvioAnexo(Exception):
+    """O pedido foi registrado, mas a API ainda nao confirmou um arquivo."""
+
+    def __init__(self, progresso: ProgressoRegistro, anexo: AnexoEnvio, erro: FalhaConexao):
+        super().__init__(f"Envio de «{texto_seguro(anexo.nome_original)}» sem confirmação. {erro.texto()}")
+        self.progresso = progresso
 
 
 class RegistroSolicitacoes(Protocol):
-    def registrar(self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio]) -> SolicitacaoV1:
-        """Persiste na API e devolve a solicitacao confirmada, com protocolo."""
+    def registrar(
+        self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio], *,
+        anterior: ProgressoRegistro | None = None, confirmar_remocao: bool = False,
+    ) -> ProgressoRegistro:
+        """Persiste o pedido e os arquivos e devolve as confirmações da API."""
 
 
-class RegistroPendente:
-    """Ponto de integracao: substituir pela chamada real quando a #8 publicar a rota."""
+class RegistroDemo:
+    """A previa local nao grava solicitacao nem originais."""
 
-    def registrar(self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio]) -> SolicitacaoV1:
-        raise RegistroIndisponivel(
-            "A API ainda não oferece a rota de registro de solicitações (Issue #8). "
-            "Nada foi enviado nem gravado."
-        )
+    def registrar(
+        self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio], *,
+        anterior: ProgressoRegistro | None = None, confirmar_remocao: bool = False,
+    ) -> ProgressoRegistro:
+        raise RegistroIndisponivel("Perfil fictício de demonstração. Nenhum dado foi enviado à API.")
 
 
-def criar_registro(config, cliente) -> RegistroSolicitacoes:
-    """Fabrica usada pela tela; os testes a substituem para simular a API."""
-    return RegistroPendente()
+class RegistroAPI:
+    def __init__(self, cliente: ClienteAPI, token: SecretStr):
+        self.cliente = cliente
+        self.token = token
+
+    def registrar(
+        self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio], *,
+        anterior: ProgressoRegistro | None = None, confirmar_remocao: bool = False,
+    ) -> ProgressoRegistro:
+        if anterior is None:
+            resposta = self.cliente.enviar_json(
+                "/api/v1/solicitacoes", solicitacao.model_dump(mode="json"), token=self.token, status_esperado=200,
+            )
+            anterior = ProgressoRegistro(confirmar_registro(solicitacao, resposta))
+        confirmada = confirmar_registro(solicitacao, anterior.solicitacao)
+        removidos = anterior.removidos(anexos)
+        if removidos and not confirmar_remocao:
+            raise ValueError("Confirme a nova seleção para finalizar sem reenviar os arquivos removidos.")
+        recebidos = {identidade_anexo(item): item for item in anterior.recebidos}
+        selecionados = {identidade_anexo(anexo): anexo for anexo in anexos}
+        pendentes = {chave: anexo for chave, anexo in selecionados.items() if chave not in recebidos}
+        dispensados = tuple(dict.fromkeys(
+            chave for chave in (*anterior.dispensados, *removidos) if chave not in selecionados
+        ))
+        for chave, anexo in list(pendentes.items()):
+            try:
+                recebidos[chave] = self.cliente.enviar_anexo(confirmada.protocolo, anexo, token=self.token)
+            except FalhaConexao as erro:
+                progresso = ProgressoRegistro(confirmada, tuple(recebidos.values()), tuple(pendentes), dispensados)
+                raise FalhaEnvioAnexo(progresso, anexo, erro) from None
+            del pendentes[chave]
+        return ProgressoRegistro(confirmada, tuple(recebidos.values()), dispensados=dispensados)
+
+
+def criar_registro(config, cliente: ClienteAPI, *, token: SecretStr | None = None) -> RegistroSolicitacoes:
+    return RegistroDemo() if token is None else RegistroAPI(cliente, token)
 
 
 def confirmar_registro(enviada: SolicitacaoCriarV1, resposta: object) -> SolicitacaoV1:
