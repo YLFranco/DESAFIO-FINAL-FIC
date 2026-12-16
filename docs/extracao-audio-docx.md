@@ -174,6 +174,16 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   **Resultado em 15/12/2026: reprovado nas duas execuções com `whisper-1`.** Detalhes em `evidencias/IA03/execucao.md`, seções 6 e 8. O critério não foi afrouxado e o gabarito
   não foi enviado como `prompt`. O teste agora registra texto, segmentos, métricas e parâmetros antes das asserções.
 
+- **Real controlado (QA-ENT-12)**. A QA01 aprova o SHA-256 do WAV após conferir a procedência e receber duas escutas independentes. Cada pessoa ouve o mesmo arquivo sem conhecer a frase e registra o que entendeu. A evidência vincula as escutas ao hash. A IA03 inclui o hash aprovado em `FIXTURES_FICTICIAS` e atualiza a lista esperada em `test_registro_do_servidor_corresponde_a_fixture`. [Decisão da QA01 na #12](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7761391990)
+
+  Com `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias`, credencial autorizada em `OPENAI_API_KEY` e SDK instalado, rode somente o ensaio complementar no commit candidato ao merge.
+
+  ```sh
+  python -m unittest -v tests.test_ia03_audio.TestQAENT12Real
+  ```
+
+  O teste é ignorado enquanto o SHA-256 observado estiver fora do registro. Quando autorizado, faz uma tentativa com o adaptador `whisper-1` e registra o hash, os diagnósticos, o texto e os segmentos mesmo se o resultado reprovar. Exige os dois conceitos de `QA-EXP-12` na mesma transcrição, campos em `a_confirmar` ligados aos intervalos do anexo e ausência de identificação do estudante. Registre o resultado em `evidencias/IA03/execucao.md` junto ao commit do ensaio.
+
 - **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
   armazenamento privado reais em diretório temporário, com as fixtures QA-ENT-02 e QA-ENT-05. O provedor é simulado e a
   construção do cliente real da OpenAI derruba o teste. A sequência autorizar, conferir, extrair e gravar é composta pelo próprio
