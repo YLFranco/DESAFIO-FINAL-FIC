@@ -8,6 +8,7 @@ services:
     environment:
       EDUORIENTA_APP_ENV: ${APP_ENV:?ambiente obrigatorio}
       EDUORIENTA_APP_COMMIT: ${APP_COMMIT:?commit obrigatorio}
+      EDUORIENTA_N8N_CHAVE_API: ${EDUORIENTA_N8N_CHAVE_API:-}
     ports:
       - "127.0.0.1:${API_PORT:?porta obrigatoria}:8000"
     volumes:

@@ -12,7 +12,7 @@ from app.contracts.v1.enums import Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, agora
-from .auth import AcessoRecusado, autenticar
+from .auth import AcessoRecusado
 from .permissions import autorizar_solicitacao
 from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS
 
@@ -73,12 +73,12 @@ def _conferir_pedido(session, pedido, evento):
 def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado) -> AtendimentoEncaminhado:
     """Recebe contexto montado no servidor. Grava extrações, minuta e recibo atomicamente."""
     db = contexto.database
-    pessoa = autenticar(db, contexto.credencial)
+    pessoa = contexto.autenticar()
     repo = RepositorioOperacional(db)
     processamento = ServicoProcessamento(db)
 
     def autorizar(session):
-        return autorizar_solicitacao(session, pessoa, evento.protocolo)
+        return autorizar_solicitacao(session, contexto.autenticar_em(session), evento.protocolo)
 
     with db.session() as session:
         pedido = autorizar(session)

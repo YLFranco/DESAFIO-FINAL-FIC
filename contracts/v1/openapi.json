@@ -69,6 +69,90 @@
         "title": "AnexoV1",
         "type": "object"
       },
+      "AtendimentoEncaminhado": {
+        "additionalProperties": false,
+        "properties": {
+          "minuta_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Minuta Id",
+            "type": "string"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao_minuta": {
+            "minimum": 1.0,
+            "title": "Versao Minuta",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "minuta_id",
+          "versao_minuta",
+          "repetida"
+        ],
+        "title": "AtendimentoEncaminhado",
+        "type": "object"
+      },
+      "AtendimentoRegistrado": {
+        "additionalProperties": false,
+        "properties": {
+          "anexos": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Anexos",
+            "type": "array"
+          },
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "pergunta_geral": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pergunta Geral"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "versao_solicitacao": {
+            "minimum": 1.0,
+            "title": "Versao Solicitacao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "versao_solicitacao",
+          "chave_idempotencia"
+        ],
+        "title": "AtendimentoRegistrado",
+        "type": "object"
+      },
       "CampoExtraidoV1": {
         "additionalProperties": false,
         "properties": {
@@ -985,6 +1069,25 @@
         "title": "PendenciaMotivoV1",
         "type": "object"
       },
+      "ReciboWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "encaminhamento": {
+            "$ref": "#/components/schemas/AtendimentoEncaminhado"
+          },
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "encaminhamento"
+        ],
+        "title": "ReciboWorkflow",
+        "type": "object"
+      },
       "RecorteV1": {
         "additionalProperties": false,
         "properties": {
@@ -1038,6 +1141,21 @@
           "situacao"
         ],
         "title": "RecorteV1",
+        "type": "object"
+      },
+      "ReferenciaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaWorkflow",
         "type": "object"
       },
       "RelatorioGerencialV1": {
@@ -1728,6 +1846,13 @@
         ],
         "title": "VolumeDiaV1",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-EduOrienta-Workflow-Key",
+        "type": "apiKey"
       }
     }
   },
@@ -2463,6 +2588,52 @@
         "summary": "Visoes",
         "tags": [
           "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/atendimentos": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_atendimentos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaWorkflow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Atendimento por workflow"
         ]
       }
     },
@@ -3349,6 +3520,47 @@
         "summary": "Obter Resposta",
         "tags": [
           "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/workflows/atendimentos": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_atendimentos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtendimentoRegistrado"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Atendimento por workflow"
         ]
       }
     },

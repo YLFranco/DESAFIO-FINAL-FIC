@@ -21,7 +21,7 @@ from app.contracts.v1.models import AnexoV1, ErroV1, ExtracaoV1, IndicadoresV1, 
 from app.core.errors import validation_details
 from app.indicators.engine import HistoricoInsuficiente
 from app.indicators.sqlite import ler_painel
-from app.operational.auth import AcessoRecusado, Actor, autenticar
+from app.operational.auth import AcessoRecusado, Actor, autenticar_em_sessao, autenticar_referencia_em_sessao
 from app.operational.files import ArquivoInvalido, ArquivosPrivados
 from app.operational.permissions import autorizar_solicitacao
 from app.persistence.database import Database, DatabaseError
@@ -55,6 +55,16 @@ class Contexto:
     correlacao_id: UUID = field(default_factory=uuid4)
     extrair_docx: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
     extrair_audio: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
+    referencia_sessao: str | None = field(default=None, repr=False)
+
+    def autenticar_em(self, session) -> Actor:
+        if self.referencia_sessao is not None:
+            return autenticar_referencia_em_sessao(session, self.referencia_sessao)
+        return autenticar_em_sessao(session, self.credencial)
+
+    def autenticar(self) -> Actor:
+        with self.database.session() as session:
+            return self.autenticar_em(session)
 
 
 class Recusa(Exception):
@@ -187,7 +197,7 @@ def _detalhes_da_entrada(erro, contrato):
 
 
 def _despachar(nome, argumentos, contexto):
-    pessoa = autenticar(contexto.database, contexto.credencial)
+    pessoa = contexto.autenticar()
     if nome in PENDENTES:
         raise Recusa(503, ErroCodigo.ERRO_INTERNO, "Ferramenta prevista, ainda sem integração autorizada.")
     if nome is None:
