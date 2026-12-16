@@ -12,7 +12,7 @@ from unittest.mock import patch
 from openpyxl import Workbook
 from sqlalchemy import delete, func, select
 
-from app.agente import FERRAMENTAS, PENDENTES, Contexto, executar
+from app.agente import AtendimentoEncaminhado, FERRAMENTAS, Contexto, executar
 from app.agente.ferramentas import ETAPAS_INTERNAS
 from app.contracts.v1 import FonteV1, RespostaRAGV1, SolicitacaoCriarV1
 from app.contracts.v1.enums import FormatoEntrada, Perfil, Situacao
@@ -20,7 +20,7 @@ from app.operational import auth
 from app.operational.files import LIMITE_BYTES, ArquivosPrivados, guardar_anexo
 from app.persistence import Database
 from app.persistence.models import Evento, PapelUsuario, Solicitacao, Usuario, VinculoUsuario
-from app.persistence.repository import RepositorioOperacional
+from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional
 from app.services.estruturados import LimitesLeitura
 from ui.acompanhamento import ROTULO_SITUACAO
 
@@ -82,7 +82,7 @@ class FerramentasTests(unittest.TestCase):
     # Conjunto de ferramentas e identidade
 
     def test_conjunto_cobre_a_issue_sem_decisao_permissao_ou_busca_livre(self):
-        self.assertEqual(set(FERRAMENTAS) | PENDENTES,
+        self.assertEqual(set(FERRAMENTAS),
                          {"extracao", "validacao", "rag", "consulta_solicitacao", "indicadores", "encaminhamento"})
         for nome in ("revisar", "aprovar", "liberar", "transicionar", "provisionar", "buscar_web", "", None, ["rag"]):
             with self.subTest(nome=nome):
@@ -90,10 +90,51 @@ class FerramentasTests(unittest.TestCase):
                 self.recusada(resposta, 404, "ROTA_NAO_ENCONTRADA")
                 self.assertIsNone(resposta.ferramenta)
 
-    def test_pendentes_respondem_indisponivel(self):
-        for nome in PENDENTES:
-            with self.subTest(nome=nome):
-                self.recusada(self.chamar("R", nome, {}), 503, "ERRO_INTERNO")
+    # Encaminhamento: a operação da IA07 é montada pelo servidor
+
+    def encaminhar(self, pessoa, operacao=None, **extras):
+        argumentos = dict(protocolo=self.pedido.protocolo, versao_solicitacao=self.pedido.versao,
+                          chave_idempotencia="envio-1", pergunta_geral="Qual é a orientação geral?")
+        return self.chamar(pessoa, "encaminhamento", argumentos | extras, encaminhar=operacao)
+
+    def test_encaminhamento_sem_operacao_montada_informa_indisponibilidade(self):
+        self.recusada(self.encaminhar("A"), 503, "ERRO_INTERNO")
+
+    def test_encaminhamento_devolve_so_o_recibo_da_minuta_pendente(self):
+        recebidos = []
+
+        def operacao(contexto, entrada):
+            recebidos.append((contexto.credencial, entrada))
+            return AtendimentoEncaminhado(protocolo=entrada.protocolo, minuta_id="MIN-1", versao_minuta=1, repetida=False)
+
+        resposta = self.encaminhar("A", operacao)
+        self.assertEqual(200, resposta.status)
+        self.assertEqual({"protocolo", "minuta_id", "versao_minuta", "repetida"}, set(resposta.dados.model_dump()))
+        credencial, entrada = recebidos.pop()
+        self.assertEqual((self.tokens["A"], self.pedido.protocolo), (credencial, entrada.protocolo))
+
+    def test_encaminhamento_recusa_terceiro_perfil_e_entrada_fora_do_contrato_sem_executar(self):
+        def operacao(*_):
+            raise AssertionError("a operação não deveria executar")
+
+        self.recusada(self.encaminhar("B", operacao), 404, "VALIDACAO_CONTRATO")
+        for pessoa in ("G", "C"):
+            self.recusada(self.encaminhar(pessoa, operacao), 403, "VALIDACAO_CONTRATO")
+        self.recusada(self.encaminhar("sem-sessao", operacao), 401, "VALIDACAO_CONTRATO")
+        for extra in ({"decisao": "aprovar"}, {"texto": "Aprovado"}, {"titular_id": "B"}, {"pergunta_geral": None},
+                      {"anexos": ["ANX-1"]}):
+            with self.subTest(extra=extra):
+                self.recusada(self.encaminhar("A", operacao, **extra), 422, "VALIDACAO_CONTRATO")
+
+    def test_encaminhamento_com_versao_superada_ou_recibo_de_outro_pedido(self):
+        def superada(*_):
+            raise ConflitoPersistencia("Estado ou versão do atendimento mudou.")
+
+        def trocado(*_):
+            return AtendimentoEncaminhado(protocolo="LAB-EDU-9999", minuta_id="MIN-1", versao_minuta=1, repetida=False)
+
+        self.recusada(self.encaminhar("A", superada), 409, "VERSAO_DIVERGENTE")
+        self.recusada(self.encaminhar("A", trocado), 503, "ERRO_INTERNO")
 
     def test_identidade_ou_perfil_nos_argumentos_sao_recusados(self):
         for campo in ("usuario_id", "titular_id", "perfil", "perfis", "token", "ator"):
@@ -108,7 +149,9 @@ class FerramentasTests(unittest.TestCase):
         marcador = "MARCADOR-FICTICIO-000"
         casos = (("A", "consulta_solicitacao", {"protocolo": self.pedido.protocolo}), ("A", "validacao", {"anexo_id": "x"}),
                  ("G", "indicadores", RECORTE), ("A", "extracao", {"anexo_id": "x"}),
-                 ("A", "rag", dict(pergunta="?", categoria="SED10", ano_letivo=2027)))
+                 ("A", "rag", dict(pergunta="?", categoria="SED10", ano_letivo=2027)),
+                 ("A", "encaminhamento", dict(protocolo=self.pedido.protocolo, versao_solicitacao=1,
+                                              chave_idempotencia="envio", pergunta_geral="?")))
         self.assertEqual({ferramenta for _, ferramenta, _ in casos}, set(FERRAMENTAS))
         for pessoa, ferramenta, argumentos in casos:
             for chave in (marcador, 12345678900, (marcador,)):

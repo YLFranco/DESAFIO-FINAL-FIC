@@ -8,14 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Securi
 from fastapi.security import APIKeyHeader
 from sqlalchemy import select
 
-from app.agente import Contexto
+from app.agente import AtendimentoEncaminhado, AtendimentoRegistrado, Contexto, executar as executar_ferramenta
 from app.contracts.v1.base import HashSHA256, ModeloEstrito
 from app.operational.auth import referencia_sessao
 from app.operational.dependencies import database, token
 from app.persistence.models import Idempotencia
 from app.persistence.repository import RepositorioOperacional
-from .atendimento import (AtendimentoEncaminhado, AtendimentoRegistrado, FalhaFerramenta, _conferir_pedido,
-                          preparar_atendimento)
+from .atendimento import _conferir_pedido, preparar_atendimento
 from .permissions import autorizar_solicitacao
 
 
@@ -84,13 +83,12 @@ def build_workflow_router(conector_rag=None):
                 raise HTTPException(404, "Execução de atendimento inexistente.")
             registro = RegistroWorkflow.model_validate(row.resultado)
         contexto = Contexto(db, request.app.state.private_files, None, rag=conector_rag,
-                            correlacao_id=registro.execucao_id, referencia_sessao=registro.sessao)
-        try:
-            encaminhamento = preparar_atendimento(contexto, registro.evento)
-        except FalhaFerramenta as erro:
-            raise HTTPException(erro.status, detail={"codigo": erro.codigo,
-                                                     "mensagem": "O atendimento não foi concluído pela ferramenta."}) from None
+                            correlacao_id=registro.execucao_id, encaminhar=preparar_atendimento,
+                            referencia_sessao=registro.sessao)
+        resposta = executar_ferramenta("encaminhamento", registro.evento.model_dump(), contexto)
+        if resposta.erro is not None:
+            raise HTTPException(resposta.status, detail={"codigo": resposta.erro.codigo, "mensagem": resposta.erro.mensagem})
         response.headers["Cache-Control"] = "no-store"
-        return ReciboWorkflow(execucao_id=registro.execucao_id, encaminhamento=encaminhamento)
+        return ReciboWorkflow(execucao_id=registro.execucao_id, encaminhamento=resposta.dados)
 
     return router

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from sqlalchemy import func, select
 
-from app.agente import Contexto
+from app.agente import Contexto, executar
 from app.contracts.v1.enums import FormatoEntrada, Situacao
 from app.contracts.v1.models import RespostaRAGV1
 from app.operational.atendimento import AtendimentoRegistrado, preparar_atendimento
@@ -89,6 +89,32 @@ class TestAtendimento(unittest.TestCase):
         self.assertIsNone(self.dados.repo.obter_minuta(anterior.id, 2).revisao)
         with self.dados.db.session() as session:
             self.assertEqual(2, session.scalar(select(func.count()).select_from(Extracao)))
+
+    def test_ferramenta_da_ia06_encaminha_ate_a_fila_de_revisao(self):
+        anexo = self.anexar()
+        entrada = self.evento(anexos=[anexo.id]).model_dump()
+
+        def encaminhar(pessoa="A", **mudancas):
+            return executar("encaminhamento", {**entrada, **mudancas}, self.contexto(pessoa, encaminhar=preparar_atendimento))
+
+        self.assertEqual(404, encaminhar("B").status)
+        self.assertEqual(409, encaminhar(versao_solicitacao=entrada["versao_solicitacao"] + 1).status)
+        self.assertEqual(self.dados.pedido, self.dados.repo.obter_solicitacao(entrada["protocolo"]))
+        resposta = encaminhar()
+        self.assertEqual(200, resposta.status)
+        self.assertEqual(Situacao.AGUARDANDO_REVISAO, self.dados.repo.obter_solicitacao(entrada["protocolo"]).situacao)
+        minuta = self.dados.repo.obter_minuta(resposta.dados.minuta_id, resposta.dados.versao_minuta)
+        self.assertEqual("aguardando_revisao", minuta.situacao)
+        self.assertIsNone(minuta.revisao)
+        repetida = encaminhar()
+        self.assertTrue(repetida.dados.repetida)
+        self.assertEqual(resposta.dados.minuta_id, repetida.dados.minuta_id)
+
+    def test_encaminhamento_conserva_o_status_da_ferramenta_que_falhou(self):
+        entrada = self.evento(pergunta_geral="Qual é a orientação geral?")
+        resposta = executar("encaminhamento", entrada.model_dump(), self.contexto(encaminhar=preparar_atendimento))
+        self.assertEqual((503, "FONTE_INDISPONIVEL"), (resposta.status, resposta.erro.codigo))
+        self.assertEqual(self.dados.pedido, self.dados.repo.obter_solicitacao(entrada.protocolo))
 
     def test_bloqueia_evento_de_terceiro_e_reverte_falha_de_gravacao(self):
         anexo = self.anexar()

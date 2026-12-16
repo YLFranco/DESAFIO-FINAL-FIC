@@ -1,8 +1,12 @@
 """Integração HTTP da IA07 com sessões e banco fictícios reais."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -10,8 +14,11 @@ from app.contracts.v1.models import RespostaRAGV1
 from app.core.config import Settings
 from app.main import create_app
 from app.operational.auth import sair
+from app.services.indice.embeddings import EmbeddingOpenAI, EmbeddingSimulado
+from scripts import indexar_acervo
 from tests import test_ia07_atendimento as suporte
 from tests.test_audit_http import servir
+from tests.test_ia02_regressoes import acervo_sintetico
 
 
 CHAVE_FICTICIA = "chave-local-exclusiva-da-fixture-workflow"
@@ -26,10 +33,15 @@ class TestWorkflowHTTP(unittest.TestCase):
         self.caso.setUp()
         self.dados = self.caso.dados
 
-    def iniciar(self, *, chave=CHAVE_FICTICIA, rag=None):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.indice = Path(pasta.name) / "indice"
+
+    def iniciar(self, *, chave=CHAVE_FICTICIA, rag=None, **configuracao):
         app = create_app(Settings(database_path=self.dados.db.path, private_path=self.dados.arquivos.raiz,
-                                  n8n_chave_api=chave), conector_rag=rag)
+                                  index_path=self.indice, n8n_chave_api=chave, **configuracao), conector_rag=rag)
         self.addCleanup(app.state.operational_database.close)
+        self.addCleanup(app.state.acervo.fechar)
         self.base = servir(self, app)
 
     def postar(self, rota, dados, *, pessoa=None, chave=None):
@@ -87,6 +99,51 @@ class TestWorkflowHTTP(unittest.TestCase):
         self.assertNotIn(evento.pergunta_geral, json.dumps(recibo, ensure_ascii=False))
         dados = recibo["encaminhamento"]
         self.assertIsNone(self.dados.repo.obter_minuta(dados["minuta_id"], dados["versao_minuta"]).revisao)
+
+    def test_ponto_de_entrada_padrao_orienta_pelo_indice_com_fonte_ficticia_autorizada(self):
+        evento = self.caso.evento(pergunta_geral="Qual é a fonte institucional de teste?")
+
+        def executar():
+            return self.postar(EXECUCAO, referencia, chave=CHAVE_FICTICIA)
+
+        with acervo_sintetico() as (pacote, _, fonte):
+            acervo = pacote.parent / "acervo"
+            self.iniciar(acervo_ficticio=acervo)
+            status, referencia = self.postar(REGISTRO, evento.model_dump(mode="json"), pessoa="A")
+            self.assertEqual(202, status)
+            # Sem índice, a API responde indisponibilidade, preserva o pedido e não cria a pasta.
+            status, erro = executar()
+            self.assertEqual((503, "FONTE_INDISPONIVEL"), (status, erro["codigo"]))
+            self.assertFalse(self.indice.exists())
+            self.assertEqual(self.dados.pedido, self.dados.repo.obter_solicitacao(evento.protocolo))
+
+            politica = indexar_acervo.PoliticaIA01(acervo, natureza="ficticio")
+            with redirect_stdout(StringIO()):
+                self.assertEqual(0, indexar_acervo.main(["--indice", str(self.indice), "sincronizar", str(pacote)],
+                                                        politica=politica, provedor=EmbeddingSimulado()))
+            # A mesma execução conclui depois da indexação, sem reiniciar a API.
+            status, recibo = executar()
+        self.assertEqual(200, status)
+        dados = recibo["encaminhamento"]
+        minuta = self.dados.repo.obter_minuta(dados["minuta_id"], dados["versao_minuta"])
+        self.assertEqual([(fonte["id_fonte"], fonte["versao"], "p. 1")],
+                         [(f.id, f.versao, f.localizador) for f in minuta.fontes])
+        self.assertIn("Fonte institucional de teste", minuta.texto)
+        self.assertEqual(("aguardando_revisao", None), (minuta.situacao, minuta.revisao))
+
+    def test_ponto_de_entrada_operacional_nao_envia_pergunta_sem_fonte_autorizada(self):
+        with redirect_stdout(StringIO()):
+            indexar_acervo.main(["--indice", str(self.indice), "expurgar"])
+        self.iniciar()
+        evento = self.caso.evento(pergunta_geral="Qual é a fonte institucional de teste?")
+        _, referencia = self.postar(REGISTRO, evento.model_dump(mode="json"), pessoa="A")
+        with patch.object(EmbeddingOpenAI, "gerar", side_effect=AssertionError("pergunta enviada ao provedor")):
+            status, erro = self.postar(EXECUCAO, referencia, chave=CHAVE_FICTICIA)
+        self.assertEqual((503, "FONTE_INDISPONIVEL"), (status, erro["codigo"]))
+
+    def test_acervo_ficticio_e_recusado_em_producao(self):
+        with self.assertRaisesRegex(ValueError, "acervo fictício"):
+            Settings(app_env="producao", acervo_ficticio=self.indice)
 
     def test_revogacao_da_sessao_bloqueia_evento_registrado(self):
         self.iniciar()

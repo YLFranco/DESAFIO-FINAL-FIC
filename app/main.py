@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
+from app.agente.acervo import ConectorAcervo
 from app.api.v1.contracts import router
 from app.contracts.v1 import CONTRACTS, CONTRACT_VERSION
 from app.core.config import Settings, read_settings
@@ -42,12 +43,14 @@ class HealthCheck(BaseModel):
 def create_app(settings: Settings | None = None, *, conector_rag=None) -> FastAPI:
     config = settings or read_settings()
     operational_database = Database(config.database_path)
+    acervo = ConectorAcervo(config)
 
     @asynccontextmanager
     async def lifespan(instance):
         try:
             yield
         finally:
+            acervo.fechar()
             operational_database.close()
 
     instance = FastAPI(
@@ -63,6 +66,7 @@ def create_app(settings: Settings | None = None, *, conector_rag=None) -> FastAP
     instance.state.settings = config
     instance.state.operational_database = operational_database
     instance.state.private_files = ArquivosPrivados(config.private_path)
+    instance.state.acervo = acervo
     instance.add_exception_handler(RequestValidationError, request_validation_handler)
     instance.add_exception_handler(HTTPException, http_error_handler)
     instance.add_exception_handler(Exception, unexpected_error_handler)
@@ -109,7 +113,7 @@ def create_app(settings: Settings | None = None, *, conector_rag=None) -> FastAP
     instance.include_router(build_review_router(actor, database))
     instance.include_router(build_indicators_router(actor, database))
     instance.include_router(build_audit_router(actor, database))
-    instance.include_router(build_workflow_router(conector_rag))
+    instance.include_router(build_workflow_router(conector_rag or acervo))
 
     def openapi_with_contracts():
         if instance.openapi_schema is None:
