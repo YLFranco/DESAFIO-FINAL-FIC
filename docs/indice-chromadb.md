@@ -65,7 +65,7 @@ A reconstrução grava e confere uma coleção candidata. A IA04 publica `chroma
 | Antes da troca da referência | Geração e assinatura anteriores, com o conteúdo anterior completo | Repetir `sincronizar` ou `expurgar`. Os vetores dessa execução são pedidos de novo ao provedor |
 | Depois da troca | Geração e assinatura novas, com o conteúdo novo completo | Nenhuma. A próxima escrita remove a coleção antiga |
 
-A próxima escrita também remove candidatas interrompidas e as pastas de vetores que o ChromaDB 1.5.9 deixa ao apagar uma coleção. Se essa remoção falhar no expurgo, o comando informa erro e deve ser repetido. Os testes encerram o processo com `SIGKILL`; não simulam queda de energia.
+A próxima escrita também remove candidatas interrompidas e retoma a limpeza dos vetores deixados pelo ChromaDB 1.5.9. Antes de excluir uma coleção do próprio índice, a IA04 consulta os segmentos vetoriais dela e registra a identidade das pastas em `chroma/descarte_pendente.json`. Após a exclusão, só remove uma pasta registrada que continue sendo a mesma e não tenha segmento em uso. Pastas sem origem comprovada, inclusive sobras de versões anteriores sem registro de descarte, ficam para conferência manual. Se o expurgo informar falha, repita a operação. Os testes encerram o processo com `SIGKILL` e simulam falha de remoção sem interromper o host.
 
 A cópia custa tempo e espaço: prever no volume ao menos o dobro do tamanho do índice. Em um ensaio local com 2.250 trechos de 1.536 dimensões, alterar uma fonte levou de 18 a 26 s (antes, 3 s); a carga inicial ficou em 16 s, como antes. As buscas continuam na geração anterior durante a cópia.
 

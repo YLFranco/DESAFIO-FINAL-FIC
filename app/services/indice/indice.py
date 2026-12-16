@@ -140,28 +140,74 @@ class IndiceAcervo:
 
     def _descartar(self, nome):
         try:
+            colecao = self._cliente.get_collection(nome, embedding_function=None)
+            if (not re.fullmatch(re.escape(self.nome) + r"_[0-9a-f]{32}", nome)
+                    or (colecao.metadata or {}).get("registro_revogacoes") != str(self.revogacoes.ler().id)):
+                return False
+            self._preparar_descarte(colecao)
             self._cliente.delete_collection(nome)
-            return True
+            return self._concluir_descarte()
         except Exception as erro:
             LOG.warning("Coleção inativa pendente de limpeza (%s).", type(erro).__name__)
             return False
 
     def _limpar_inativas(self, ativa) -> bool:
         """Remove do disco gerações anteriores e candidatas interrompidas. Exige a trava de escrita."""
-        inativas = sorted(n for n in self._nomes() - {ativa.name} if n.startswith(f"{self.nome}_"))
-        return all([self._descartar(n) for n in inativas]) and self._remover_vetores_orfaos()
+        if not self._concluir_descarte():
+            return False
+        inativas = sorted(n for n in self._nomes() - {ativa.name}
+                          if re.fullmatch(re.escape(self.nome) + r"_[0-9a-f]{32}", n))
+        return all(self._descartar(n) for n in inativas)
 
-    def _remover_vetores_orfaos(self) -> bool:
-        """O Chroma 1.5.9 apaga a coleção, mas deixa a pasta com os vetores dela."""
-        pasta = self._referencia.parent.resolve()
+    def _segmentos(self, colecao_id=None):
+        caminho = self._referencia.parent / "chroma.sqlite3"
+        with closing(sqlite3.connect(f"{caminho.resolve().as_uri()}?mode=ro", uri=True)) as banco:
+            if colecao_id is None:
+                return {i for i, in banco.execute("SELECT id FROM segments")}
+            return {i for i, in banco.execute("SELECT id FROM segments WHERE collection=? AND scope='VECTOR'",
+                                              (str(colecao_id),))}
+
+    def _preparar_descarte(self, colecao):
+        """Antes de apagar a coleção, registra só as pastas dos vetores comprovadamente dela."""
+        if not self._concluir_descarte():
+            raise ErroIndice("Há uma limpeza de vetores pendente.")
+        pasta = self._referencia.parent
+        pendentes = {}
+        for segmento in self._segmentos(colecao.id):
+            if not _PASTA_VETORES.fullmatch(segmento):
+                raise ErroIndice("Identificador de segmento inválido.")
+            item = pasta / segmento
+            if item.is_dir() and not item.is_symlink():
+                info = item.stat()
+                pendentes[segmento] = [info.st_dev, info.st_ino]
+        if pendentes:
+            gravar_json_atomico(pasta / "descarte_pendente.json", json.dumps(pendentes))
+
+    def _concluir_descarte(self) -> bool:
+        """O Chroma 1.5.9 pode deixar os vetores no disco. Retoma inclusive após queda em delete_collection."""
+        pasta = self._referencia.parent
+        registro = pasta / "descarte_pendente.json"
         try:
-            with closing(sqlite3.connect(f"{(pasta / 'chroma.sqlite3').as_uri()}?mode=ro", uri=True)) as banco:
-                em_uso = {i for i, in banco.execute("SELECT id FROM segments")}
-            for item in pasta.iterdir():
-                if item.is_dir() and _PASTA_VETORES.fullmatch(item.name) and item.name not in em_uso:
+            if registro.is_symlink():
+                return False
+            if not registro.exists():
+                return True
+            pendentes = json.loads(registro.read_bytes())
+            if not isinstance(pendentes, dict) or not all(_PASTA_VETORES.fullmatch(k) for k in pendentes):
+                return False
+            em_uso = self._segmentos()
+            for segmento, identidade in pendentes.items():
+                item = pasta / segmento
+                if segmento in em_uso or item.is_symlink():
+                    continue
+                if item.is_dir():
+                    info = item.stat()
+                    if [info.st_dev, info.st_ino] != identidade:
+                        continue
                     shutil.rmtree(item)
+            registro.unlink()
             return True
-        except (OSError, sqlite3.Error) as erro:
+        except (OSError, sqlite3.Error, ValueError) as erro:
             LOG.warning("Vetores fora de uso pendentes de limpeza (%s).", type(erro).__name__)
             return False
 
