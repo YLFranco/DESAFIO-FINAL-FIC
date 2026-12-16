@@ -4,7 +4,7 @@ Use este roteiro com uma cópia limpa. A rodada local usa padrões de entrada, f
 
 ## 1. Fixar a versão e iniciar os serviços
 
-No PowerShell ou no Linux, clone a branch `release` em uma pasta nova e selecione o commit reproduzido pela DOC01.
+Mantenha o [README](../README.md) e este roteiro do [PR #61](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/61) abertos no GitHub ao selecionar o commit de referência. A documentação DOC01 foi escrita depois desse commit. No PowerShell ou no Linux, clone a branch `release` em uma pasta nova e selecione a versão reproduzida.
 
 ~~~text
 git clone --branch release --single-branch https://github.com/YLFranco/DESAFIO-FINAL-FIC.git eduorienta-doc01
@@ -20,6 +20,8 @@ Siga a [instalação local](../README.md#instalação-e-execução-local) desta 
 3. Rode os [testes do README](../README.md#testes-e-verificações) em um terceiro terminal. A referência Linux com OCR em português é `Ran 566 tests` e `OK`, mais 6 testes offline da QA01, 13 contratos conferidos e validação estrutural do acervo.
 
 Guarde a versão do checkout, do Python, do Tesseract e do Streamlit no registro de reprodução. Use apenas arquivos de [originais QA01](../tests/qa01/originais), com os nomes e hashes do [catálogo](../tests/qa01/dados/catalogo_originais.csv).
+
+No Windows, use caminhos curtos para a cópia do projeto e para a pasta temporária. Para reproduzir todos os 566 testes, use Linux com o idioma `por` do Tesseract e suporte a links simbólicos. Os resultados da reprodução independente no Windows e no Linux estão no [relatório técnico](doc01-relatorio-tecnico.md#reprodução-independente).
 
 ## 2. Cidadão · Pedido, complemento, fontes e isolamento
 
