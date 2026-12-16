@@ -1,0 +1,119 @@
+{
+  "name": "IA07 Atendimento e complemento",
+  "active": false,
+  "nodes": [
+    {
+      "id": "344b1c7f-13ec-5284-bedc-aeae84d1acb0",
+      "name": "Receber evento",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eduorienta-atendimento",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "263ec1b8-4589-5d87-997a-0a07e415e624",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta evento webhook"
+        }
+      }
+    },
+    {
+      "id": "5151accf-461a-5aa7-b39d-b2f71b9059cd",
+      "name": "Processar na API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8000/api/v1/workflows/atendimento/executar",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 130000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}"
+      },
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta API workflow"
+        }
+      }
+    },
+    {
+      "id": "d0d03847-134e-55e8-8627-45f6315c3f59",
+      "name": "Devolver estado da execução",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receber evento": {
+      "main": [
+        [
+          {
+            "node": "Processar na API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar na API": {
+      "main": [
+        [
+          {
+            "node": "Devolver estado da execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 145,
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "timezone": "America/Cuiaba"
+  }
+}
