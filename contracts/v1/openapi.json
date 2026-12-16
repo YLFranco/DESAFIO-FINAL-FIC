@@ -985,6 +985,39 @@
         "title": "PendenciaMotivoV1",
         "type": "object"
       },
+      "ReciboMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_dados": {
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "versao_dados",
+          "repetida"
+        ],
+        "title": "ReciboMinuta",
+        "type": "object"
+      },
       "RecorteV1": {
         "additionalProperties": false,
         "properties": {
@@ -1535,6 +1568,33 @@
           "atualizada_em"
         ],
         "title": "SolicitacaoV1",
+        "type": "object"
+      },
+      "SolicitarMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorte",
+          "versao_dados",
+          "chave_idempotencia"
+        ],
+        "title": "SolicitarMinuta",
         "type": "object"
       },
       "TaxaV1": {
@@ -2368,6 +2428,47 @@
           }
         },
         "summary": "Indicadores",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/indicadores/minutas": {
+      "post": {
+        "operationId": "minutas_api_v1_indicadores_minutas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Minutas",
         "tags": [
           "Indicadores gerenciais"
         ]

@@ -8,8 +8,9 @@ from pydantic import ValidationError
 from app.contracts.v1.enums import Categoria, ErroCodigo, Situacao
 from app.contracts.v1.models import IndicadoresV1, RecorteV1
 from app.persistence.database import DatabaseError
-from app.persistence.repository import PermissaoPersistencia
+from app.persistence.repository import ConflitoPersistencia, PermissaoPersistencia
 from .engine import HistoricoInsuficiente
+from .minuta import ReciboMinuta, SolicitarMinuta, gerar_minuta
 from .sqlite import ler_painel
 from .views import montar_visoes
 
@@ -48,5 +49,22 @@ def build_indicators_router(actor_dependency, database_dependency):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Indicadores-Versao"] = painel.indicadores().versao_dados
         return montar_visoes(painel)
+
+    @router.post("/minutas", response_model=ReciboMinuta)
+    def minutas(comando: SolicitarMinuta, response: Response,
+                ator=Depends(actor_dependency), database=Depends(database_dependency)):
+        try:
+            recibo = gerar_minuta(database, ator, comando)
+        except PermissaoPersistencia:
+            raise HTTPException(403, detail={"codigo": ErroCodigo.VALIDACAO_CONTRATO,
+                                            "mensagem": "Perfil gestor necessário para gerar minuta."}) from None
+        except HistoricoInsuficiente as exc:
+            raise HTTPException(409, detail={"codigo": ErroCodigo.EXTRACAO_INCOMPLETA,
+                                            "mensagem": "Indicadores não calculados: " + exc.codigo}) from None
+        except ConflitoPersistencia:
+            raise HTTPException(409, detail={"codigo": ErroCodigo.VERSAO_DIVERGENTE,
+                                            "mensagem": "Consulte a versão do recorte e a chave de reenvio."}) from None
+        response.headers["Cache-Control"] = "no-store"
+        return recibo
 
     return router
