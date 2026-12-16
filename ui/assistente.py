@@ -6,11 +6,9 @@ Duas finalidades separadas:
 - consulta de protocolo: dados da conta, que no fluxo real so a API devolve depois de
   autorizar o titular no servidor (#8), limitados ao que ja foi liberado.
 
-Enquanto essas integracoes nao existem, o modo local responde com os casos ficticios da
-QA01 (QA-C12 a QA-C15). A classificacao local e deterministica e serve apenas a simulacao.
-A consulta de protocolo le a mesma instancia de acompanhamento da UI03 (ui/acompanhamento.py)
-guardada na sessao: um complemento enviado em Minhas solicitacoes aparece no chat. A orientacao
-geral nunca recebe essa instancia nem a identidade do usuario.
+A consulta de protocolo usa o acompanhamento da UI03 na sessão autenticada. A orientação
+geral aguarda a rota pública do RAG pelo n8n. O modo local usa os casos fictícios da
+QA01 (QA-C12 a QA-C15).
 """
 
 from __future__ import annotations
@@ -66,11 +64,11 @@ class ProtocoloResumo:
     resposta_liberada: str | None
 
 
-def resumir_protocolo(item: acp.ProtocoloCidadao) -> ProtocoloResumo:
+def resumir_protocolo(item: acp.ProtocoloCidadao, *, ficticio: bool = True) -> ProtocoloResumo:
     """Recorte do protocolo da UI03 para o chat: sem titular, anexos nem historico."""
     liberada = item.resposta_liberada
     return ProtocoloResumo(
-        protocolo=item.protocolo, referencia_qa=acp.REFERENCIA_QA.get(item.protocolo),
+        protocolo=item.protocolo, referencia_qa=acp.REFERENCIA_QA.get(item.protocolo) if ficticio else None,
         servico=ROTULO_CATEGORIA.get(item.solicitacao.categoria, str(item.solicitacao.categoria)),
         situacao=item.solicitacao.situacao, pendencias=tuple(item.pendencias),
         resposta_liberada=liberada.texto if liberada else None,
@@ -202,10 +200,28 @@ class AssistentePendente:
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         self.cliente.estado()
-        raise AssistenteIndisponivel(
-            "A API está disponível, mas a consulta de protocolos com autorização do titular "
-            "ainda não existe (Issue #8). Nenhum dado foi consultado."
-        )
+        raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para consultar seus protocolos.")
+
+
+class AssistenteAPI(AssistentePendente):
+    def __init__(self, cliente: ClienteAPI, consulta: acp.ConsultaAPI):
+        super().__init__(cliente)
+        self._consulta = consulta
+
+    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+        pedidos = acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)
+        if not protocolos:
+            return [resumir_protocolo(item, ficticio=False) for item in pedidos]
+        detalhes = []
+        for item in pedidos:
+            if item.protocolo in protocolos:
+                try:
+                    confirmado = self._consulta.detalhar(item.protocolo, usuario_id)
+                except acp.AcessoNegado:
+                    # A permissão pode mudar entre a listagem e a consulta.
+                    continue
+                detalhes.append(resumir_protocolo(confirmado, ficticio=False))
+        return detalhes
 
 
 def validar_rag(resposta: object) -> RespostaRAGV1:
@@ -306,13 +322,12 @@ class SimulacaoAssistente:
 def criar_assistente(
     config, usuario, cliente: ClienteAPI, cenario: str = "QA-C13", estado: MutableMapping | None = None,
 ) -> Assistente:
-    """Simulacao apenas com perfil ficticio em ambiente local; nos demais casos, o ponto de integracao.
-
-    Com `estado` (o session_state), a simulacao usa a mesma instancia de acompanhamento da UI03.
-    """
+    """Seleciona o cenário local ou a consulta dos protocolos da conta autenticada."""
+    consulta = acp.criar_consulta(config, usuario, estado) if estado is not None else None
     if usuario.origem == "demo" and config.perfis_demo and config.app_env == "local":
-        consulta = acp.criar_consulta(config, usuario, estado) if estado is not None else None
         return SimulacaoAssistente(cenario, consulta)
+    if isinstance(consulta, acp.ConsultaAPI):
+        return AssistenteAPI(cliente, consulta)
     return AssistentePendente(cliente)
 
 

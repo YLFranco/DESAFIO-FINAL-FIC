@@ -3,6 +3,8 @@
 import streamlit as st
 from pydantic import ValidationError
 
+from app.contracts.v1.enums import Situacao
+from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
 from ui.sessao import usuario_atual
@@ -19,7 +21,7 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
     resposta = regras.responder_classificacao(classificacao)
     if resposta is not None:
         return resposta
-    # A sessao entra so para a consulta de protocolo reaproveitar a simulacao da UI03.
+    # A consulta de protocolo reaproveita a sessão de acompanhamento da UI03.
     assistente = regras.criar_assistente(
         config, usuario, ClienteAPI(config.api_url, config.api_timeout), cenario, st.session_state,
     )
@@ -32,6 +34,8 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
         return regras.montar_resposta_rag(regras.validar_rag(assistente.orientar(pergunta, classificacao)))
     except regras.AssistenteIndisponivel as aviso:
         return regras.Resposta("falha", str(aviso))
+    except acp.AcessoNegado:
+        return regras.Resposta("falha", "Entre novamente para consultar os protocolos da sua conta.")
     except FalhaConexao as erro:
         return regras.Resposta("falha", erro.texto() + " Sua pergunta ficou registrada abaixo; tente novamente.")
     except (ValidationError, ValueError):
@@ -54,6 +58,8 @@ def mostrar_protocolo(item: regras.ProtocoloResumo) -> None:
         linhas.append(f"- Pendência ({regras.ROTULO_PENDENCIA[pendencia.situacao]}): {texto}")
     if item.resposta_liberada:
         linhas.append(f"- Resposta liberada: {regras.texto_seguro(item.resposta_liberada)}")
+    elif item.situacao == Situacao.RESPONDIDA:
+        linhas.append("- Abra o protocolo em Minhas solicitações para ler a resposta liberada.")
     else:
         linhas.append("- Ainda não há resposta liberada. Ela aparece somente depois da revisão humana.")
     st.markdown("\n".join(linhas))
