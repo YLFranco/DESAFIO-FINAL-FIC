@@ -253,7 +253,8 @@ A QA-ENT-02, o QA-EXP-02 e os resultados reprovados acima não mudaram.
 
 | Etapa | Situação |
 |---|---|
-| Escuta independente por duas pessoas que não conheçam a frase | **Pendente** |
+| Escuta pelo responsável da IA03 (16/12/2026) | Relatou ter entendido a fala e considerou o áudio bom. Já conhecia a frase, portanto não conta como escuta independente |
+| Escuta independente por duas pessoas que não conheçam a frase | **Não realizada.** O responsável da IA03 optou por seguir sem esperar por ela. Cabe à QA01 aceitar ou não a amostra nessa condição |
 | Conferência da licença da voz para publicar o áudio | **Pendente** |
 | Aprovação do material pela QA01 | **Pendente** |
 | Inclusão do hash no registro `FIXTURES_FICTICIAS` | Só depois da aprovação. Até lá, o adaptador recusa o envio da amostra |
