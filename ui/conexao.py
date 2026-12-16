@@ -115,22 +115,31 @@ class ClienteAPI:
         except (IncompleteRead, OSError):
             raise FalhaConexao("A conexão com a API foi interrompida. Tente novamente.") from None
 
-    def _objeto(self, pedido: Request, *, protegido: bool = False, status_esperado: int | None = None) -> dict:
+    def _ler_json(self, pedido: Request, tipo: type, *, protegido: bool = False, status_esperado: int | None = None):
         corpo = self._ler(pedido, protegido=protegido, status_esperado=status_esperado)
         try:
             dados = json.loads(corpo)
         except (ValueError, UnicodeDecodeError):
             raise FalhaConexao("A API respondeu em um formato inesperado. Tente novamente mais tarde.") from None
-        if not isinstance(dados, dict):
+        if not isinstance(dados, tipo):
             raise FalhaConexao("A API respondeu em um formato inesperado. Tente novamente mais tarde.")
         return dados
 
-    def obter_json(self, caminho: str, *, token: SecretStr | None = None) -> dict:
+    def _objeto(self, pedido: Request, *, protegido: bool = False, status_esperado: int | None = None) -> dict:
+        return self._ler_json(pedido, dict, protegido=protegido, status_esperado=status_esperado)
+
+    def _obter_json(self, caminho: str, tipo: type, token: SecretStr | None):
         cabecalhos = {"Accept": "application/json"}
         if token is not None:
             cabecalhos["Authorization"] = f"Bearer {token.get_secret_value()}"
         pedido = Request(self.base_url + caminho, headers=cabecalhos)
-        return self._objeto(pedido, protegido=token is not None)
+        return self._ler_json(pedido, tipo, protegido=token is not None)
+
+    def obter_json(self, caminho: str, *, token: SecretStr | None = None) -> dict:
+        return self._obter_json(caminho, dict, token)
+
+    def obter_lista_json(self, caminho: str, *, token: SecretStr) -> list:
+        return self._obter_json(caminho, list, token)
 
     def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr, status_esperado: int) -> dict:
         pedido = Request(
@@ -175,15 +184,20 @@ class ClienteAPI:
                          headers={"Authorization": f"Bearer {token.get_secret_value()}"})
         self._ler(pedido, protegido=True, status_esperado=204)
 
-    def enviar_anexo(self, protocolo: str, anexo: "AnexoEnvio", *, token: SecretStr) -> AnexoV1:
+    def enviar_anexo(
+        self, protocolo: str, anexo: "AnexoEnvio", *, token: SecretStr, escopo_reenvio: str | None = None,
+    ) -> AnexoV1:
         consulta = urlencode({"nome": anexo.nome_original, "formato": anexo.formato.value})
         url = f"{self.base_url}/api/v1/solicitacoes/{quote(protocolo, safe='')}/anexos?{consulta}"
-        identidade = json.dumps([anexo.nome_original, anexo.formato.value, anexo.sha256]).encode("utf-8")
+        identidade = [anexo.nome_original, anexo.formato.value, anexo.sha256]
+        if escopo_reenvio is not None:
+            identidade.append(escopo_reenvio)
+        chave = "UI-" + sha256(json.dumps(identidade).encode("utf-8")).hexdigest()
         pedido = Request(
             url, data=anexo.conteudo, method="POST",
             headers={"Accept": "application/json", "Content-Type": anexo.tipo_mime,
                      "Authorization": f"Bearer {token.get_secret_value()}",
-                     "X-Content-SHA256": anexo.sha256, "Idempotency-Key": "UI-" + sha256(identidade).hexdigest()},
+                     "X-Content-SHA256": anexo.sha256, "Idempotency-Key": chave},
         )
         try:
             confirmado = AnexoV1.model_validate(self._objeto(pedido, protegido=True))

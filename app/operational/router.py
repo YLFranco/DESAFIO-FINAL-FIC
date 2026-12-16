@@ -5,15 +5,16 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
-from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
-from app.contracts.v1.enums import FormatoEntrada, Perfil, Situacao
+from app.contracts.v1.acompanhamento import ProtocoloCidadao
+from app.contracts.v1.enums import FormatoEntrada, Perfil
 from app.contracts.v1.base import Identificador
-from app.persistence.models import Anexo, EntregaIndividual
+from app.persistence.models import Anexo
 from app.persistence.repository import RepositorioOperacional
 from . import auth
+from .andamento import anexos_do_protocolo, consultar_andamento, projetar_pedido, resposta_liberada
 from .dependencies import actor, database, recusar, token
 from .files import LIMITE_BYTES, ArquivoInvalido, guardar_anexo
 from .permissions import autorizar_solicitacao, listar_solicitacoes
@@ -106,10 +107,13 @@ async def criar_solicitacao(request: Request, response: Response, pessoa=Depends
 
 
 @router.get("/solicitacoes", response_model=list[SolicitacaoV1])
-def minhas_solicitacoes(response: Response, pessoa=Depends(actor), db=Depends(database)):
+def minhas_solicitacoes(response: Response, como_cidadao: bool = False, pessoa=Depends(actor), db=Depends(database)):
     response.headers["Cache-Control"] = "no-store"
     repo = RepositorioOperacional(db)
-    return [repo.obter_solicitacao(p) for p in listar_solicitacoes(db, pessoa)]
+    pedidos = [repo.obter_solicitacao(p) for p in listar_solicitacoes(db, pessoa, permitir_revisor=not como_cidadao)]
+    if como_cidadao or Perfil.REVISOR_INDIVIDUAL not in pessoa.perfis:
+        return [projetar_pedido(pedido) for pedido in pedidos]
+    return pedidos
 
 
 @router.get("/solicitacoes/{protocolo}", response_model=SolicitacaoV1)
@@ -118,6 +122,15 @@ def obter_solicitacao(protocolo: str, response: Response, pessoa=Depends(actor),
         pedido = autorizar_solicitacao(session, pessoa, protocolo)
         resultado = RepositorioOperacional._solicitacao_contrato(pedido)
     response.headers["Cache-Control"] = "no-store"
+    return resultado if Perfil.REVISOR_INDIVIDUAL in pessoa.perfis else projetar_pedido(resultado)
+
+
+@router.get("/solicitacoes/{protocolo}/andamento", response_model=ProtocoloCidadao)
+def obter_andamento(protocolo: str, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    with db.session() as session:
+        pedido = autorizar_solicitacao(session, pessoa, protocolo, permitir_revisor=False)
+        resultado = consultar_andamento(session, pedido)
+    response.headers["Cache-Control"] = "no-store"
     return resultado
 
 
@@ -125,8 +138,7 @@ def obter_solicitacao(protocolo: str, response: Response, pessoa=Depends(actor),
 def listar_anexos(protocolo: str, response: Response, pessoa=Depends(actor), db=Depends(database)):
     with db.session() as session:
         autorizar_solicitacao(session, pessoa, protocolo)
-        resultado = [AnexoV1.model_validate(row.payload) for row in session.scalars(
-            select(Anexo).where(Anexo.protocolo == protocolo).order_by(Anexo.recebido_em, Anexo.id))]
+        resultado = anexos_do_protocolo(session, protocolo)
     response.headers["Cache-Control"] = "no-store"
     return resultado
 
@@ -181,10 +193,8 @@ def obter_resposta(protocolo: str, response: Response, pessoa=Depends(actor), db
         raise recusar(403, "Esta consulta e destinada ao titular ou representante verificado.")
     with db.session() as session:
         pedido = autorizar_solicitacao(session, pessoa, protocolo, permitir_revisor=False)
-        entrega = session.scalar(select(EntregaIndividual).where(
-            EntregaIndividual.protocolo == protocolo).order_by(EntregaIndividual.entregue_em.desc()))
-        if pedido.situacao != Situacao.RESPONDIDA or entrega is None:
+        resposta = resposta_liberada(session, pedido)
+        if resposta is None:
             raise recusar(404, "Nao ha resposta liberada para este protocolo.")
-        resposta = entrega.payload["resposta"]
     response.headers["Cache-Control"] = "no-store"
     return resposta
