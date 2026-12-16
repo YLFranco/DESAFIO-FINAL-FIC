@@ -269,24 +269,27 @@ class RepositorioOperacional:
         return entrada
 
     def salvar_extracao(self, entrada):
+        with self.database.transaction() as session:
+            return self.salvar_extracao_na_sessao(session, entrada)
+
+    def salvar_extracao_na_sessao(self, session, entrada):
         entrada = ExtracaoV1.model_validate(entrada.model_dump())
         payload = entrada.model_dump(mode="json")
-        with self.database.transaction() as session:
-            anexo = session.get(Anexo, entrada.anexo_id)
-            if anexo is None or anexo.formato != entrada.formato:
-                raise RegistroNaoEncontrado("Anexo e formato correspondentes nao encontrados")
-            existente = session.get(Extracao, entrada.id)
-            if existente is not None:
-                self._igual_ou_conflito(existente, payload)
-                return entrada
-            if session.scalar(select(Extracao).where(Extracao.anexo_id == entrada.anexo_id,
-                                                     Extracao.versao == entrada.versao)) is not None:
-                raise ConflitoPersistencia("Versao de extracao ja registrada")
-            session.add(Extracao(id=entrada.id, anexo_id=entrada.anexo_id, formato=entrada.formato,
-                                 versao=entrada.versao, payload=payload, extraida_em=entrada.extraida_em))
-            session.flush()
-            self._evento(session, "extracao_registrada", protocolo=anexo.protocolo,
-                         detalhes={"extracao_id": entrada.id, "versao": entrada.versao})
+        anexo = session.get(Anexo, entrada.anexo_id)
+        if anexo is None or anexo.formato != entrada.formato:
+            raise RegistroNaoEncontrado("Anexo e formato correspondentes nao encontrados")
+        existente = session.get(Extracao, entrada.id)
+        if existente is not None:
+            self._igual_ou_conflito(existente, payload)
+            return entrada
+        if session.scalar(select(Extracao).where(Extracao.anexo_id == entrada.anexo_id,
+                                                 Extracao.versao == entrada.versao)) is not None:
+            raise ConflitoPersistencia("Versao de extracao ja registrada")
+        session.add(Extracao(id=entrada.id, anexo_id=entrada.anexo_id, formato=entrada.formato,
+                             versao=entrada.versao, payload=payload, extraida_em=entrada.extraida_em))
+        session.flush()
+        self._evento(session, "extracao_registrada", protocolo=anexo.protocolo,
+                     detalhes={"extracao_id": entrada.id, "versao": entrada.versao})
         return entrada
 
     def salvar_minuta(self, entrada):
