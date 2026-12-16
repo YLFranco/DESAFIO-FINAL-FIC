@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 from typing import Literal, MutableMapping, Protocol
 from urllib.parse import urlencode
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -26,6 +27,7 @@ from pydantic import ValidationError
 from app.contracts.v1 import IndicadoresV1
 from app.contracts.v1.enums import Categoria, DecisaoRevisao, Perfil, Situacao
 from app.contracts.v1.models import MedianaV1, TaxaV1
+from app.workflows.contratos import RelatorioSolicitado
 from ui.conexao import ClienteAPI, FalhaConexao
 from ui.sessao import CHAVE_SESSAO_API, SessaoAPI
 
@@ -196,6 +198,27 @@ class IndicadoresAPI:
                     erro.correlacao_id, erro.status_http,
                 ) from None
             raise
+
+    def enviar_minuta(self, previa: SolicitacaoMinuta) -> RelatorioSolicitado:
+        if previa.simulacao or previa.solicitante_id != self._sessao.usuario_id:
+            raise FalhaConexao("A prévia precisa pertencer à sessão atual do gestor na API.")
+        try:
+            resposta = self._cliente.enviar_json(
+                "/api/v1/workflows/gerencial/solicitacoes",
+                {"recorte": previa.indicadores["recorte"], "versao_dados": previa.versao_dados,
+                 "chave_idempotencia": previa.chave_envio},
+                token=self._sessao.token, status_esperado=202,
+            )
+            return RelatorioSolicitado.model_validate(resposta)
+        except FalhaConexao as erro:
+            if erro.status_http == 409:
+                raise FalhaConexao(
+                    "A API recusou esta versão do recorte. Atualize o painel e confira uma nova prévia.",
+                    erro.correlacao_id, erro.status_http,
+                ) from None
+            raise
+        except ValidationError:
+            raise FalhaConexao("A API retornou uma confirmação de solicitação inválida.") from None
 
 
 def _ler_json(caminho: Path):
@@ -454,6 +477,7 @@ class SolicitacaoMinuta:
     versao_dados: str
     indicadores: dict
     simulacao: bool = True
+    chave_envio: str = field(default_factory=lambda: str(uuid4()))
 
     @property
     def origem(self) -> str:
@@ -466,13 +490,13 @@ class SolicitacaoMinuta:
     @property
     def situacao_envio(self) -> str:
         if self.simulacao:
-            return ("Simulação local · não enviada. Envio pendente da #27. "
+            return ("Simulação local · não enviada. "
                     "Para conferir a prévia, abra Revisão do relatório (#28).")
-        return ("Prévia guardada nesta sessão. Envio pendente da #27. "
-                "A revisão gerencial com dados da API09 depende da #28.")
+        return "Prévia guardada nesta sessão. Confira os dados antes de enviar."
 
 
 CHAVE_SOLICITACOES = "ui06_solicitacoes"
+CHAVE_ENVIOS = "ui06_solicitacoes_enviadas"
 
 
 def solicitar_minuta(estado: MutableMapping, usuario_id: str, filtros: Filtros, ind: IndicadoresV1,
