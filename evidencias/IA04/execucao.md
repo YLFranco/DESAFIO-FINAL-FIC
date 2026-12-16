@@ -43,3 +43,18 @@ A trava exclusiva de revogações ficava retida durante toda a chamada HTTP. Os 
 | Revogação confirmada durante a conexão | O corpo foi enviado | O corpo não é enviado |
 
 A suíte focada da IA04 passou com **52 testes**. A regressão completa com OCR obrigatório passou com **607 testes**, zero falhas e zero skips.
+
+## Recuperação após queda (revisão do PR #59 em `e5da047`)
+
+Os testes usam ChromaDB 1.5.9 real em disco, fontes fictícias e embedding simulado. Um subprocesso indexa, outro recebe `SIGKILL` logo após a operação indicada e um terceiro reabre o índice, sincroniza duas vezes e confere. Executado em Linux (WSL2), sem conexão externa.
+
+| Queda | Antes (`e5da047`) | Depois |
+|---|---|---|
+| Entre lotes da mesma fonte | Títulos antigo e novo misturados, com a assinatura antiga | Geração anterior completa |
+| Após gravar os vetores, antes da versão | Conteúdo novo com a assinatura antiga | Geração anterior completa |
+| Após a troca da referência | Não se aplica: a sincronização não trocava de coleção | Geração nova completa, com assinatura nova |
+| No expurgo, com a fonte autorizada de novo | Não executado com `SIGKILL`. Com falha injetada, a fonte sumiu da busca e a assinatura continuou igual | Assinatura nova. A sincronização repõe a fonte em uma terceira geração |
+
+Em todos os casos, repetir a sincronização deixou os mesmos IDs, sem duplicação, em uma única coleção. A segunda repetição respondeu `inalterada`, e a assinatura antiga não voltou com dados alterados.
+
+Oito mutações no novo fluxo foram detectadas. A suíte focada da IA04 passou com **58 testes** e a regressão completa, com OCR obrigatório, com **613 testes**, zero falhas e zero skips. Não verificado: queda de energia, imagem, volume e VPS.

@@ -58,6 +58,17 @@ O destino vem de `EDUORIENTA_INDEX_PATH` (padrão `data/indice`) ou de `--indice
 
 A reconstrução grava e confere uma coleção candidata. A IA04 publica `chroma/indice_ativo.json` por substituição atômica e limpa as coleções anteriores depois da publicação. Uma falha antes da troca preserva a coleção e a versão ativas.
 
+`sincronizar` e `expurgar` usam o mesmo caminho. Uma coleção publicada não é alterada: a candidata copia os trechos mantidos, recebe os novos, é conferida e só então substitui a ativa, com ID e versão novos. Após uma queda:
+
+| Momento da queda | Ao reabrir | Recuperação |
+|---|---|---|
+| Antes da troca da referência | Geração e assinatura anteriores, com o conteúdo anterior completo | Repetir `sincronizar` ou `expurgar`. Os vetores dessa execução são pedidos de novo ao provedor |
+| Depois da troca | Geração e assinatura novas, com o conteúdo novo completo | Nenhuma. A próxima escrita remove a coleção antiga |
+
+A próxima escrita também remove candidatas interrompidas e as pastas de vetores que o ChromaDB 1.5.9 deixa ao apagar uma coleção. Se essa remoção falhar no expurgo, o comando informa erro e deve ser repetido. Os testes encerram o processo com `SIGKILL`; não simulam queda de energia.
+
+A cópia custa tempo e espaço: prever no volume ao menos o dobro do tamanho do índice. Em um ensaio local com 2.250 trechos de 1.536 dimensões, alterar uma fonte levou de 18 a 26 s (antes, 3 s); a carga inicial ficou em 16 s, como antes. As buscas continuam na geração anterior durante a cópia.
+
 A referência vincula a coleção ao ID do registro de revogações e ao histórico confirmado. A IA04 bloqueia busca e assinatura de cache quando o índice existente está sem referência ou sem `revogacoes.json`, quando a referência aponta para dados incompatíveis ou quando o registro restaurado é de outro índice ou anterior ao marco confirmado.
 
 A API10 deve preservar `chroma/` e `revogacoes.json` como conjunto e garantir a restauração do registro mais recente. Um backup antigo dos dois itens, com histórico e referência compatíveis entre si, pode passar pelas verificações locais. A garantia de que nenhuma revogação confirmada ficou para trás depende da API10.

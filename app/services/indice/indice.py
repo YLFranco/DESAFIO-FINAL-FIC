@@ -2,13 +2,19 @@
 
 A autorização é conferida antes de enviar texto, gravar vetores ou publicar uma coleção.
 Cada busca relê o catálogo e o registro de revogações vinculados ao índice.
+Uma coleção publicada não muda: toda alteração vira uma coleção candidata, com versão nova, publicada
+por troca atômica da referência. Uma queda deixa ativa a geração anterior ou a nova, nunca uma mistura.
 """
 
 import hashlib
 import json
 import logging
+import re
+import shutil
+import sqlite3
+from collections import Counter
 from collections.abc import Iterable
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -28,6 +34,7 @@ SEM_CICLO = 0  # O Chroma não aceita None. Zero nunca é um AnoLetivo válido.
 LOTE = 500
 SERVICOS = tuple(c for c in Categoria if c != Categoria.NAO_CLASSIFICADA)
 LOG = logging.getLogger(__name__)
+_PASTA_VETORES = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def _digest(valor) -> str:
@@ -90,11 +97,13 @@ class IndiceAcervo:
                 "dimensao": self.provedor.dimensao, "chunk_unidade": "caracteres",
                 "chunk_tamanho": self.tamanho, "chunk_sobreposicao": self.sobreposicao}
 
-    def _criar(self, versao, registro):
+    def _criar(self, versao, registro, configuracao=None):
         # Os vetores vêm do provedor configurado; o Chroma não baixa nem executa modelo próprio.
         return self._cliente.create_collection(
             f"{self.nome}_{uuid4().hex}", embedding_function=None, configuration={"hnsw": {"space": "cosine"}},
-            metadata={**self._configuracao(), "versao_indice": versao, "registro_revogacoes": str(registro.id)})
+            metadata={**(configuracao or self._configuracao()), "versao_indice": versao,
+                      "registro_revogacoes": str(registro.id),
+                      "atualizado_em": datetime.now().astimezone().isoformat(timespec="seconds")})
 
     def _salvar_referencia(self, referencia):
         gravar_json_atomico(self._referencia, referencia.model_dump_json(indent=2))
@@ -132,8 +141,29 @@ class IndiceAcervo:
     def _descartar(self, nome):
         try:
             self._cliente.delete_collection(nome)
+            return True
         except Exception as erro:
             LOG.warning("Coleção inativa pendente de limpeza (%s).", type(erro).__name__)
+            return False
+
+    def _limpar_inativas(self, ativa) -> bool:
+        """Remove do disco gerações anteriores e candidatas interrompidas. Exige a trava de escrita."""
+        inativas = sorted(n for n in self._nomes() - {ativa.name} if n.startswith(f"{self.nome}_"))
+        return all([self._descartar(n) for n in inativas]) and self._remover_vetores_orfaos()
+
+    def _remover_vetores_orfaos(self) -> bool:
+        """O Chroma 1.5.9 apaga a coleção, mas deixa a pasta com os vetores dela."""
+        pasta = self._referencia.parent.resolve()
+        try:
+            with closing(sqlite3.connect(f"{(pasta / 'chroma.sqlite3').as_uri()}?mode=ro", uri=True)) as banco:
+                em_uso = {i for i, in banco.execute("SELECT id FROM segments")}
+            for item in pasta.iterdir():
+                if item.is_dir() and _PASTA_VETORES.fullmatch(item.name) and item.name not in em_uso:
+                    shutil.rmtree(item)
+            return True
+        except (OSError, sqlite3.Error) as erro:
+            LOG.warning("Vetores fora de uso pendentes de limpeza (%s).", type(erro).__name__)
+            return False
 
     def _descartar_nao_publicada(self, colecao):
         # Se a confirmação em disco falhou após a troca, nenhuma das gerações pode ser removida.
@@ -144,10 +174,25 @@ class IndiceAcervo:
         if referencia.ativa is None or referencia.ativa.id != colecao.id:
             self._descartar(colecao.name)
 
-    def _nova_versao(self, colecao):
-        meta = dict(colecao.metadata)
-        colecao.modify(metadata={**meta, "versao_indice": meta["versao_indice"] + 1,
-                                 "atualizado_em": datetime.now().astimezone().isoformat(timespec="seconds")})
+    @contextmanager
+    def _candidata(self, ativa, manter):
+        """Coleção com a próxima versão e os trechos da ativa aceitos por ``manter``. Quem chama a publica."""
+        meta = ativa.metadata
+        registro = self.revogacoes.ler()
+        # A cópia conserva modelo e divisão da origem: retirar conteúdo independe da configuração atual.
+        nova = self._criar(meta["versao_indice"] + 1, registro, {k: meta[k] for k in self._configuracao()})
+        try:
+            dados = ativa.get(include=["metadatas"])
+            mantidos = {i: m["fonte_chave"] for i, m in zip(dados["ids"], dados["metadatas"]) if manter(m)}
+            ids = sorted(mantidos)
+            for i in range(0, len(ids), LOTE):
+                d = ativa.get(ids=ids[i:i + LOTE], include=["embeddings", "documents", "metadatas"])
+                nova.upsert(ids=d["ids"], embeddings=d["embeddings"], documents=d["documents"],
+                            metadatas=d["metadatas"])
+            yield nova, Counter(mantidos.values())
+        except Exception:
+            self._descartar_nao_publicada(nova)
+            raise
 
     @contextmanager
     def _escrita(self):
@@ -202,14 +247,15 @@ class IndiceAcervo:
             registros.append((f"{fonte.id}-p{t.pagina:03}-t{t.ordem:04}-{digest[:16]}", t.texto, meta))
         return registros
 
-    def _gravar(self, colecao, documento, fonte, *, inicio, ativa=False):
+    def _preparar(self, colecao, documento, fonte, inicio):
+        """Compara com ``colecao`` e gera os vetores do que mudou, sem gravar nada."""
         registros = self._registros(documento, fonte)
         ids = [r[0] for r in registros]
-        anterior = colecao.get(where={"fonte_id": fonte.id}, include=["embeddings", "documents", "metadatas"])
+        anterior = colecao.get(where={"fonte_id": fonte.id}, include=["metadatas"])
         impressao = registros[0][2]["impressao"]
         with self._autorizar_gravacao((fonte,), inicio):
             if set(anterior["ids"]) == set(ids) and all(m["impressao"] == impressao for m in anterior["metadatas"]):
-                return {"fonte_id": fonte.id, "acao": "inalterada", "trechos": len(ids)}
+                return {"fonte_id": fonte.id, "acao": "inalterada", "trechos": len(ids)}, None
 
         # O provedor confere a autorização em cada lote e tentativa e a retém só durante o envio do corpo.
         vetores = self.provedor.gerar(
@@ -218,37 +264,63 @@ class IndiceAcervo:
         if len(vetores) != len(ids) or any(len(v) != self.provedor.dimensao for v in vetores):
             raise ErroIndice(f"{fonte.id}: quantidade ou dimensão de vetores inesperada.")
         with self._autorizar_gravacao((fonte,), inicio):
-            try:
-                for i in range(0, len(ids), LOTE):
-                    lote = registros[i:i + LOTE]
-                    colecao.upsert(ids=ids[i:i + LOTE], embeddings=vetores[i:i + LOTE],
-                                   documents=[r[1] for r in lote], metadatas=[r[2] for r in lote])
-                self._apagar(colecao, set(anterior["ids"]) - set(ids))
-                if ativa:
-                    self._nova_versao(colecao)
-            except Exception:
-                self._apagar(colecao, set(ids) - set(anterior["ids"]))
-                for i in range(0, len(anterior["ids"]), LOTE):
-                    colecao.upsert(ids=anterior["ids"][i:i + LOTE], embeddings=anterior["embeddings"][i:i + LOTE],
-                                   documents=anterior["documents"][i:i + LOTE],
-                                   metadatas=anterior["metadatas"][i:i + LOTE])
-                raise
-        return {"fonte_id": fonte.id, "acao": "atualizada" if anterior["ids"] else "indexada", "trechos": len(ids)}
+            acao = "atualizada" if anterior["ids"] else "indexada"
+            return {"fonte_id": fonte.id, "acao": acao, "trechos": len(ids)}, (registros, vetores)
 
-    @staticmethod
-    def _apagar(colecao, ids):
-        ids = sorted(ids)
-        for i in range(0, len(ids), LOTE):
-            colecao.delete(ids=ids[i:i + LOTE])
+    def _escrever(self, candidata, fonte, conteudo, inicio):
+        registros, vetores = conteudo
+        for i in range(0, len(registros), LOTE):
+            lote = registros[i:i + LOTE]
+            with self._autorizar_gravacao((fonte,), inicio):
+                candidata.upsert(ids=[r[0] for r in lote], embeddings=vetores[i:i + LOTE],
+                                 documents=[r[1] for r in lote], metadatas=[r[2] for r in lote])
+
+    def _gravar(self, candidata, documento, fonte, *, inicio):
+        resultado, conteudo = self._preparar(candidata, documento, fonte, inicio)
+        self._escrever(candidata, fonte, conteudo, inicio)
+        return resultado
+
+    def _atualizar(self, ativa, documentos, vigentes, inicio):
+        """Prepara todas as fontes e publica as mudanças em uma única geração."""
+        resultado, mudancas, falha = [], {}, None
+        for d in documentos:
+            fonte = vigentes[d.fonte_id]
+            try:
+                item, conteudo = self._preparar(ativa, d, fonte, inicio)
+            except Exception as erro:
+                falha = erro  # As fontes já prontas são publicadas, para não pagar de novo pelos vetores.
+                break
+            resultado.append(item)
+            if conteudo:
+                mudancas[fonte.id] = (fonte, conteudo)
+        if mudancas:
+            with self._candidata(ativa, lambda m: m["fonte_id"] not in mudancas) as (nova, esperados):
+                for fonte, conteudo in mudancas.values():
+                    self._escrever(nova, fonte, conteudo, inicio)
+                    esperados[fonte.chave] = len(conteudo[0])
+                self._validar_candidata(nova, esperados)
+                with self._autorizar_gravacao([f for f, _ in mudancas.values()], inicio) as registro:
+                    self._publicar(nova, registro)
+            self._limpar_inativas(nova)
+        if falha:
+            raise falha
+        return resultado
 
     def _expurgar(self, colecao, vigentes):
-        """Remove tudo que não corresponde a uma edição autorizada agora."""
-        dados = colecao.get(include=["metadatas"])
+        """Publica uma geração só com as edições autorizadas e remove a anterior."""
         chaves = {f.chave for f in vigentes.values()}
-        fora = {i: m["fonte_id"] for i, m in zip(dados["ids"], dados["metadatas"]) if m["fonte_chave"] not in chaves}
-        self._apagar(colecao, fora)
-        return [{"fonte_id": f, "acao": "removida", "trechos": sum(v == f for v in fora.values())}
-                for f in sorted(set(fora.values()))]
+        fora = Counter(m["fonte_id"] for m in colecao.get(include=["metadatas"])["metadatas"]
+                       if m["fonte_chave"] not in chaves)
+        if fora:
+            with self._candidata(colecao, lambda m: m["fonte_chave"] in chaves) as (nova, esperados):
+                self._validar_candidata(nova, esperados)
+                with self.revogacoes.travada():
+                    self._publicar(nova, self._estado_local()[1])
+            colecao = nova
+        # Alcança também o que uma queda anterior deixou em coleções fora de uso.
+        if not self._limpar_inativas(colecao):
+            raise ErroIndice("A remoção física não terminou; execute o expurgo outra vez.")
+        return [{"fonte_id": f, "acao": "removida", "trechos": n} for f, n in sorted(fora.items())]
 
     @staticmethod
     def _conferir(documentos, vigentes):
@@ -284,24 +356,13 @@ class IndiceAcervo:
                         raise
                 else:
                     colecao = self._colecao_ativa(referencia)
-                resultado = self._expurgar(colecao, atuais)
-                if resultado:
-                    self._nova_versao(colecao)
-            for d in documentos:
-                resultado.append(self._gravar(colecao, d, vigentes[d.fonte_id], inicio=inicio, ativa=True))
-            return resultado
+            resultado = self._expurgar(colecao, atuais)
+            return resultado + self._atualizar(self._colecao(), documentos, vigentes, inicio)
 
     @staticmethod
-    def _validar_candidata(colecao, resultado, fontes):
-        esperados = {r["fonte_id"]: r["trechos"] for r in resultado}
-        obtidos = {}
-        for meta in colecao.get(include=["metadatas"])["metadatas"]:
-            fonte_id = meta["fonte_id"]
-            if (fonte_id not in esperados or meta["total_trechos"] != esperados[fonte_id]
-                    or meta["fonte_chave"] != fontes[fonte_id].chave):
-                raise ErroIndice("A coleção candidata tem metadados inconsistentes.")
-            obtidos[fonte_id] = obtidos.get(fonte_id, 0) + 1
-        if obtidos != esperados:
+    def _validar_candidata(colecao, esperados):
+        """Confere os trechos por edição antes de publicar."""
+        if Counter(m["fonte_chave"] for m in colecao.get(include=["metadatas"])["metadatas"]) != esperados:
             raise ErroIndice("A coleção candidata está incompleta.")
 
     def reconstruir(self, documentos: Iterable[DocumentoFonte]) -> list[dict]:
@@ -320,31 +381,27 @@ class IndiceAcervo:
             nova = self._criar(versao, registro)
             try:
                 resultado = [self._gravar(nova, d, planejadas[d.fonte_id], inicio=inicio) for d in documentos]
-                self._validar_candidata(nova, resultado, planejadas)
-                inativas = self._nomes() - {nova.name}
+                self._validar_candidata(nova, Counter({planejadas[r["fonte_id"]].chave: r["trechos"]
+                                                       for r in resultado}))
                 with self._autorizar_gravacao(planejadas.values(), inicio) as registro:
                     self._publicar(nova, registro)
             except Exception:
                 self._descartar_nao_publicada(nova)
                 raise
-            for nome in inativas:
-                if nome.startswith(f"{self.nome}_"):
-                    self._descartar(nome)
+            self._limpar_inativas(nova)
             return resultado
 
     def expurgar(self) -> list[dict]:
         """Remove fisicamente fontes sem autorização, sem precisar do pacote do acervo."""
-        with self._escrita(), self.revogacoes.travada():
-            referencia, registro = self._estado_local()
-            vigentes = self._vigentes(registro)
-            if referencia.ativa is None:
-                return []
-            # Retirar conteúdo independe do modelo e da configuração da divisão.
-            colecao = self._colecao_ativa(referencia, conferir_configuracao=False)
-            resultado = self._expurgar(colecao, vigentes)
-            if resultado:
-                self._nova_versao(colecao)
-            return resultado
+        with self._escrita():
+            with self.revogacoes.travada():
+                referencia, registro = self._estado_local()
+                vigentes = self._vigentes(registro)
+                if referencia.ativa is None:
+                    return []
+                # Retirar conteúdo independe do modelo e da configuração da divisão.
+                colecao = self._colecao_ativa(referencia, conferir_configuracao=False)
+            return self._expurgar(colecao, vigentes)
 
     def _registrar_decisao(self, fonte_id, acao, responsavel, justificativa):
         with self.revogacoes.travada():

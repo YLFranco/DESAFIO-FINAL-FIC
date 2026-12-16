@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -278,12 +279,11 @@ class TestIndiceReal(BaseIndice):
         self.assertEqual(antes, self.registros(indice))
 
         novo = TEXTO + "\nArt. 3º Artigo novo."
-        with patch.object(IndiceAcervo, "_apagar", side_effect=[None, OSError("disco"), None]):
+        with patch.object(type(indice._colecao()), "upsert", side_effect=OSError("disco")):
             with self.assertRaises(OSError):
                 indice.sincronizar([documento(g, novo)])
-        restaurados = self.registros(indice)
-        self.assertEqual(antes, {i: restaurados[i] for i in antes})
-        # A próxima sincronização limpa qualquer sobra.
+        self.assertEqual(antes, self.registros(indice))
+        self.assertEqual(1, len(indice._nomes()))
         indice.sincronizar([documento(g)])
         self.assertEqual(set(antes), set(self.registros(indice)))
 
@@ -466,6 +466,121 @@ class TestPersistencia(BaseIndice):
         self.assertEqual({"F91"}, self.ids_fontes(leitor))
 
 
+# Cada fase roda em um processo próprio. "cair" morre por SIGKILL logo após a operação indicada do ChromaDB,
+# sem depender de como o índice organiza a escrita.
+QUEDA = r"""
+import json, os, signal, sys
+from pathlib import Path
+from chromadb import Collection
+from chromadb.api.client import Client
+from tests.test_ia04_indice import *
+from app.services.indice import indice as modulo
+
+pasta, acao, ponto = sys.argv[1:]
+a = fonte("F90", texto=TEXTO)
+b = fonte("F91", titulo="Título antigo" if acao == "preparar" or ponto == "reautorizada" else "Título novo")
+retirada = (ponto, acao) in {("expurgo", "cair"), ("expurgo", "recuperar"), ("reautorizada", "cair")}
+politica = PoliticaFicticia(a) if retirada else PoliticaFicticia(a, b)
+lote = [documento(f) for f in politica.fontes.values()]
+indice = IndiceAcervo(pasta, EmbeddingSimulado(), politica)
+morrer = lambda: os.kill(os.getpid(), signal.SIGKILL)
+
+def apos(classe, nome, quando=lambda kw: True):
+    original = getattr(classe, nome)
+    def envolvida(self, *args, **kw):
+        resultado = original(self, *args, **kw)
+        if quando(kw):
+            morrer()
+        return resultado
+    setattr(classe, nome, envolvida)
+
+def retrato():
+    trechos = indice.buscar("marcador QA-COR", servico="SED10", ano_letivo=2027, top_k=50)
+    return {"assinatura": indice.assinatura_cache(servico="SED10", ano_letivo=2027),
+            "trechos": sorted([t.trecho_id, t.fonte.id, t.fonte.versao] for t in trechos),
+            "titulos": sorted(m["titulo"] for m in indice._colecao().get()["metadatas"] if m["fonte_id"] == "F91"),
+            "fisicos": sorted(indice._colecao().get()["ids"]), "colecoes": len(indice._nomes())}
+
+if acao == "preparar":
+    indice.sincronizar(lote)
+    print(json.dumps(retrato()))
+elif acao == "cair":
+    com_titulo_novo = lambda kw: any(m["titulo"] == "Título novo" for m in kw.get("metadatas") or ())
+    if ponto in ("lote", "gravacao"):
+        modulo.LOTE = 1 if ponto == "lote" else modulo.LOTE
+        apos(Collection, "upsert", com_titulo_novo)
+    elif ponto == "publicacao":
+        trocar = Path.replace
+        def replace(origem, destino):
+            trocar(origem, destino)
+            if Path(destino).name == "indice_ativo.json":
+                morrer()
+        Path.replace = replace
+    else:
+        apos(Collection, "delete")
+        apos(Client, "delete_collection")
+    indice.expurgar() if retirada else indice.sincronizar(lote)
+else:
+    aberto = retrato()
+    acoes = [[r["acao"] for r in indice.sincronizar(lote)]]
+    reparado = retrato()
+    acoes.append([r["acao"] for r in indice.sincronizar(lote)])
+    print(json.dumps({"aberto": aberto, "acoes": acoes, "reparado": reparado, "repetido": retrato()}))
+"""
+
+
+class TestQuedaDuranteSincronizacao(BaseIndice):
+    """ChromaDB real em disco. A queda é um SIGKILL, e a conferência ocorre em outro processo."""
+
+    def processo(self, acao, ponto, codigo=0):
+        r = subprocess.run([sys.executable, "-c", QUEDA, str(self.pasta), acao, ponto], cwd=RAIZ, text=True,
+                           capture_output=True, timeout=120)
+        self.assertEqual(codigo, r.returncode, r.stderr)
+        return json.loads(r.stdout.splitlines()[-1]) if codigo == 0 else None
+
+    def cair_e_reabrir(self, ponto):
+        self.pasta = self.pasta.with_name(ponto)
+        antes = self.processo("preparar", ponto)
+        self.processo("cair", ponto, -signal.SIGKILL)
+        return antes, self.processo("recuperar", ponto)
+
+    def test_queda_entre_gravacao_e_versao_mantem_geracao_consistente(self):
+        for ponto in ("lote", "gravacao", "publicacao"):
+            with self.subTest(ponto=ponto):
+                antes, r = self.cair_e_reabrir(ponto)
+                aberto, reparado = r["aberto"], r["reparado"]
+                self.assertEqual(["Título antigo"] * 2, antes["titulos"])
+                # Ao reabrir há uma geração inteira, e o conteúdo novo nunca aparece sob a assinatura antiga.
+                geracoes = {antes["assinatura"]: ["Título antigo"] * 2}
+                self.assertEqual(geracoes.get(aberto["assinatura"], ["Título novo"] * 2), aberto["titulos"])
+                self.assertEqual(antes["fisicos"], aberto["fisicos"])
+                # Repetir a sincronização repara sem duplicar e sem voltar à assinatura antiga.
+                self.assertEqual(["Título novo"] * 2, reparado["titulos"])
+                self.assertEqual(antes["fisicos"], reparado["fisicos"])
+                self.assertEqual(antes["trechos"], reparado["trechos"])
+                self.assertNotEqual(antes["assinatura"], reparado["assinatura"])
+                self.assertEqual(1, reparado["colecoes"])
+                self.assertEqual(["inalterada"] * 2, r["acoes"][1])
+                self.assertEqual(reparado, r["repetido"])
+
+    def test_queda_durante_o_expurgo_conclui_na_sincronizacao_seguinte(self):
+        antes, r = self.cair_e_reabrir("expurgo")
+        esperados = [i for i in antes["fisicos"] if i.startswith("F90")]
+        self.assertEqual({"F90"}, {t[1] for t in r["aberto"]["trechos"]})
+        self.assertNotEqual(antes["assinatura"], r["aberto"]["assinatura"])
+        self.assertEqual((esperados, 1), (r["reparado"]["fisicos"], r["reparado"]["colecoes"]))
+        self.assertEqual(r["reparado"], r["repetido"])
+
+    def test_fonte_autorizada_de_novo_apos_queda_no_expurgo_nao_reutiliza_assinatura(self):
+        antes, r = self.cair_e_reabrir("reautorizada")
+        aberto, reparado = r["aberto"], r["reparado"]
+        self.assertEqual({"F90"}, {t[1] for t in aberto["trechos"]})
+        self.assertNotEqual(antes["assinatura"], aberto["assinatura"])
+        self.assertEqual((antes["trechos"], 1), (reparado["trechos"], reparado["colecoes"]))
+        self.assertNotIn(reparado["assinatura"], (antes["assinatura"], aberto["assinatura"]))
+        self.assertEqual(reparado, r["repetido"])
+
+
 class TestFluxoIA01IA02(BaseIndice):
     """ZIP e PDF fictícios percorrem validador, extração, comprovante, índice e CLI."""
 
@@ -586,6 +701,10 @@ class TestBloqueiosAuditoria(BaseIndice):
         with patch.object(type(indice._colecao()), "upsert", return_value=None):
             with self.assertRaisesRegex(ErroIndice, "candidata está incompleta"):
                 indice.reconstruir([documento(f)])
+            g = fonte("F91")
+            indice.politica.fontes[g.id] = g
+            with self.assertRaisesRegex(ErroIndice, "candidata está incompleta"):
+                indice.sincronizar([documento(g)])
         self.assertEqual(antes, self.registros(indice))
         self.assertEqual(versao, indice.estado()["configuracao"]["versao_indice"])
 
@@ -678,6 +797,55 @@ class TestBloqueiosAuditoria(BaseIndice):
                 indice.reconstruir([documento(a), documento(b)])
         self.assertEqual(antes, self.registros(indice))
         self.assertEqual(versao, indice.estado()["configuracao"]["versao_indice"])
+
+    def test_expurgo_com_copia_incompleta_preserva_a_colecao_ativa(self):
+        a, b = fonte("F90"), fonte("F91")
+        politica = PoliticaFicticia(a, b)
+        indice = self.abrir(politica)
+        indice.sincronizar([documento(a), documento(b)])
+        antes = self.registros(indice)
+        politica.fontes = {a.id: a}
+        with patch.object(type(indice._colecao()), "upsert", return_value=None):
+            with self.assertRaisesRegex(ErroIndice, "candidata está incompleta"):
+                indice.expurgar()
+        self.assertEqual(antes, self.registros(indice))
+        self.assertEqual({a.id}, self.ids_fontes(indice))
+
+    def test_revogacao_antes_de_publicar_a_sincronizacao_descarta_a_candidata(self):
+        a, b = fonte("F90"), fonte("F91")
+        indice = self.abrir(PoliticaFicticia(a, b))
+        indice.sincronizar([documento(a)])
+        antes, validar = self.registros(indice), indice._validar_candidata
+
+        def revogar_apos_validar(*args):
+            validar(*args)
+            indice.revogar(b.id, *DECISAO)
+
+        with patch.object(indice, "_validar_candidata", side_effect=revogar_apos_validar):
+            with self.assertRaises(ErroAutorizacao):
+                indice.sincronizar([documento(b)])
+        self.assertEqual(antes, self.registros(indice))
+        self.assertEqual(1, len(indice._nomes()))
+
+    def test_geracoes_substituidas_nao_deixam_vetores_no_disco(self):
+        f = fonte()
+        politica = PoliticaFicticia(f)
+        indice = self.abrir(politica)
+        pastas = lambda: {p.name for p in (self.pasta / "chroma").iterdir() if p.is_dir()}
+        indice.sincronizar([documento(f)])
+        alheia = self.pasta / "chroma" / "outra-pasta"
+        alheia.mkdir()
+        vistas = []
+        for n in range(3):
+            politica.fontes = {f.id: fonte(titulo=f"Título fictício {n}")}
+            indice.sincronizar([documento(f)])
+            self.assertEqual({f.id}, self.ids_fontes(indice))
+            vistas.append(pastas())
+        self.assertTrue(all(len(v) == 2 and alheia.name in v for v in vistas), vistas)
+        self.assertNotEqual(vistas[0], vistas[-1])
+        politica.fontes = {}
+        indice.expurgar()
+        self.assertFalse(vistas[-1] - {alheia.name} & pastas())
 
     def test_restaurar_so_chroma_bloqueia_busca_e_cache(self):
         f = fonte()
