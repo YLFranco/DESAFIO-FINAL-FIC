@@ -255,6 +255,7 @@ class RuntimeCheck:
         shared = "/srv/eduorienta-" + self.environment + "/shared/"
         expected = {"api": {"/app/data": "data", "/app/logs": "logs",
                             "/app/private": "private", "/app/index": "chroma"},
+                    "ui": {},
                     "n8n": {N8N_ROOT: "n8n"}}
         if not isinstance(containers, dict) or any(not isinstance(containers.get(name), str) for name in expected):
             raise RuntimeCheckError("Containers obrigatorios ausentes na verificacao de montagens.")

@@ -17,9 +17,11 @@ DESTINATIONS = {"api": {"/app/data": "data", "/app/logs": "logs",
 
 
 def mounted(environment="homologacao"):
-    return {service: [{"Destination": destination, "Source": f"/srv/eduorienta-{environment}/shared/{name}",
-                       "Type": "bind", "RW": True} for destination, name in destinations.items()]
-            for service, destinations in DESTINATIONS.items()}
+    mounts = {service: [{"Destination": destination, "Source": f"/srv/eduorienta-{environment}/shared/{name}",
+                         "Type": "bind", "RW": True} for destination, name in destinations.items()]
+              for service, destinations in DESTINATIONS.items()}
+    mounts["ui"] = []
+    return mounts
 
 
 def checker(mounts, environment="homologacao"):
@@ -41,7 +43,8 @@ class PersistentMountOriginTests(unittest.TestCase):
                 check = checker(mounted(environment), environment)
                 check.require_mounts(CONTAINERS)
                 self.assertEqual(check.inspect.call_args_list,
-                                 [((CONTAINERS["api"], "Mounts"),), ((CONTAINERS["n8n"], "Mounts"),)])
+                                 [((CONTAINERS["api"], "Mounts"),), ((CONTAINERS["ui"], "Mounts"),),
+                                  ((CONTAINERS["n8n"], "Mounts"),)])
 
     def test_recusa_qualquer_diretorio_de_outro_ambiente(self):
         for service, destinations in DESTINATIONS.items():
@@ -118,6 +121,21 @@ class PersistentMountOriginTests(unittest.TestCase):
                 with self.assertRaises(runtime.RuntimeCheckError):
                     checker(changed).require_mounts(CONTAINERS)
 
+    def test_ui_aceita_vazio_ou_tmpfs_tmp_e_recusa_montagens_que_sombreiem_aplicacao(self):
+        for allowed in ([], [{"Type": "tmpfs", "Destination": "/tmp", "Source": "", "RW": True}]):
+            with self.subTest(allowed=allowed):
+                mounts = mounted()
+                mounts["ui"] = allowed
+                checker(mounts).require_mounts(CONTAINERS)
+        for kind in ("bind", "volume", "tmpfs"):
+            for destination in ("/app", "/app/ui", "/app/data", "/tmp/filho", "/tmp"):
+                with self.subTest(kind=kind, destination=destination):
+                    mounts = mounted()
+                    mounts["ui"] = [{"Type": kind, "Destination": destination,
+                                     "Source": "/tmp/fonte-externa", "RW": True}]
+                    with self.assertRaises(runtime.RuntimeCheckError):
+                        checker(mounts).require_mounts(CONTAINERS)
+
     def test_recusa_resposta_inspect_malformada_e_container_ausente(self):
         for value in ({}, None, "Mounts", [None], [42]):
             with self.subTest(value=value):
@@ -125,7 +143,8 @@ class PersistentMountOriginTests(unittest.TestCase):
                 mounts["api"] = value
                 with self.assertRaises(runtime.RuntimeCheckError):
                     checker(mounts).require_mounts(CONTAINERS)
-        for containers in ({}, {"api": "api-container"}, {"api": None, "n8n": "n8n-container"}, None):
+        for containers in ({}, {"api": "api-container"}, {"api": None, "n8n": "n8n-container"},
+                           {"api": "api-container", "n8n": "n8n-container"}, None):
             with self.subTest(containers=containers), self.assertRaises(runtime.RuntimeCheckError):
                 checker(mounted()).require_mounts(containers)
 
