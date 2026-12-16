@@ -288,6 +288,23 @@
         "title": "DecisaoRevisao",
         "type": "string"
       },
+      "DecisoesPendentes": {
+        "additionalProperties": false,
+        "properties": {
+          "eventos": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaDecisao"
+            },
+            "title": "Eventos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "eventos"
+        ],
+        "title": "DecisoesPendentes",
+        "type": "object"
+      },
       "DetalheErroV1": {
         "additionalProperties": false,
         "properties": {
@@ -1069,6 +1086,73 @@
         "title": "PendenciaMotivoV1",
         "type": "object"
       },
+      "ReciboRetomada": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "decisao": {
+            "$ref": "#/components/schemas/DecisaoRevisao"
+          },
+          "evento_id": {
+            "title": "Evento Id",
+            "type": "integer"
+          },
+          "execucao_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "protocolo": {
+            "anyOf": [
+              {
+                "pattern": "^LAB-EDU-[0-9]{4,}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "situacao": {
+            "minLength": 1,
+            "title": "Situacao",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_vigente": {
+            "title": "Versao Vigente",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "evento_id",
+          "protocolo",
+          "artefato_id",
+          "versao",
+          "decisao",
+          "situacao",
+          "versao_vigente",
+          "repetida"
+        ],
+        "title": "ReciboRetomada",
+        "type": "object"
+      },
       "ReciboWorkflow": {
         "additionalProperties": false,
         "properties": {
@@ -1141,6 +1225,21 @@
           "situacao"
         ],
         "title": "RecorteV1",
+        "type": "object"
+      },
+      "ReferenciaDecisao": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "minimum": 1.0,
+            "title": "Evento Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evento_id"
+        ],
+        "title": "ReferenciaDecisao",
         "type": "object"
       },
       "ReferenciaWorkflow": {
@@ -2632,6 +2731,100 @@
           }
         ],
         "summary": "Executar",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/retomadas": {
+      "get": {
+        "operationId": "listar_retomadas_api_v1_interno_workflows_retomadas_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisoesPendentes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Listar Retomadas",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      },
+      "post": {
+        "operationId": "executar_retomada_api_v1_interno_workflows_retomadas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaDecisao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboRetomada"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar Retomada",
         "tags": [
           "Atendimento por workflow"
         ]
