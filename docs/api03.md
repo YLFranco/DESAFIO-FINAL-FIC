@@ -31,7 +31,7 @@ Cada raiz contém `releases/<SHA completo>/` para o código, `shared/` para a pe
 | `data` | API: `/app/data` | `10001:10001` | SQLite operacional e cópias anteriores a migrações |
 | `logs` | API: `/app/logs` | `10001:10001` | Diretório persistente de logs; aplicar a minimização da API08 |
 | `private` | API: `/app/private` | `10001:10001` | Originais privados; `EDUORIENTA_PRIVATE_PATH=/app/private` |
-| `chroma` | API: `/app/index` | `10001:10001` | Reserva para o índice; integração funcional pertence à IA04 #15 |
+| `chroma` | API: `/app/index` | `10001:10001` | EDUORIENTA_INDEX_PATH=/app/index. O índice embarcado pertence à IA04 #15 |
 | `n8n` | n8n: `/home/node/.n8n` | `1000:1000` | Banco, configuração e estado da instância n8n |
 
 O Streamlit não monta banco ou anexos da API. Sua imagem usa raiz somente leitura e acessa `http://api:8000` pela rede bridge do projeto Compose. A API também executa com raiz somente leitura e grava apenas nas montagens e no temporário previstos. As portas publicadas pelos contêineres ficam em loopback; não abrir as portas de API, Streamlit ou n8n diretamente na Internet. Somente o proxy do host recebe tráfego público em 80/443, conforme o procedimento HTTPS abaixo. O n8n continua acessível apenas pela rede interna e pelo túnel SSH administrativo. A separação por projetos e volumes não cria isolamento entre máquinas: os ambientes compartilham os recursos da VPS.
@@ -243,6 +243,12 @@ verificar --exercise-persistence
 Repetir todos os overlays do comando de subida na mesma ordem, inclusive os privados. A CLI do Compose resolve o arquivo e o verificador recusa variáveis exportadas que mudem o resultado. Sem a opção de persistência, a conferência é somente leitura. Antes do ensaio e novamente antes da recriação, uma divergência de imagens, ambiente, volumes ou portas interrompe a operação. Conferir o projeto, SHA, arquivo de ambiente e overlays em caso de falha. Evitar imprimir o modelo resolvido ou o ambiente dos contêineres.
 
 Repetir as consultas de saúde e comparar os dados preparados antes do ensaio. Para `shared/chroma`, a preservação do diretório é somente um teste de volume; reconstrução, busca e persistência de índice funcional dependem da IA04 #15. Dados e chave do n8n precisam continuar legíveis após a recriação. Não usar `down -v`, apagar `shared/` ou trocar a chave para executar o ensaio.
+
+## Persistência do índice da IA04
+
+O overlay fixa o índice em /app/index, separado do SQLite e dos anexos. Quando a IA04 estiver na árvore de integração, o CI executará a consulta da fixture dentro da imagem da API antes do reinício e depois de cada etapa. A fixture usa Chroma real com embeddings simulados, duas fontes sintéticas e uma revogação. Somente o runner descartável usa essa opção. A prova não requer chave do provedor e não autoriza conteúdo institucional.
+
+Na VPS, a validação isolada em 16/12/2026 com a candidata dddfca4 da IA04 recuperou somente F90 nas três consultas. A revogação de F91 persistiu após reinício e recriação do contêiner. O ensaio usou um volume temporário exclusivo, sem portas publicadas nem acesso de rede. Falta repetir a verificação com a versão integrada e revisada de homologação.
 
 ## Matriz de aceite da #6
 

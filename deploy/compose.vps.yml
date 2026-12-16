@@ -6,9 +6,10 @@ services:
     environment:
       EDUORIENTA_DATABASE_PATH: /app/data/operacional.sqlite3
       EDUORIENTA_PRIVATE_PATH: /app/private
+      EDUORIENTA_INDEX_PATH: /app/index
     volumes:
       - ${SHARED_DIR:?diretorio persistente obrigatorio}/private:/app/private
-      # Reserva persistente para a projeção institucional; não inicia um serviço Chroma.
+      # O índice embarcado da IA04 usa o diretório persistente, sem serviço adicional.
       - ${SHARED_DIR:?diretorio persistente obrigatorio}/chroma:/app/index
     networks:
       - default
