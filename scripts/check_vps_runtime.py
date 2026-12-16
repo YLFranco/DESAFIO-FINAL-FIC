@@ -1,11 +1,12 @@
 """Smoke real de API, Streamlit e n8n ja iniciados pelo operador/CI Linux.
 
-Exige Docker Compose e APP_ENV, APP_COMMIT, API_PORT, UI_PORT e N8N_PORT.
+Usa --env-file do Compose ou APP_ENV, APP_COMMIT, API_PORT, UI_PORT e N8N_PORT.
 O chamador prepara volumes, arquivo secreto externo do n8n, imagens, up inicial
 e qualquer migracao explicita. Nao cria contas, nao migra bancos e nao imprime
 ambiente, respostas, configuracao ou logs privados.
 
-Sem --exercise-persistence, consulta somente healths, rede interna e bindings.
+Sem --exercise-persistence, consulta healths, rede interna, bindings e origens
+reais das montagens persistentes do ambiente, sem criar marcadores.
 Com a flag, cria quatro marcadores UUID ficticios para reiniciar e recriar
 api/ui/n8n, conferindo persistencia apos cada etapa. A limpeza remove apenas os
 arquivos exatos desta execucao, com conteudo conferido; nao remove diretorios
@@ -135,13 +136,13 @@ class NoRedirect(HTTPRedirectHandler):
         raise RuntimeCheckError("Health redirecionou; esperado endpoint local direto.")
 
 
-def read_settings() -> tuple[str, str, dict[str, int]]:
-    environment, commit = os.environ.get("APP_ENV", ""), os.environ.get("APP_COMMIT", "")
+def read_settings(values) -> tuple[str, str, dict[str, int]]:
+    environment, commit = values.get("APP_ENV", ""), values.get("APP_COMMIT", "")
     if environment not in {"homologacao", "producao"} or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise RuntimeCheckError("APP_ENV ou APP_COMMIT invalido; esperado ambiente explicito e SHA completo.")
     ports = {}
     for service, (_, variable) in SERVICES.items():
-        value = os.environ.get(variable, "")
+        value = values.get(variable, "")
         if not re.fullmatch(r"[0-9]{4,5}", value) or not 1024 <= int(value) <= 65535:
             raise RuntimeCheckError(f"{variable} deve ser uma porta entre 1024 e 65535.")
         ports[service] = int(value)
@@ -151,22 +152,53 @@ def read_settings() -> tuple[str, str, dict[str, int]]:
 
 
 class RuntimeCheck:
-    def __init__(self, project: str, files: list[Path], timeout: int):
+    def __init__(self, project: str, files: list[Path], timeout: int, env_files: list[Path] | None = None):
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project):
             raise RuntimeCheckError("Nome de projeto Compose invalido.")
         if any(not path.is_file() for path in files):
             raise RuntimeCheckError("Arquivo Compose local ausente ou invalido.")
         self.base = ["docker", "compose", "--project-name", project]
+        for env_file in env_files or []:
+            if not env_file.is_file():
+                raise RuntimeCheckError("Arquivo --env-file ausente ou invalido.")
+            self.base.extend(("--env-file", str(env_file.resolve())))
         for path in files:
             self.base.extend(("--file", str(path.resolve())))
         self.timeout = timeout
-        self.environment, self.commit, self.ports = read_settings()
+        # A CLI resolve aspas, interpolacao e precedencia. Nunca carregar dotenv como shell.
+        values = os.environ
+        if env_files:
+            config = self.model(clean=True)
+            if config != self.model():
+                raise RuntimeCheckError("Ambiente do processo diverge de --env-file. Confira as variaveis exportadas.")
+            try:
+                api = config["api"]["environment"]
+                values = {"APP_ENV": api["EDUORIENTA_APP_ENV"], "APP_COMMIT": api["EDUORIENTA_APP_COMMIT"]}
+                for name, (_, key) in SERVICES.items():
+                    port, = config[name]["ports"]
+                    values[key] = str(port["published"])
+            except (KeyError, TypeError, ValueError):
+                raise RuntimeCheckError("Ambiente ou portas invalidas no modelo Compose.") from None
+        self.environment, self.commit, self.ports = read_settings(values)
+        if project != "eduorienta-" + self.environment:
+            raise RuntimeCheckError("Projeto Compose diverge de APP_ENV.")
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
 
-    def command(self, arguments: list[str], step: str, *, timeout: int = 30) -> str:
+    def model(self, *, clean=False):
+        env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ} if clean else None
+        raw = self.command([*self.base, "config", "--format", "json"], "validacao do Compose", env=env)
+        try:
+            services = json.loads(raw)["services"]
+            if not isinstance(services, dict) or set(services) != set(SERVICES):
+                raise ValueError
+            return services
+        except (KeyError, TypeError, ValueError):
+            raise RuntimeCheckError("Modelo Compose invalido para api/ui/n8n.") from None
+
+    def command(self, arguments: list[str], step: str, *, timeout: int = 30, env=None) -> str:
         try:
             result = subprocess.run(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, text=True, check=False, timeout=timeout)
+                                    stderr=subprocess.PIPE, text=True, check=False, timeout=timeout, env=env)
         except (OSError, subprocess.SubprocessError):
             raise RuntimeCheckError(f"Nao foi possivel concluir {step}; saida privada omitida.") from None
         if result.returncode:
@@ -246,26 +278,82 @@ class RuntimeCheck:
                      "rede interna UI para API e n8n")
 
     def require_mounts(self, containers: dict[str, str]) -> None:
+        if self.environment not in {"homologacao", "producao"}:
+            raise RuntimeCheckError("Ambiente invalido para conferir montagens persistentes.")
+        # Docker retorna caminhos Linux; comparar texto exato evita que Windows
+        # normalize fontes POSIX nos testes e recusa aliases com .., // ou / final.
+        # O engine tambem rejeita symlinks nos caminhos do host antes do deploy.
+        shared = "/srv/eduorienta-" + self.environment + "/shared/"
+        expected = {"api": {"/app/data": "data", "/app/logs": "logs",
+                            "/app/private": "private", "/app/index": "chroma"},
+                    "ui": {},
+                    "n8n": {N8N_ROOT: "n8n"}}
+        if not isinstance(containers, dict) or any(not isinstance(containers.get(name), str) for name in expected):
+            raise RuntimeCheckError("Containers obrigatorios ausentes na verificacao de montagens.")
         sources = set()
-        for service, roots in (("api", API_ROOTS), ("n8n", (N8N_ROOT,))):
+        for service, destinations in expected.items():
             mounts = self.inspect(containers[service], "Mounts")
-            if not isinstance(mounts, list):
+            if not isinstance(mounts, list) or any(not isinstance(mount, dict) for mount in mounts):
                 raise RuntimeCheckError(f"Volumes invalidos em {service}.")
-            for root in roots:
-                matches = [m for m in mounts if isinstance(m, dict) and m.get("Destination") == root]
-                if len(matches) != 1 or matches[0].get("Type") not in {"bind", "volume"} or not matches[0].get("RW"):
-                    raise RuntimeCheckError(f"Volume persistente gravavel obrigatorio ausente em {service}.")
+            seen_destinations = set()
+            for mount in mounts:
+                destination = mount.get("Destination")
+                if not isinstance(destination, str) or destination in seen_destinations:
+                    raise RuntimeCheckError("Destino de montagem invalido ou duplicado.")
+                seen_destinations.add(destination)
+                temporary = (destination == "/tmp" and mount.get("Type") == "tmpfs"
+                             and mount.get("RW") is True and mount.get("Source", "") == "")
+                if destination not in destinations and not temporary:
+                    # Um bind filho pode ocultar o SQLite mesmo com /app/data
+                    # correto; binds pais tambem podem substituir codigo/dados.
+                    raise RuntimeCheckError("Montagem extra fora dos destinos permitidos da stack.")
+            for destination, directory in destinations.items():
+                matches = [mount for mount in mounts if mount.get("Destination") == destination]
+                if len(matches) != 1 or matches[0].get("Type") != "bind" or matches[0].get("RW") is not True:
+                    raise RuntimeCheckError(f"Bind mount persistente gravavel obrigatorio ausente em {service}.")
                 source = matches[0].get("Source")
-                if not isinstance(source, str) or not source or source in sources:
-                    raise RuntimeCheckError("Volumes de dados, privados, indice e n8n precisam ser distintos.")
+                if not isinstance(source, str) or source != shared + directory or source in sources:
+                    raise RuntimeCheckError("Origem real da montagem diverge do diretorio persistente exclusivo do ambiente.")
                 sources.add(source)
 
     def marker(self, service: str, mode: str, identifier: str) -> None:
         program = ["python", "-B", "-c", API_MARKER] if service == "api" else ["node", "-e", N8N_MARKER]
         self.compose(["exec", "-T", service, *program, mode, identifier], f"marcador fixture em {service} ({mode})")
 
-    def exercise(self, containers: dict[str, str]) -> None:
+    def before_change(self, containers: dict[str, str]) -> None:
+        """Revalidar antes de cada operacao. Uma recriacao nao pode virar um deploy."""
+        if self.containers() != containers:
+            raise RuntimeCheckError("Containers mudaram durante o ensaio.")
         self.require_mounts(containers)
+        model = self.model()
+        for name, (target, _) in SERVICES.items():
+            item = model[name]
+            identifier = containers[name]
+            try:
+                port, = item["ports"]
+                image = self.inspect(item["image"], "Id")
+                if (port["host_ip"] != "127.0.0.1" or str(port["published"]) != str(self.ports[name])
+                        or str(port["target"]) + "/" + port.get("protocol", "tcp") != target
+                        or not isinstance(image, str) or image != self.inspect(identifier, "Image")):
+                    raise ValueError
+                mounts = self.inspect(identifier, "Mounts")
+                active = sorted((m["Destination"], m["Source"]) for m in mounts if m["Type"] == "bind")
+                planned = sorted((m["target"], m["source"]) for m in item.get("volumes", [])
+                                 if m["type"] == "bind" and not m.get("read_only", False))
+                if len(planned) != len(item.get("volumes", [])) or planned != active:
+                    raise ValueError
+                # Conferir em memoria inclusive overlays privados omitidos por engano.
+                actual = dict(pair.split("=", 1) for pair in self.inspect(identifier, "Config.Env"))
+                expected = item["environment"]
+                if (any(actual.get(key) != value for key, value in expected.items())
+                        or any(key in actual and key not in expected for key in
+                               ("OPENAI_API_KEY", "EDUORIENTA_N8N_CHAVE_API", "N8N_ENCRYPTION_KEY"))):
+                    raise ValueError
+            except (AttributeError, KeyError, TypeError, ValueError, RuntimeCheckError):
+                raise RuntimeCheckError(f"Configuracao de {name} diverge do Compose. Operacao bloqueada.") from None
+
+    def exercise(self, containers: dict[str, str]) -> None:
+        self.before_change(containers)
         marker, attempted = uuid4().hex, []
         try:
             for service in ("api", "n8n"):
@@ -280,6 +368,7 @@ class RuntimeCheck:
             self.require_mounts(restarted)
             for service in attempted:
                 self.marker(service, "read", marker)
+            self.before_change(restarted)
             self.compose(["up", "-d", "--no-deps", "--force-recreate", "--no-build", "--wait",
                           "--wait-timeout", str(self.timeout), *SERVICES], "recriacao explicita dos tres servicos",
                          timeout=self.timeout + 30)
@@ -309,6 +398,7 @@ def main(argv=None) -> int:
     parser.add_argument("--project-name", required=True, help="Projeto Compose explicito dos tres servicos ja iniciados.")
     parser.add_argument("--compose-file", "-f", action="append", type=Path, required=True,
                         help="Arquivo Compose local; repetir na mesma ordem do up inicial (base e overlay).")
+    parser.add_argument("--env-file", action="append", type=Path, help="Repetir os arquivos do up na mesma ordem.")
     parser.add_argument("--timeout", type=int, default=120,
                         help="Prazo por etapa de health/reinicio/recriacao: 1 a 600 segundos.")
     parser.add_argument("--exercise-persistence", action="store_true",
@@ -319,12 +409,13 @@ def main(argv=None) -> int:
             raise RuntimeCheckError("Este smoke real deve executar no host Linux com Docker Compose.")
         if not 1 <= args.timeout <= 600:
             raise RuntimeCheckError("--timeout deve estar entre 1 e 600 segundos.")
-        check = RuntimeCheck(args.project_name, args.compose_file, args.timeout)
+        check = RuntimeCheck(args.project_name, args.compose_file, args.timeout, args.env_file)
         check.health()
         containers = check.containers()
+        check.require_mounts(containers)
         if args.exercise_persistence:
             check.exercise(containers)
-        print("OK: tres healths, commit/ambiente, rede interna e portas de loopback conferidos."
+        print("OK: tres healths, commit/ambiente, rede interna, portas de loopback e origens persistentes conferidos."
               + (" Persistencia conferida apos reiniciar e recriar os tres servicos; marcadores removidos."
                  if args.exercise_persistence else " Persistencia nao exercitada (flag ausente)."))
         return 0

@@ -1,20 +1,28 @@
-"""UI06 (#26): Dashboard gerencial com os recortes simulados de QA-IND-01 (QA-C18 e inicio da QA-C19)."""
+"""UI06 (#26): Dashboard gerencial com a API09 e os recortes simulados de QA-IND-01 (QA-C18 e inicio da QA-C19)."""
 
-from datetime import UTC, date, datetime, timedelta
+from copy import deepcopy
+from datetime import UTC, date, datetime, time, timedelta
+from email.message import Message
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
+
+from pydantic import SecretStr
 
 from app.contracts.v1 import IndicadoresV1
 from app.contracts.v1.enums import Categoria, Perfil, Situacao
 from app.contracts.v1.models import TaxaV1
 from ui import dashboard as dsh
+from ui.conexao import ClienteAPI, FalhaConexao
 from ui.config import UISettings
-from ui.sessao import PERFIS_DEMO, Usuario
+from ui.sessao import CHAVE_SESSAO_API, PERFIS_DEMO, SessaoAPI, Usuario
 
 ROOT = Path(__file__).resolve().parents[1]
 GABARITO = json.loads((ROOT / "tests" / "qa01" / "gabaritos" / "indicadores.json").read_text(encoding="utf-8"))
@@ -42,6 +50,51 @@ def cenarios():
 
 def consultar(filtros):
     return dsh.consultar(dsh.SimulacaoIndicadores(), filtros)
+
+
+# --- API09 ficticia: ClienteAPI real com `abrir` substituido; nenhum acesso a rede ------------
+
+URL_API = "http://127.0.0.1:9"
+TOKEN = SecretStr("t" * 43)  # token ficticio
+GESTOR_API = Usuario("G-1", "Gestor fictício", Perfil.GESTOR, "api", (Perfil.GESTOR,))
+EXEMPLO = json.loads((ROOT / "app" / "examples" / "v1" / "indicadores.json").read_text(encoding="utf-8"))
+
+
+def erro_http(codigo):
+    corpo = json.dumps({"codigo": "FICTICIO", "mensagem": "Resposta fictícia."}).encode()
+    return HTTPError(URL_API, codigo, "erro", Message(), io.BytesIO(corpo))
+
+
+def versao_exemplo(numero):
+    """QA-IND-01 (11-12/12) com uma versao diferente a cada consulta, como se a base mudasse entre reruns."""
+    dados = deepcopy(EXEMPLO)
+    dados["versao_dados"] = f"API09-FICTICIA/{numero}"
+    return dados
+
+
+class APIFicticia:
+    """Responde como a API09 e registra cada pedido; `resposta(n)` devolve dict ou excecao."""
+
+    def __init__(self, resposta):
+        self.resposta = resposta
+        self.pedidos = []
+
+    def abrir(self, pedido, timeout):
+        self.pedidos.append(pedido)
+        resultado = self.resposta(len(self.pedidos))
+        if isinstance(resultado, BaseException):
+            raise resultado
+        return io.BytesIO(json.dumps(resultado).encode())
+
+    def cliente(self, base_url, timeout):
+        return ClienteAPI(base_url, timeout, self.abrir)
+
+    def fonte(self):
+        return dsh.IndicadoresAPI(self.cliente(URL_API, 1), SessaoAPI(TOKEN, URL_API, GESTOR_API.id))
+
+
+def estado_api(usuario=GESTOR_API, base_url=URL_API, usuario_id=None):
+    return {"usuario": usuario, CHAVE_SESSAO_API: SessaoAPI(TOKEN, base_url, usuario_id or usuario.id)}
 
 
 class CenariosConferidosComGabaritoTests(unittest.TestCase):
@@ -157,9 +210,9 @@ class FiltrosEFonteTests(unittest.TestCase):
         with self.assertRaisesRegex(dsh.FalhaCarga, "contrato"):
             dsh.consultar(mock.Mock(consultar=mock.Mock(return_value=invalido)), GERAL)
 
-    def test_rejeita_inicio_ou_fim_com_horario_diferente_no_mesmo_dia(self):
+    def test_rejeita_inicio_fim_ou_corte_com_horario_diferente_no_mesmo_dia(self):
         geral = consultar(GERAL)
-        for limite in ("inicio", "fim"):
+        for limite in ("inicio", "fim", "corte"):
             with self.subTest(limite=limite):
                 parcial = indicadores_com_limite_deslocado(geral, limite)
                 fonte = mock.Mock(consultar=mock.Mock(return_value=parcial))
@@ -171,6 +224,7 @@ class FiltrosEFonteTests(unittest.TestCase):
         recorte = geral.recorte.model_copy(update={
             "inicio": geral.recorte.inicio.astimezone(UTC),
             "fim": geral.recorte.fim.astimezone(UTC),
+            "corte": geral.recorte.corte.astimezone(UTC),
         })
         em_utc = geral.model_copy(update={"recorte": recorte})
         recebido = dsh.consultar(mock.Mock(consultar=mock.Mock(return_value=em_utc.model_dump(mode="json"))), GERAL)
@@ -199,11 +253,94 @@ class FiltrosEFonteTests(unittest.TestCase):
         estado = {}
         self.assertIsInstance(dsh.criar_fonte(local, GESTOR, estado), dsh.SimulacaoIndicadores)
         self.assertIs(dsh.criar_fonte(local, GESTOR, estado), estado[dsh.CHAVE_SIMULACAO])
+        # Gestor real sem sessao e perfil ficticio fora da demo local nao caem na simulacao.
         real = Usuario("G-1", "Gestor", Perfil.GESTOR, "api")
-        self.assertIsInstance(dsh.criar_fonte(local, real, {}), dsh.IndicadoresPendentes)
-        self.assertIsInstance(dsh.criar_fonte(UISettings(app_env="homologacao"), GESTOR, {}), dsh.IndicadoresPendentes)
-        with self.assertRaisesRegex(dsh.IndicadoresIndisponiveis, "#25"):
-            dsh.IndicadoresPendentes().consultar(GERAL)
+        self.assertIsInstance(dsh.criar_fonte(local, real, {}), dsh.SemSessaoAPI)
+        self.assertIsInstance(dsh.criar_fonte(UISettings(app_env="homologacao"), GESTOR, {}), dsh.SemSessaoAPI)
+        self.assertIsInstance(dsh.criar_fonte(local, GESTOR, estado_api(GESTOR)), dsh.SimulacaoIndicadores)
+        with self.assertRaisesRegex(dsh.IndicadoresIndisponiveis, "sessão válida"):
+            dsh.SemSessaoAPI().consultar(GERAL)
+
+    def test_parametros_do_recorte_em_cuiaba_com_corte_igual_ao_fim_exclusivo(self):
+        self.assertEqual(GERAL.parametros(), {"inicio": "2026-12-11T00:00:00-04:00",
+                                              "fim": "2026-12-13T00:00:00-04:00",
+                                              "corte": "2026-12-13T00:00:00-04:00"})
+        self.assertEqual(RECORTE["QA-RECORTE-03"].parametros()["categoria"], "SED04")
+        self.assertEqual(RECORTE["QA-RECORTE-03"].parametros()["situacao"], "respondida")
+        self.assertEqual(dsh.periodo_recente(date(2026, 12, 16)), (date(2026, 12, 10), date(2026, 12, 16)))
+
+
+class ConsultaAPI09Tests(unittest.TestCase):
+    def test_gestor_autenticado_consulta_um_recorte_com_o_token_da_sessao(self):
+        api = APIFicticia(lambda _: cenarios()["QA-RECORTE-02"].indicadores.model_dump(mode="json"))
+        with mock.patch.object(dsh, "ClienteAPI", api.cliente):
+            fonte = dsh.criar_fonte(UISettings(api_url=URL_API), GESTOR_API, estado_api())
+        self.assertIsInstance(fonte, dsh.IndicadoresAPI)
+        ind = dsh.consultar(fonte, RECORTE["QA-RECORTE-02"])
+        self.assertEqual(ind.protocolos_distintos, 1)
+        pedido, = api.pedidos
+        partes = urlsplit(pedido.full_url)
+        self.assertEqual(partes.path, "/api/v1/indicadores")
+        self.assertEqual(pedido.get_header("Authorization"), "Bearer " + TOKEN.get_secret_value())
+        self.assertEqual(parse_qs(partes.query), {
+            "inicio": ["2026-12-11T00:00:00-04:00"], "fim": ["2026-12-13T00:00:00-04:00"],
+            "corte": ["2026-12-13T00:00:00-04:00"], "categoria": ["SED10"], "situacao": ["respondida"],
+        })
+
+    def test_sem_sessao_do_mesmo_gestor_na_mesma_api_nada_e_consultado(self):
+        cidadao = Usuario("A-1", "Cidadão fictício", Perfil.CIDADAO, "api", (Perfil.CIDADAO,))
+        casos = {
+            "sem sessão": (GESTOR_API, {"usuario": GESTOR_API}),
+            "sessão de outro usuário": (GESTOR_API, estado_api(usuario_id="G-2")),
+            "sessão de outra API": (GESTOR_API, estado_api(base_url="http://127.0.0.1:8")),
+            "perfil não gestor": (cidadao, estado_api(cidadao)),
+        }
+        api = APIFicticia(versao_exemplo)
+        with mock.patch.object(dsh, "ClienteAPI", api.cliente):
+            for nome, (usuario, estado) in casos.items():
+                with self.subTest(caso=nome):
+                    fonte = dsh.criar_fonte(UISettings(api_url=URL_API), usuario, estado)
+                    self.assertIsInstance(fonte, dsh.SemSessaoAPI)
+                    with self.assertRaises(dsh.IndicadoresIndisponiveis):
+                        dsh.consultar(fonte, GERAL)
+        self.assertEqual(api.pedidos, [])
+
+    def test_falhas_http_e_409_viram_estados_sem_valores(self):
+        casos = ((401, FalhaConexao, "não autorizado"), (403, FalhaConexao, "não autorizado"),
+                 (422, FalhaConexao, "validação"), (409, dsh.ProcessamentoPendente, "não consegue calcular"),
+                 (503, FalhaConexao, "falha interna"))
+        for codigo, erro, trecho in casos:
+            with self.subTest(codigo=codigo):
+                with self.assertRaisesRegex(erro, trecho):
+                    dsh.consultar(APIFicticia(lambda _, c=codigo: erro_http(c)).fonte(), GERAL)
+
+    def test_retorno_fora_do_contrato_ou_de_outro_recorte_e_falha(self):
+        invalido = deepcopy(EXEMPLO)
+        invalido["protocolos_distintos"] = 5
+        with self.assertRaisesRegex(dsh.FalhaCarga, "contrato"):
+            dsh.consultar(APIFicticia(lambda _: invalido).fonte(), GERAL)
+        outro_corte = deepcopy(EXEMPLO)
+        outro_corte["recorte"]["corte"] = "2026-12-12T12:00:00-04:00"
+        with self.assertRaisesRegex(dsh.FalhaCarga, "outro recorte"):
+            dsh.consultar(APIFicticia(lambda _: outro_corte).fonte(), GERAL)
+        with self.assertRaisesRegex(dsh.FalhaCarga, "outro recorte"):  # filtros pedidos x geral devolvido
+            dsh.consultar(APIFicticia(versao_exemplo).fonte(), RECORTE["QA-RECORTE-01"])
+
+    def test_aceita_recorte_da_api_em_utc(self):
+        em_utc = deepcopy(EXEMPLO)
+        em_utc["recorte"].update(inicio="2026-12-11T04:00:00Z", fim="2026-12-13T04:00:00Z",
+                                 corte="2026-12-13T04:00:00Z")
+        self.assertEqual(dsh.consultar(APIFicticia(lambda _: em_utc).fonte(), GERAL).protocolos_distintos, 4)
+
+    def test_previa_da_api_registra_origem_e_envio_pendente(self):
+        estado = {}
+        ind = dsh.consultar(APIFicticia(versao_exemplo).fonte(), GERAL)
+        previa = dsh.solicitar_minuta(estado, GESTOR_API.id, GERAL, ind, simulacao=False)
+        self.assertFalse(previa.simulacao)
+        self.assertEqual(previa.versao_dados, "API09-FICTICIA/1")
+        self.assertEqual(previa.indicadores, ind.model_dump(mode="json"))
+        self.assertIn("API09", previa.origem)
+        self.assertIn("#27", previa.situacao_envio)
 
 
 class VisoesTests(unittest.TestCase):
@@ -267,7 +404,7 @@ class SolicitacaoMinutaTests(unittest.TestCase):
         self.assertEqual(primeira.corte, datetime.fromisoformat("2026-12-13T00:00:00-04:00"))
         self.assertEqual(primeira.versao_dados, "QA-IND-01/0.1")
         self.assertTrue(primeira.simulacao)
-        for issue in ("#25", "#27", "#28"):
+        for issue in ("#27", "#28"):
             self.assertIn(issue, primeira.situacao_envio)
 
 
@@ -431,13 +568,99 @@ class TelaDashboardTests(unittest.TestCase):
         self.assertTrue(self.botao_minuta(app).disabled)
         self.assertNotIn(dsh.CHAVE_SOLICITACOES, app.session_state)
 
-    def test_sem_simulacao_informa_dependencia_da_api09(self):
+    def test_gestor_real_sem_sessao_nao_consulta_nem_simula(self):
         real = Usuario("G-1", "Gestor", Perfil.GESTOR, "api")
-        app = self.abrir(usuario=real)
-        self.assertIn("API09, Issue #25", " ".join(item.value for item in app.info))
+        api = APIFicticia(versao_exemplo)
+        with mock.patch.object(dsh, "ClienteAPI", api.cliente):
+            app = self.abrir(usuario=real)
+        self.assertFalse(app.exception)
+        self.assertIn("sessão válida de gestor", " ".join(item.value for item in app.warning))
         self.assertNotIn("Simulação local", self.texto(app))
         self.assertEqual(len(app.dataframe), 0)
+        self.assertEqual(len(app.metric), 0)
         self.assertTrue(self.botao_minuta(app).disabled)
+        self.assertEqual(api.pedidos, [])
+
+    # --- Gestor autenticado na API09 (payloads ficticios) ---------------------------------------
+
+    def abrir_api(self):
+        from streamlit.testing.v1 import AppTest
+
+        app = AppTest.from_function(roteiro_dashboard, default_timeout=30)
+        app.session_state["usuario"] = GESTOR_API
+        app.session_state[CHAVE_SESSAO_API] = SessaoAPI(TOKEN, URL_API, GESTOR_API.id)
+        app.session_state["_config"] = UISettings(app_env="local", api_url=URL_API, api_timeout=1)
+        return app.run()
+
+    def test_api09_alimenta_painel_e_previa_congela_o_que_estava_na_tela(self):
+        from ui.tela_dashboard import CHAVE_PERIODO
+
+        api = APIFicticia(versao_exemplo)
+        with mock.patch.object(dsh, "ClienteAPI", api.cliente):
+            app = self.abrir_api()
+            self.assertFalse(app.exception)
+            # Periodo padrao recente (Cuiaba); a resposta ficticia de 11-12/12 e de outro recorte.
+            primeiro, ultimo = app.date_input(key=CHAVE_PERIODO).value
+            self.assertEqual((ultimo - primeiro).days, 6)
+            self.assertEqual(parse_qs(urlsplit(api.pedidos[0].full_url).query)["inicio"],
+                             [datetime.combine(primeiro, time.min, dsh.FUSO_CUIABA).isoformat()])
+            self.assertIn("outro recorte", self.texto(app))
+            self.assertEqual(len(app.metric), 0)
+            self.assertTrue(self.botao_minuta(app).disabled)
+
+            app = self.filtrar(app, periodo=(date(2026, 12, 11), date(2026, 12, 12)))
+            self.assertEqual(len(api.pedidos), 2)  # uma consulta por execucao, inclusive para os graficos
+            texto = self.texto(app)
+            for trecho in ("Origem dos dados: API09", "Versão dos dados: API09-FICTICIA/2",
+                           "Unidade: minutos (mediana)", "Corte: 13/12/2026 00:00 (exclusivo)"):
+                self.assertIn(trecho, texto)
+            self.assertNotIn("Simulação local", texto)
+            self.assertEqual([item.value for item in app.metric], ["4", "2", "50%", "66,67%"])
+            self.assertEqual((len(self.graficos(app)), len(app.dataframe)), (5, 5))
+            self.assertFalse(self.botao_minuta(app).disabled)
+
+            # O rerun do clique consulta de novo e a API responde outra versao; a previa guarda a exibida.
+            self.botao_minuta(app).click().run()
+            self.assertEqual(len(api.pedidos), 3)
+            previa, = app.session_state[dsh.CHAVE_SOLICITACOES]
+            self.assertEqual(previa.versao_dados, "API09-FICTICIA/2")
+            self.assertEqual(previa.indicadores,
+                             IndicadoresV1.model_validate(versao_exemplo(2)).model_dump(mode="json"))
+            self.assertEqual(previa.filtros, GERAL.como_dict())
+            self.assertFalse(previa.simulacao)
+            texto = self.texto(app)
+            for trecho in ("Versão dos dados: API09-FICTICIA/3", "Prévia nº 1 · DADOS DA API09",
+                           "Origem dos dados: API09 (GET /api/v1/indicadores)", "Envio pendente da #27"):
+                self.assertIn(trecho, texto)
+
+            app = self.filtrar(app, "SED10")  # recorte divergente: painel bloqueado, previa preservada
+            self.assertIn("outro recorte", self.texto(app))
+            self.assertTrue(self.botao_minuta(app).disabled)
+            self.assertEqual(app.session_state[dsh.CHAVE_SOLICITACOES], [previa])
+            self.assertEqual(parse_qs(urlsplit(api.pedidos[-1].full_url).query)["categoria"], ["SED10"])
+
+    def test_409_da_api09_informa_processamento_sem_valores(self):
+        api = APIFicticia(lambda _: erro_http(409))
+        with mock.patch.object(dsh, "ClienteAPI", api.cliente):
+            app = self.abrir_api()
+        self.assertFalse(app.exception)
+        self.assertIn("não consegue calcular", " ".join(item.value for item in app.warning))
+        self.assertEqual((len(app.metric), len(app.dataframe), len(self.graficos(app))), (0, 0, 0))
+        self.assertTrue(self.botao_minuta(app).disabled)
+
+    def test_falha_http_ou_retorno_invalido_da_api09_bloqueia_minuta(self):
+        invalido = deepcopy(EXEMPLO)
+        invalido["protocolos_distintos"] = 5
+        for nome, resposta, trecho in (("403", erro_http(403), "não autorizado"),
+                                       ("inválido", invalido, "contrato")):
+            with self.subTest(caso=nome):
+                api = APIFicticia(lambda _, r=resposta: r)
+                with mock.patch.object(dsh, "ClienteAPI", api.cliente):
+                    app = self.abrir_api()
+                self.assertFalse(app.exception)
+                self.assertIn(trecho, " ".join(item.value for item in app.error))
+                self.assertEqual(len(app.metric), 0)
+                self.assertTrue(self.botao_minuta(app).disabled)
 
     def test_solicitacao_preserva_copia_apos_mudar_filtros(self):
         app = self.abrir()
@@ -451,6 +674,9 @@ class TelaDashboardTests(unittest.TestCase):
         texto = self.texto(app)
         self.assertIn("Prévia nº 1 · SIMULAÇÃO LOCAL", texto)
         self.assertIn("Prévia nº 2 · SIMULAÇÃO LOCAL", texto)
+        self.assertIn("Origem dos dados: fictícia (QA-IND-01", texto)
+        self.assertIn("Envio pendente da #27", texto)
+        self.assertTrue(primeira.simulacao and segunda.simulacao)  # UI07 em demo continua recebendo as previas
         self.assertIn("Recorte: 11/12/2026 a 12/12/2026 · todos os serviços · todas as situações", texto)
         self.assertIn("Versão dos dados: QA-IND-01/0.1", texto)
         self.assertIn("Data de corte: 13/12/2026 00:00", texto)
