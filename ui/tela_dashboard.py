@@ -201,15 +201,21 @@ def mostrar_visao(visao: dsh.Visao, filtros: dsh.Filtros) -> None:
 
 # --- Solicitacao de minuta ------------------------------------------------------------------
 
-def mostrar_solicitacoes() -> None:
+def mostrar_solicitacoes(fonte) -> None:
     solicitacoes = st.session_state.get(dsh.CHAVE_SOLICITACOES, [])
     if not solicitacoes:
         return
+    envios = st.session_state.setdefault(dsh.CHAVE_ENVIOS, {})
     st.markdown("#### Prévias de solicitação de minuta")
     for item in reversed(solicitacoes):
         with st.container(border=True, key=f"edu-previa-{item.numero}"):
             st.markdown(f"**Prévia nº {item.numero} · {item.rotulo}** · solicitada em {data_hora(item.solicitada_em)}")
-            st.warning(item.situacao_envio, icon=":material/science:" if item.simulacao else ":material/schedule:")
+            envio = envios.get(item.numero)
+            if envio:
+                st.success(f"Solicitação registrada · evento {envio.evento_id} · relatório {envio.relatorio_id}.",
+                           icon=":material/task_alt:")
+            else:
+                st.warning(item.situacao_envio, icon=":material/science:" if item.simulacao else ":material/schedule:")
             st.markdown(
                 f"- Origem dos dados: {item.origem}\n"
                 f"- Recorte: {item.descricao_recorte}\n"
@@ -219,6 +225,15 @@ def mostrar_solicitacoes() -> None:
             )
             with st.expander("Cópia dos indicadores exibidos"):
                 st.json(item.indicadores, expanded=False)
+            if envio is None and not item.simulacao and isinstance(fonte, dsh.IndicadoresAPI):
+                if st.button("Enviar para gerar minuta", key=f"edu-enviar-{item.numero}",
+                             icon=":material/send:"):
+                    try:
+                        envios[item.numero] = fonte.enviar_minuta(item)
+                    except FalhaConexao as erro:
+                        st.error(erro.texto(), icon=":material/error:")
+                    else:
+                        st.rerun()
 
 
 CHAVE_AVISO_MINUTA = PREFIXO + "aviso_minuta"
@@ -252,8 +267,7 @@ def botao_minuta(usuario, filtros, ind, simulacao: bool) -> None:
         else:
             st.error(mensagem, icon=":material/error:")
     if not disponivel:
-        st.caption("Disponível quando os indicadores do recorte estiverem carregados e conferidos. "
-                   "O envio real depende da geração da minuta (#27).")
+        st.caption("Disponível quando os indicadores do recorte estiverem carregados e conferidos.")
 
 
 # --- Pagina ---------------------------------------------------------------------------------
@@ -333,4 +347,4 @@ def pagina_dashboard() -> None:
                         mostrar_visao(visao, filtros)
             with st.container(key="edu-tempos"):
                 mostrar_visao(tempos, filtros)
-    mostrar_solicitacoes()
+    mostrar_solicitacoes(fonte)
