@@ -91,7 +91,7 @@ O nome da coleção e os metadados registram a natureza, `operacional` ou `ficti
 | Com | Necessidade |
 |---|---|
 | API03 #6 | Definir `EDUORIENTA_INDEX_PATH=/app/index` no Compose da VPS. O PR #56 já reserva `shared/chroma:/app/index`, com UID/GID 10001. Dentro dele ficam `chroma/`, `revogacoes.json` e os arquivos de trava |
-| API03 #6 | A imagem só copia `app/`. A busca no contêiner precisa também de `acervo/` e dos scripts `validar_acervo.py`, `extrair_acervo_pdf.py` e `indexar_acervo.py`. `Dockerfile` e `.dockerignore` não foram alterados, para não conflitar com o PR #56 |
+| API03 #6 | A IA07 (#18) incluiu na imagem os CSVs de `acervo/` e os scripts `validar_acervo.py`, `extrair_acervo_pdf.py` e `indexar_acervo.py`, usados na busca. O PR #60 altera as mesmas linhas de `Dockerfile` e `.dockerignore`: manter os dois blocos |
 | API03 #6 | A imagem com ChromaDB ficou com 1,09 GB. Conferir disco da VPS e tempo do CI |
 | API03 #6 | Usar volume local. As travas valem entre processos do mesmo host e não foram avaliadas em armazenamento de rede |
 | API10 #29 | Preservar o conjunto `chroma/` e `revogacoes.json` e garantir a restauração do histórico de revogações mais recente |

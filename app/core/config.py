@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from app import __version__
 
@@ -21,6 +21,14 @@ class Settings(BaseModel):
     private_path: Path = Path("data/privado")
     n8n_chave_api: SecretStr | None = Field(default=None, min_length=32, max_length=128)
     index_path: Path = Path("data/indice")
+    # Catálogo de ensaio: troca o acervo do projeto por fontes fictícias e embeddings simulados.
+    acervo_ficticio: Path | None = None
+
+    @model_validator(mode="after")
+    def recusar_acervo_ficticio_em_producao(self):
+        if self.acervo_ficticio is not None and self.app_env == "producao":
+            raise ValueError("O acervo fictício não pode ser usado em produção.")
+        return self
 
 
 def read_settings() -> Settings:
@@ -34,4 +42,5 @@ def read_settings() -> Settings:
         private_path=os.getenv("EDUORIENTA_PRIVATE_PATH", "data/privado"),
         n8n_chave_api=os.getenv("EDUORIENTA_N8N_CHAVE_API") or None,
         index_path=os.getenv("EDUORIENTA_INDEX_PATH", "data/indice"),
+        acervo_ficticio=os.getenv("EDUORIENTA_ACERVO_FICTICIO") or None,
     )

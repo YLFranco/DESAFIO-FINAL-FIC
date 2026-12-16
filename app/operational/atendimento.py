@@ -1,13 +1,10 @@
 """Coordena o processamento de uma versão já registrada e prepara revisão humana."""
 
-from typing import Annotated, Self
 from uuid import uuid4
 
-from pydantic import Field, StringConstraints, model_validator
 from sqlalchemy import select
 
-from app.agente import Contexto, executar
-from app.contracts.v1.base import Identificador, ModeloEstrito, Protocolo, Versao
+from app.agente import AtendimentoEncaminhado, AtendimentoRegistrado, Contexto, Recusa, executar
 from app.contracts.v1.enums import Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
@@ -20,33 +17,11 @@ from .review import ServicoProcessamento, TRANSICOES_OPERACIONAIS
 OPERACAO = "ia07_atendimento"
 
 
-class AtendimentoRegistrado(ModeloEstrito):
-    protocolo: Protocolo
-    versao_solicitacao: Versao
-    chave_idempotencia: Identificador
-    anexos: list[Identificador] = Field(default_factory=list, max_length=8)
-    pergunta_geral: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1,
-                                                     max_length=2000)] | None = None
+class FalhaFerramenta(Recusa):
+    """Conserva o status da extração ou da orientação quando o encaminhamento roda como ferramenta."""
 
-    @model_validator(mode="after")
-    def conferir_caminho(self) -> Self:
-        if len(set(self.anexos)) != len(self.anexos) or bool(self.anexos) == bool(self.pergunta_geral):
-            raise ValueError("Informe anexos distintos ou uma pergunta geral para o atendimento.")
-        return self
-
-
-class AtendimentoEncaminhado(ModeloEstrito):
-    protocolo: Protocolo
-    minuta_id: Identificador
-    versao_minuta: Versao
-    repetida: bool
-
-
-class FalhaFerramenta(RuntimeError):
     def __init__(self, resposta):
-        super().__init__(resposta.erro.mensagem)
-        self.status = resposta.status
-        self.codigo = resposta.erro.codigo
+        super().__init__(resposta.status, resposta.erro.codigo, resposta.erro.mensagem, resposta.erro.detalhes)
 
 
 def _chamar(nome, argumentos, contexto):
