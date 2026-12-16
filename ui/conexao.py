@@ -141,6 +141,13 @@ class ClienteAPI:
     def obter_lista_json(self, caminho: str, *, token: SecretStr) -> list:
         return self._obter_json(caminho, list, token)
 
+    def baixar_anexo(self, anexo_id: str, *, token: SecretStr) -> bytes:
+        caminho = f"/api/v1/anexos/{quote(anexo_id, safe='')}/conteudo"
+        pedido = Request(self.base_url + caminho, headers={
+            "Accept": "application/octet-stream", "Authorization": f"Bearer {token.get_secret_value()}",
+        })
+        return self._ler(pedido, protegido=True, status_esperado=200)
+
     def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr, status_esperado: int) -> dict:
         pedido = Request(
             self.base_url + caminho, data=json.dumps(dados).encode("utf-8"), method="POST",

@@ -52,16 +52,22 @@ class AmbienteWorkflows:
         for id_, (nome, perfil) in atores.items():
             provisionar(self.db, id_, nome, [perfil], SENHA_FICTICIA)
         RepositorioOperacional(self.db).registrar_vinculo("B", "B", "estudante_maior", verificado=True)
-        app = create_app(Settings(database_path=self.db.path, private_path=self.pasta / "privado",
-                                  index_path=self.pasta / "indice", n8n_chave_api=self.chave_api))
-        self.addCleanup(app.state.operational_database.close)
-        self.addCleanup(app.state.acervo.fechar)
-        self.base = servir(self, app)
+        self.iniciar_api()
         self.tokens = {}
         for id_ in atores:
             status, dados = self.api("/auth/login", {"usuario_id": id_, "senha": SENHA_FICTICIA})
             self.assertEqual(200, status)
             self.tokens[id_] = dados["access_token"]
+
+    def iniciar_api(self, *, conector_rag=None):
+        app = create_app(Settings(database_path=self.db.path, private_path=self.pasta / "privado",
+                                  index_path=self.pasta / "indice", n8n_chave_api=self.chave_api),
+                         conector_rag=conector_rag)
+        self.servidor = unittest.TestCase()
+        self.addCleanup(self.servidor.doCleanups)
+        self.servidor.addCleanup(app.state.operational_database.close)
+        self.servidor.addCleanup(app.state.acervo.fechar)
+        self.base = servir(self.servidor, app)
 
     def api(self, rota, dados=None, *, ator=None, interno=False, headers=None):
         cabecalhos = {"Content-Type": "application/json", **(headers or {})}
@@ -90,6 +96,7 @@ class AmbienteWorkflows:
         nome, mime = {
             "json": ("QA-ENT-06_entrada_estruturada.json", "application/json"),
             "csv": ("QA-ENT-08_registros.csv", "text/csv"),
+            "pdf_digitalizado": ("QA-ENT-09_pdf_digitalizado_ilegivel.pdf", "application/pdf"),
         }[formato]
         dados = (ROOT / "tests" / "qa01" / "originais" / nome).read_bytes()
         consulta = urlencode({"nome": nome, "formato": formato})
@@ -183,6 +190,15 @@ class CompatibilidadeWorkflowsTests(AmbienteWorkflows, unittest.TestCase):
         serie = primeira["minuta_id"]
         self.assertEqual((protocolo, 1), (primeira["protocolo"], primeira["versao_minuta"]))
         self.assertEqual("aguardando_revisao", self.situacao_pedido(protocolo))
+        rota = f"/revisoes/individual/{protocolo}/{serie}/1"
+        status, versao = self.api(rota, ator="R")
+        self.assertEqual(200, status, versao)
+        self.assertEqual([], versao["artefato"]["fontes"])
+        self.assertTrue(any("acervo autorizado" in pendencia for pendencia in versao["artefato"]["pendencias"]))
+        self.assertEqual(409, self.api(rota + "/decisao", {
+            "decisao": "aprovada", "justificativa": "Cenário de recusa sem fonte",
+            "esperado_sha256": versao["sha256"], "chave_idempotencia": "QA-SEM-FONTE",
+        }, ator="R")[0])
         self.decidir_complementacao(protocolo, serie, 1)
         retomar, = self.pendentes()
         self.assertEqual("retomadas", retomar["fluxo"])

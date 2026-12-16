@@ -165,7 +165,7 @@ def executar_atendimento(db, arquivos, execucao_id, conector_rag, *, automatico=
             referencia_sessao=registro.sessao,
             encaminhar=partial(
                 preparar_atendimento, conferir_registro=conferir_registro, anexo_novo=registro.anexo_novo,
-                anexos_excedentes=registro.anexos_excedentes,
+                anexos_excedentes=registro.anexos_excedentes, fundamentar_documentacao=registro.automatico,
             ),
         )
         if isinstance(registro.evento, InicioSemDocumentos):

@@ -246,6 +246,59 @@
         "title": "ComplementoPendente",
         "type": "object"
       },
+      "ConsultaRevisaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "anexos": {
+            "items": {
+              "$ref": "#/components/schemas/AnexoV1"
+            },
+            "title": "Anexos",
+            "type": "array"
+          },
+          "extracoes": {
+            "items": {
+              "$ref": "#/components/schemas/ExtracaoV1"
+            },
+            "title": "Extracoes",
+            "type": "array"
+          },
+          "pendencias": {
+            "items": {
+              "$ref": "#/components/schemas/PendenciaRevisao"
+            },
+            "title": "Pendencias",
+            "type": "array"
+          },
+          "solicitacao": {
+            "$ref": "#/components/schemas/SolicitacaoV1"
+          },
+          "trilha": {
+            "items": {
+              "$ref": "#/components/schemas/EventoRevisao"
+            },
+            "title": "Trilha",
+            "type": "array"
+          },
+          "versoes": {
+            "items": {
+              "$ref": "#/components/schemas/LeituraVersaoIndividual"
+            },
+            "title": "Versoes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "solicitacao",
+          "anexos",
+          "extracoes",
+          "versoes",
+          "pendencias",
+          "trilha"
+        ],
+        "title": "ConsultaRevisaoIndividual",
+        "type": "object"
+      },
       "Decidir": {
         "additionalProperties": false,
         "properties": {
@@ -606,6 +659,53 @@
           "descricao"
         ],
         "title": "EventoCidadao",
+        "type": "object"
+      },
+      "EventoRevisao": {
+        "additionalProperties": false,
+        "properties": {
+          "autor_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autor Id"
+          },
+          "descricao": {
+            "minLength": 1,
+            "title": "Descricao",
+            "type": "string"
+          },
+          "instante": {
+            "format": "date-time",
+            "title": "Instante",
+            "type": "string"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          }
+        },
+        "required": [
+          "instante",
+          "descricao"
+        ],
+        "title": "EventoRevisao",
         "type": "object"
       },
       "ExtracaoV1": {
@@ -1081,6 +1181,25 @@
         "title": "LeituraVersaoGerencial",
         "type": "object"
       },
+      "LeituraVersaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato": {
+            "$ref": "#/components/schemas/MinutaIndividualV1"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artefato",
+          "sha256"
+        ],
+        "title": "LeituraVersaoIndividual",
+        "type": "object"
+      },
       "ListaRelatoriosGerenciais": {
         "additionalProperties": false,
         "properties": {
@@ -1096,6 +1215,23 @@
           "relatorios"
         ],
         "title": "ListaRelatoriosGerenciais",
+        "type": "object"
+      },
+      "ListaRevisaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ResumoRevisaoIndividual"
+            },
+            "title": "Itens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "itens"
+        ],
+        "title": "ListaRevisaoIndividual",
         "type": "object"
       },
       "MedianaV1": {
@@ -1430,6 +1566,37 @@
           "quantidade"
         ],
         "title": "PendenciaMotivoV1",
+        "type": "object"
+      },
+      "PendenciaRevisao": {
+        "additionalProperties": false,
+        "properties": {
+          "descricao": {
+            "minLength": 1,
+            "title": "Descricao",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "situacao": {
+            "enum": [
+              "aberta",
+              "resolvida"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "descricao",
+          "situacao"
+        ],
+        "title": "PendenciaRevisao",
         "type": "object"
       },
       "ProtocoloCidadao": {
@@ -1920,6 +2087,55 @@
           "recorte"
         ],
         "title": "ResumoRelatorioGerencial",
+        "type": "object"
+      },
+      "ResumoRevisaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "atualizada_em": {
+            "format": "date-time",
+            "title": "Atualizada Em",
+            "type": "string"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "situacao": {
+            "enum": [
+              "aguardando_revisao",
+              "aprovada",
+              "reprovada",
+              "em_correcao"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "categoria",
+          "artefato_id",
+          "versao",
+          "situacao",
+          "atualizada_em"
+        ],
+        "title": "ResumoRevisaoIndividual",
         "type": "object"
       },
       "RevisaoGerencialV1": {
@@ -3906,6 +4122,69 @@
           }
         },
         "summary": "Liberar Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual": {
+      "get": {
+        "operationId": "listar_individuais_api_v1_revisoes_individual_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaRevisaoIndividual"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Individuais",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual/{protocolo}": {
+      "get": {
+        "operationId": "contexto_individual_api_v1_revisoes_individual__protocolo__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultaRevisaoIndividual"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contexto Individual",
         "tags": [
           "Revisao humana"
         ]

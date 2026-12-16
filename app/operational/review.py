@@ -19,7 +19,7 @@ from app.contracts.v1.models import (
 )
 from app.persistence.models import (
     Anexo, EntregaGerencial, EntregaIndividual, Evento, RevisaoGerencial,
-    RevisaoIndividual, VersaoGerencial, VersaoIndividual,
+    RevisaoIndividual, Solicitacao, VersaoGerencial, VersaoIndividual,
 )
 from app.persistence.repository import (
     ConflitoPersistencia, PermissaoPersistencia, RegistroNaoEncontrado,
@@ -60,6 +60,36 @@ TRANSICOES_OPERACIONAIS = {
     Situacao.EM_CORRECAO: {Situacao.EM_PROCESSAMENTO},
     Situacao.REPROVADA: {Situacao.EM_PROCESSAMENTO},
 }
+
+EVENTOS_DA_REVISAO = {
+    "minuta_registrada": "Minuta encaminhada para revisão",
+    "edicao_individual": "Nova versão editada",
+    "decisao_humana_individual": "Decisão individual registrada",
+    "resposta_entregue": "Resposta liberada ao titular",
+}
+
+
+def contexto_do_protocolo(eventos):
+    pendencias, trilha = {}, []
+    for evento in eventos:
+        dados = evento.detalhes
+        if evento.tipo in EVENTOS_DA_REVISAO:
+            descricao = EVENTOS_DA_REVISAO[evento.tipo]
+            if versao := dados.get("versao"):
+                descricao += f" · versão {versao}"
+            trilha.append({
+                "instante": evento.instante, "autor_id": evento.ator_id, "referencia": f"EVT-{evento.id}",
+                "descricao": descricao,
+            })
+        pendencia = dados.get("pendencia_id")
+        if pendencia and dados.get("pendencia_acao") == "abertura":
+            pendencias[pendencia] = {
+                "id": pendencia, "descricao": "Complementação de documentos solicitada no protocolo.",
+                "situacao": "aberta",
+            }
+        elif pendencia in pendencias and dados.get("pendencia_acao") == "resolucao":
+            pendencias[pendencia]["situacao"] = "resolvida"
+    return list(pendencias.values()), trilha
 
 
 def pode_reprocessar_anexo(session, pedido, anexo_id):
@@ -195,6 +225,45 @@ class ServicoRevisao:
                     "publicada_por": publicacao.ator_id if publicacao else None,
                 })
             return {"versoes": registros}
+
+    def listar_individuais(self):
+        with self.database.session() as session:
+            self._permitir(session)
+            tabela = VersaoIndividual
+            vigentes = (select(tabela.protocolo, func.max(tabela.versao).label("versao"))
+                        .group_by(tabela.protocolo).subquery())
+            consulta = (
+                select(tabela.protocolo, tabela.categoria, tabela.id, tabela.versao,
+                       tabela.payload["situacao"].as_string(), Solicitacao.atualizada_em)
+                .join(vigentes, (tabela.protocolo == vigentes.c.protocolo) & (tabela.versao == vigentes.c.versao))
+                .join(Solicitacao, Solicitacao.protocolo == tabela.protocolo)
+                .order_by(Solicitacao.atualizada_em.desc(), tabela.protocolo)
+            )
+            return {"itens": [
+                {"protocolo": protocolo, "categoria": categoria, "artefato_id": artefato_id,
+                 "versao": versao, "situacao": situacao, "atualizada_em": atualizada_em}
+                for protocolo, categoria, artefato_id, versao, situacao, atualizada_em in session.execute(consulta)
+            ]}
+
+    def consultar_individual(self, protocolo):
+        with self.database.session() as session:
+            self._permitir(session)
+            pedido = self._repo._solicitacao(session, protocolo)
+            versoes = session.scalars(select(VersaoIndividual.payload).where(
+                VersaoIndividual.protocolo == protocolo,
+            ).order_by(VersaoIndividual.versao)).all()
+            if not versoes:
+                raise RegistroNaoEncontrado("Protocolo ainda sem minuta")
+            anexos = session.scalars(select(Anexo.payload).where(Anexo.protocolo == protocolo)
+                                     .order_by(Anexo.recebido_em, Anexo.id)).all()
+            eventos = session.scalars(select(Evento).where(Evento.protocolo == protocolo).order_by(Evento.id))
+            pendencias, trilha = contexto_do_protocolo(eventos)
+            return {
+                "solicitacao": self._repo._solicitacao_contrato(pedido),
+                "anexos": anexos, "extracoes": self._repo.extracoes_vigentes(session, protocolo),
+                "versoes": [{"artefato": dados, "sha256": fingerprint(dados)} for dados in versoes],
+                "pendencias": pendencias, "trilha": sorted(trilha, key=lambda evento: evento["instante"]),
+            }
 
     def revisar(self, artefato_id, versao, decisao, justificativa, esperado_sha256, chave,
                 *, protocolo=None, gerencial=False):

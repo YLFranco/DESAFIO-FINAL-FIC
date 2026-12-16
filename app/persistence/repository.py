@@ -242,6 +242,13 @@ class RepositorioOperacional:
     def obter_extracao(self, id):
         return self._obter_snapshot(Extracao, id, ExtracaoV1)
 
+    @staticmethod
+    def extracoes_vigentes(session, protocolo):
+        consulta = (select(Extracao).join(Anexo, Anexo.id == Extracao.anexo_id)
+                    .where(Anexo.protocolo == protocolo).order_by(Extracao.versao))
+        ultimas = {linha.anexo_id: linha.payload for linha in session.scalars(consulta)}
+        return [ExtracaoV1.model_validate(payload) for payload in ultimas.values()]
+
     def obter_minuta(self, id, versao):
         return self._obter_snapshot(VersaoIndividual, (IDENTIFICADOR.validate_python(id),
                                                       VERSAO.validate_python(versao)), MinutaIndividualV1)

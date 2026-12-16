@@ -9,7 +9,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 from sqlalchemy import select
 
 from app.agente import AtendimentoEncaminhado, AtendimentoRegistrado, Contexto, Recusa, executar
-from app.contracts.v1.enums import Situacao
+from app.contracts.v1.enums import Categoria, ErroCodigo, Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, agora
@@ -65,7 +65,8 @@ def _conferir_pedido(session, pedido, evento, *, anexo_novo=None):
 
 
 def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, limites=None,
-                         conferir_registro=None, anexo_novo=None, anexos_excedentes=False) -> AtendimentoEncaminhado:
+                         conferir_registro=None, anexo_novo=None, anexos_excedentes=False,
+                         fundamentar_documentacao=False) -> AtendimentoEncaminhado:
     """Recebe contexto montado no servidor. Grava extrações, minuta e recibo atomicamente."""
     db = contexto.database
     pessoa = contexto.autenticar()
@@ -127,12 +128,26 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
 
     extracoes = []
     orientacao = None
+    base_documental = None
+    consulta_documental = fundamentar_documentacao and categoria == Categoria.SED10 and bool(evento.anexos)
     # Chamadas externas ou OCR ficam fora da transação SQLite. Nenhum efeito é publicado aqui.
     if not repetida:
         if evento.pergunta_geral:
             orientacao = consultar("rag", {"pergunta": evento.pergunta_geral, "categoria": categoria, "ano_letivo": ciclo})
         else:
             extracoes = [prontas.get(i) or consultar("extracao", {"anexo_id": i}) for i in evento.anexos]
+            if consulta_documental:
+                # O conector recebe somente a pergunta geral, o serviço e o ciclo.
+                try:
+                    evidencia = consultar("rag", {
+                        "pergunta": "Quais documentos para matrícula?", "categoria": categoria, "ano_letivo": ciclo,
+                    })
+                except FalhaFerramenta as erro:
+                    if erro.codigo != ErroCodigo.FONTE_INDISPONIVEL:
+                        raise
+                else:
+                    if evidencia.resultado == "fundamentada" and evidencia.ano_letivo == ciclo:
+                        base_documental = evidencia
 
     def encaminhar(session):
         orcamento.tempo_restante()
@@ -149,15 +164,22 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
                                .order_by(VersaoIndividual.versao.desc()).limit(1))
         texto = "A documentação foi processada. Confira os campos e suas origens na revisão."
         pendencias = [f"A extração do anexo {e.anexo_id} requer conferência." for e in extracoes if e.estado != "concluida"]
+        fontes = []
         if anexos_excedentes:
             pendencias.append("O protocolo tem mais anexos que o limite do processamento automático. Confira os demais originais.")
+        if base_documental is not None:
+            texto += "\n\n" + base_documental.texto
+            fontes = base_documental.fontes
+        elif consulta_documental:
+            pendencias.append("O acervo autorizado não confirmou a orientação documental para este serviço e ciclo.")
         if orientacao is not None:
             texto = orientacao.texto
+            fontes = orientacao.fontes
             pendencias = ["O acervo exige esclarecimento ou revisão da orientação."] if orientacao.requer_revisao else []
         minuta = MinutaIndividualV1(id=ultima.id if ultima else str(uuid4()), protocolo=evento.protocolo,
                                    versao=ultima.versao + 1 if ultima else 1, situacao="aguardando_revisao",
                                    categoria=pedido.categoria, ano_letivo=pedido.ano_letivo, texto=texto,
-                                   fontes=orientacao.fontes if orientacao else [], pendencias=pendencias,
+                                   fontes=fontes, pendencias=pendencias,
                                    verificacoes=[VerificacaoDocumentoV1(codigo=campo.nome, estado=campo.estado,
                                                                        justificativa="Campo lido na extração privada.",
                                                                        origens=[campo.origem])

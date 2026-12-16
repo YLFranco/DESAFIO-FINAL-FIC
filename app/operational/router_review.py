@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.contracts.v1.base import HashSHA256, Identificador, ModeloEstrito, Texto, Versao
 from app.contracts.v1.consulta_gerencial import HistoricoRelatorioGerencial, ListaRelatoriosGerenciais
+from app.contracts.v1.consulta_individual import ConsultaRevisaoIndividual, ListaRevisaoIndividual
 from app.contracts.v1.enums import DecisaoRevisao, ErroCodigo, Situacao
 from app.persistence.database import DatabaseBusy
 from app.persistence.repository import (
@@ -72,6 +73,16 @@ def build_review_router(actor_dependency, database_dependency):
     def transicionar(protocolo: str, body: Transicionar, srv=Depends(service)):
         return executar(srv.transicionar, protocolo, body.versao_solicitacao,
                         body.destino, body.justificativa, body.chave_idempotencia)
+
+    @router.get("/individual", response_model=ListaRevisaoIndividual)
+    def listar_individuais(response: Response, srv=Depends(service)):
+        response.headers["Cache-Control"] = "no-store"
+        return executar(srv.listar_individuais)
+
+    @router.get("/individual/{protocolo}", response_model=ConsultaRevisaoIndividual)
+    def contexto_individual(protocolo: str, response: Response, srv=Depends(service)):
+        response.headers["Cache-Control"] = "no-store"
+        return executar(srv.consultar_individual, protocolo)
 
     @router.get("/individual/{protocolo}/{artefato_id}/{versao}")
     def consultar_individual(protocolo: str, artefato_id: str, versao: int, srv=Depends(service)):
