@@ -343,18 +343,22 @@ class ServicoProcessamento:
         return entrada
 
     def salvar_relatorio(self, entrada):
+        with self._repo.database.transaction() as session:
+            return self.salvar_relatorio_na_sessao(session, entrada)
+
+    def salvar_relatorio_na_sessao(self, session, entrada):
+        """Operação interna para gravar o relatório e seu recibo na mesma transação."""
         entrada = RelatorioGerencialV1.model_validate(entrada.model_dump())
         if entrada.revisao is not None or entrada.situacao != "aguardando_revisao":
             raise ConflitoPersistencia("Worker so produz relatorio pendente")
-        with self._repo.database.transaction() as session:
-            existente = session.get(VersaoGerencial, (entrada.id, entrada.versao))
-            if existente is not None:
-                if fingerprint(existente.payload) != fingerprint(entrada):
-                    raise ConflitoPersistencia("Versao existente possui outro conteudo imutavel")
-                return RelatorioGerencialV1.model_validate(existente.payload)
-            session.add(VersaoGerencial(id=entrada.id, versao=entrada.versao,
-                                        payload=entrada.model_dump(mode="json"), criado_em=entrada.criado_em))
-            self._repo._checkpoint(session, "apos_relatorio")
-            self._repo._evento(session, "relatorio_registrado",
-                               detalhes={"artefato_id": entrada.id, "versao": entrada.versao})
+        existente = session.get(VersaoGerencial, (entrada.id, entrada.versao))
+        if existente is not None:
+            if fingerprint(existente.payload) != fingerprint(entrada):
+                raise ConflitoPersistencia("Versao existente possui outro conteudo imutavel")
+            return RelatorioGerencialV1.model_validate(existente.payload)
+        session.add(VersaoGerencial(id=entrada.id, versao=entrada.versao,
+                                    payload=entrada.model_dump(mode="json"), criado_em=entrada.criado_em))
+        self._repo._checkpoint(session, "apos_relatorio")
+        self._repo._evento(session, "relatorio_registrado",
+                           detalhes={"artefato_id": entrada.id, "versao": entrada.versao})
         return entrada

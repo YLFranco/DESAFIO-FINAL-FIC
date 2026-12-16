@@ -15,11 +15,11 @@ from pydantic import ValidationError
 
 from app.contracts.v1 import CONTRACT_VERSION
 from app.contracts.v1.enums import Perfil
-from tests import test_api
-from ui.conexao import ClienteAPI, FalhaConexao
+from ui.conexao import ClienteAPI, FalhaConexao, IdentidadeAPI
 from ui.config import UISettings
 from ui.sessao import (
-    AREA_POR_PERFIL, CHAVE_USUARIO, PERFIS_DEMO, LoginIndisponivel, entrar_api, entrar_demo, sair, usuario_atual,
+    AREA_POR_PERFIL, CHAVE_AVISO_SESSAO, CHAVE_SESSAO_API, CHAVE_USUARIO, PERFIS_DEMO,
+    entrar_api, entrar_demo, revalidar_api, sair, trocar_perfil, usuario_atual,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +60,10 @@ HEALTH = {
     "status": "ok", "servico": "EduOrienta MT", "versao_api": "0.1.0",
     "versao_contratos": CONTRACT_VERSION, "ambiente": "local", "commit": "local",
 }
+
+IDENTIDADE = {"id": "QA-ATOR-A", "nome": "Pessoa fictícia A", "perfis": ["cidadao", "gestor"]}
+AUTENTICACAO = {"access_token": "t" * 43, "token_type": "bearer", "expira_em": "2099-12-15T12:00:00Z",
+                "usuario": IDENTIDADE}
 
 
 class ConfigTests(unittest.TestCase):
@@ -159,16 +163,71 @@ class SessaoTests(unittest.TestCase):
     def test_usuario_forjado_nao_e_aceito(self):
         self.assertIsNone(usuario_atual({CHAVE_USUARIO: {"perfil": "gestor"}}))
 
-    def test_login_api_pendente(self):
+    def test_login_api_invalido_ou_indisponivel_nao_abre_sessao(self):
         cliente = ClienteAPI("http://api", 2, abrir_com(json.dumps(HEALTH).encode()))
         estado = {}
         with self.assertRaises(ValueError):
             entrar_api(estado, cliente, " ", "senha")
-        with self.assertRaises(LoginIndisponivel):
+        with self.assertRaisesRegex(FalhaConexao, "sessão inválida"):
             entrar_api(estado, cliente, "pessoa", "senha")
         with self.assertRaises(FalhaConexao):
             entrar_api(estado, ClienteAPI("http://api", 2, abrir_com(URLError("recusada"))), "pessoa", "senha")
         self.assertEqual(estado, {})
+
+    def test_login_envia_json_e_usa_a_identidade_da_api(self):
+        abrir = mock.Mock(side_effect=abrir_com(json.dumps(AUTENTICACAO).encode()))
+        cliente = ClienteAPI("http://api", 2, abrir)
+        estado = {"rascunho": "sessão anterior"}
+        usuario = entrar_api(estado, cliente, " QA-ATOR-A ", "senha-fictícia")
+        pedido = abrir.call_args.args[0]
+        self.assertEqual((pedido.get_method(), pedido.full_url), ("POST", "http://api/api/v1/auth/login"))
+        self.assertEqual(json.loads(pedido.data), {"usuario_id": "QA-ATOR-A", "senha": "senha-fictícia"})
+        self.assertEqual((usuario.id, usuario.perfil, usuario.origem), ("QA-ATOR-A", Perfil.CIDADAO, "api"))
+        self.assertEqual(usuario.perfis, (Perfil.CIDADAO, Perfil.GESTOR))
+        self.assertEqual(set(estado), {CHAVE_USUARIO, CHAVE_SESSAO_API})
+        self.assertNotIn(AUTENTICACAO["access_token"], repr(estado))
+
+    def test_erros_de_login_nao_repassam_detalhes_da_api(self):
+        for status, mensagem in ((401, "Usuário ou senha inválidos"), (429, "Muitas tentativas"),
+                                 (422, "A API recusou o pedido")):
+            with self.subTest(status=status):
+                resposta = erro_http(status, b'{"mensagem": "senha-ficticia"}')
+                cliente = ClienteAPI("http://api", 2, abrir_com(resposta))
+                with self.assertRaisesRegex(FalhaConexao, mensagem) as erro:
+                    entrar_api({}, cliente, "QA-ATOR-A", "senha-ficticia")
+                self.assertNotIn("senha-ficticia", erro.exception.texto())
+
+    def test_perfil_revogado_limpa_rascunho_e_atualiza_a_area(self):
+        cliente = ClienteAPI("http://api", 2, abrir_com(json.dumps(AUTENTICACAO).encode()))
+        estado = {}
+        entrar_api(estado, cliente, "QA-ATOR-A", "senha-fictícia")
+        trocar_perfil(estado, Perfil.REVISOR_INDIVIDUAL)
+        self.assertEqual(usuario_atual(estado).perfil, Perfil.CIDADAO)
+        trocar_perfil(estado, Perfil.GESTOR)
+        self.assertEqual(usuario_atual(estado).perfil, Perfil.GESTOR)
+        estado["rascunho"] = "dados do gestor"
+        identidade = IdentidadeAPI.model_validate({**IDENTIDADE, "perfis": ["cidadao"]})
+        with mock.patch.object(cliente, "identidade", return_value=identidade):
+            self.assertEqual(revalidar_api(estado, cliente).perfil, Perfil.CIDADAO)
+        self.assertNotIn("rascunho", estado)
+
+    def test_troca_de_url_nao_reenvia_o_token(self):
+        cliente = ClienteAPI("http://api", 2, abrir_com(json.dumps(AUTENTICACAO).encode()))
+        estado = {}
+        entrar_api(estado, cliente, "QA-ATOR-A", "senha-fictícia")
+        outro_http = mock.Mock()
+        self.assertIsNone(revalidar_api(estado, ClienteAPI("http://outra-api", 2, outro_http)))
+        outro_http.assert_not_called()
+        self.assertEqual(set(estado), {CHAVE_AVISO_SESSAO})
+
+    def test_logout_com_falha_limpa_token_e_informa_revogacao_nao_confirmada(self):
+        cliente = ClienteAPI("http://api", 2, abrir_com(json.dumps(AUTENTICACAO).encode()))
+        estado = {}
+        entrar_api(estado, cliente, "QA-ATOR-A", "senha-fictícia")
+        with mock.patch.object(cliente, "sair", side_effect=FalhaConexao("Falha ao conectar")):
+            sair(estado, cliente)
+        self.assertEqual(set(estado), {CHAVE_AVISO_SESSAO})
+        self.assertIn("não confirmou o encerramento", estado[CHAVE_AVISO_SESSAO])
 
 
 class ExecucaoInterface:
@@ -264,29 +323,95 @@ class InterfaceTests(ExecucaoInterface, unittest.TestCase):
 
 @unittest.skipUnless(TEM_STREAMLIT, "instale requirements-ui.txt para os testes de interface")
 class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
-    """Repete a navegacao com a API real da #2 em execucao."""
+    """Exerce Streamlit e HTTP com o SQLite e as contas fictícias da API06."""
 
-    setUpClass = classmethod(test_api.ApiHTTPTests.setUpClass.__func__)
-    tearDownClass = classmethod(test_api.ApiHTTPTests.tearDownClass.__func__)
+    @classmethod
+    def setUpClass(cls):
+        from tests import test_api06
+
+        cls.senha_fixture = test_api06.SENHA_TESTE
+        test_api06.Api06HTTPTests.setUpClass.__func__(cls)
+        cls.addClassCleanup(test_api06.Api06HTTPTests.tearDownClass.__func__, cls)
+        test_api06.auth.provisionar(cls.db, "QA-ATOR-MULTI", "Pessoa fictícia multiperfil",
+                                    [Perfil.CIDADAO, Perfil.GESTOR], cls.senha_fixture)
 
     def iniciar(self, **variaveis):
-        self.api_url = self.base_url
-        return super().iniciar(**variaveis)
+        self.api_url = self.base
+        return super().iniciar(EDUORIENTA_APP_ENV="homologacao", EDUORIENTA_UI_PERFIS_DEMO="false", **variaveis)
 
     def test_tela_inicial_mostra_api_disponivel(self):
         app = self.iniciar()
         self.assertFalse(app.exception)
         self.assertIn(f"API disponível · contratos {CONTRACT_VERSION}", " ".join(item.value for item in app.success))
 
-    def test_login_informa_que_a_rota_da_8_esta_pendente(self):
-        app = self.iniciar()
-        app.text_input[0].input("pessoa")
-        app.text_input[1].input("senha-ficticia")
+    def login(self, app, identificador, senha=None):
+        app.text_input(key="_login_usuario").input(identificador)
+        app.text_input(key="_login_senha").input(senha if senha is not None else self.senha_fixture)
         next(item for item in app.button if item.label == "Entrar").click().run()
-        self.assertIn("Issue #8", " ".join(item.value for item in app.warning))
+        self.assertFalse(app.exception)
+        return app
+
+    def test_login_incorreto_mostra_aviso_e_limpa_o_campo(self):
+        app = self.login(self.iniciar(), "QA-ATOR-A", "senha-ficticia-errada")
+        self.assertIn("Usuário ou senha inválidos", self.textos(app))
+        self.assertEqual(app.text_input(key="_login_senha").value, "")
         self.assertNotIn(CHAVE_USUARIO, app.session_state)
+        self.assertNotIn(CHAVE_SESSAO_API, app.session_state)
+
+    def test_login_real_dos_tres_perfis_e_selecao_multiperfil(self):
+        for identificador, titulo in (("QA-ATOR-A", "Área do cidadão"), ("QA-ATOR-R", "Área do revisor"),
+                                      ("QA-ATOR-G", "Área do gestor")):
+            with self.subTest(identificador=identificador):
+                app = self.login(self.iniciar(), identificador)
+                self.assertEqual(app.title[0].value, titulo)
+                self.assertEqual(app.session_state[CHAVE_USUARIO].origem, "api")
+                self.assertNotIn("_login_senha", app.session_state)
+        app = self.login(self.iniciar(), "QA-ATOR-MULTI")
+        app.session_state["rascunho"] = "dados do cidadão"
+        app.sidebar.selectbox(key="_perfil_api").set_value(Perfil.GESTOR).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.title[0].value, "Área do gestor")
+        self.assertNotIn("rascunho", app.session_state)
+
+    def test_logout_revoga_apenas_a_sessao_da_aba(self):
+        a = self.login(self.iniciar(), "QA-ATOR-A")
+        b = self.login(self.iniciar(), "QA-ATOR-B")
+        cliente = ClienteAPI(self.base, 3)
+        token_a = a.session_state[CHAVE_SESSAO_API].token
+        token_b = b.session_state[CHAVE_SESSAO_API].token
+        a.session_state["rascunho"] = "dados do cidadão A"
+        next(item for item in a.sidebar.button if item.label == "Sair").click().run()
+        self.assertFalse(a.exception)
+        self.assertEqual(a.title[0].value, "Entrar")
+        self.assertNotIn(CHAVE_SESSAO_API, a.session_state)
+        self.assertNotIn("rascunho", a.session_state)
+        with self.assertRaises(FalhaConexao) as erro:
+            cliente.identidade(token_a)
+        self.assertEqual(erro.exception.status_http, 401)
+        self.assertEqual(cliente.identidade(token_b).id, "QA-ATOR-B")
+        b.run()
+        self.assertEqual(b.title[0].value, "Área do cidadão")
+
+    def test_sessao_revogada_no_servidor_fecha_as_paginas_protegidas(self):
+        app = self.login(self.iniciar(), "QA-ATOR-R")
+        ClienteAPI(self.base, 3).sair(app.session_state[CHAVE_SESSAO_API].token)
+        app.run()
+        self.assertEqual(app.title[0].value, "Entrar")
+        self.assertIn("acesso foi revogado", self.textos(app))
+        self.assertNotIn(CHAVE_SESSAO_API, app.session_state)
+
+    def test_falha_temporaria_na_revalidacao_oculta_a_area_ate_confirmar_a_sessao(self):
+        app = self.login(self.iniciar(), "QA-ATOR-R")
+        with mock.patch.object(ClienteAPI, "identidade", side_effect=FalhaConexao("A API está indisponível.")):
+            app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.title[0].value, "Confirme sua sessão")
+        self.assertIn("A API está indisponível", self.textos(app))
+        self.assertIn(CHAVE_SESSAO_API, app.session_state)
+        next(item for item in app.button if item.label == "Tentar novamente").click().run()
+        self.assertEqual(app.title[0].value, "Área do revisor")
 
     def test_cliente_le_health_real(self):
-        estado = ClienteAPI(self.base_url, 3).estado()
+        estado = ClienteAPI(self.base, 3).estado()
         self.assertTrue(estado.contratos_compativeis)
         self.assertEqual(estado.ambiente, "homologacao")

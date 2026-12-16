@@ -1086,6 +1086,58 @@
         "title": "PendenciaMotivoV1",
         "type": "object"
       },
+      "ReciboMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_dados": {
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "versao_dados",
+          "repetida"
+        ],
+        "title": "ReciboMinuta",
+        "type": "object"
+      },
+      "ReciboMinutaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "minuta": {
+            "$ref": "#/components/schemas/ReciboMinuta"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "minuta"
+        ],
+        "title": "ReciboMinutaWorkflow",
+        "type": "object"
+      },
       "ReciboRetomada": {
         "additionalProperties": false,
         "properties": {
@@ -1240,6 +1292,21 @@
           "evento_id"
         ],
         "title": "ReferenciaDecisao",
+        "type": "object"
+      },
+      "ReferenciaMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaMinuta",
         "type": "object"
       },
       "ReferenciaWorkflow": {
@@ -1752,6 +1819,33 @@
           "atualizada_em"
         ],
         "title": "SolicitacaoV1",
+        "type": "object"
+      },
+      "SolicitarMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorte",
+          "versao_dados",
+          "chave_idempotencia"
+        ],
+        "title": "SolicitarMinuta",
         "type": "object"
       },
       "TaxaV1": {
@@ -2597,6 +2691,47 @@
         ]
       }
     },
+    "/api/v1/indicadores/minutas": {
+      "post": {
+        "operationId": "minutas_api_v1_indicadores_minutas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Minutas",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
     "/api/v1/indicadores/visoes": {
       "get": {
         "operationId": "visoes_api_v1_indicadores_visoes_get",
@@ -2733,6 +2868,52 @@
         "summary": "Executar",
         "tags": [
           "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinutaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Minuta gerencial por workflow"
         ]
       }
     },
@@ -3754,6 +3935,47 @@
         "summary": "Registrar",
         "tags": [
           "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Minuta gerencial por workflow"
         ]
       }
     },
