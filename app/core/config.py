@@ -20,6 +20,7 @@ class Settings(BaseModel):
     database_path: Path = Path("data/operacional.sqlite3")
     private_path: Path = Path("data/privado")
     n8n_chave_api: SecretStr | None = Field(default=None, min_length=32, max_length=128)
+    index_path: Path = Path("data/indice")
 
 
 def read_settings() -> Settings:
@@ -32,4 +33,5 @@ def read_settings() -> Settings:
         database_path=os.getenv("EDUORIENTA_DATABASE_PATH", "data/operacional.sqlite3"),
         private_path=os.getenv("EDUORIENTA_PRIVATE_PATH", "data/privado"),
         n8n_chave_api=os.getenv("EDUORIENTA_N8N_CHAVE_API") or None,
+        index_path=os.getenv("EDUORIENTA_INDEX_PATH", "data/indice"),
     )

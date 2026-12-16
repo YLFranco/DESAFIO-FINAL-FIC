@@ -241,7 +241,8 @@ def vigencia_exige_revisao(valor):
     return False
 
 
-def validar(raiz, z=None, servico='SED10', ciclo='2027', *, data_execucao=None):
+def validar(raiz, z=None, servico='SED10', ciclo='2027', *, data_execucao=None, incluir_inventario=False):
+    """Valida o acervo e pode devolver a mesma leitura do inventário para uso interno."""
     data_execucao = date.today() if data_execucao is None else data_execucao
     erros, alertas, pendentes, candidatos = [], [], [], []
     fontes = ler(raiz, 'inventario_fontes', CAMPOS, erros)
@@ -339,20 +340,23 @@ def validar(raiz, z=None, servico='SED10', ciclo='2027', *, data_execucao=None):
         for i in candidatos:
             motivos[i].append('lote inválido')
         candidatos.clear()
-    return dict(modo='integral' if z is not None else 'estrutural', servico=servico, ciclo=ciclo, arquivos=total, fontes=len(fontes),
-                arquivos_manifestados=len(manifesto),
-                tipos_copia=Counter(r['tipo_copia'] for r in fontes),
-                originais=sum(r['situacao_coleta'] == 'LOCAL' for r in fontes),
-                links=sum(r['situacao_coleta'] == 'LINK' for r in fontes),
-                referencias_adicionais_pendentes=len(refs), duplicatas=dup,
-                referencias_relacionadas=sum(bool(r['fonte_relacionada']) for r in refs),
-                tipos_referencia=Counter(r['tipo'] for r in refs),
-                classificacoes=Counter(r['classificacao'] for r in fontes),
-                ocorrencias=len(conflitos),
-                ocorrencias_abertas=sum(c['situacao'] == 'ABERTO' for c in conflitos),
-                erros=erros, alertas=alertas,
-                pendentes=pendentes, autorizadas=sum(r['status_autorizacao'] == 'APROVADO' for r in fontes),
-                elegiveis=candidatos, nao_elegiveis={k:v for k,v in motivos.items() if v})
+    resultado = dict(modo='integral' if z is not None else 'estrutural', servico=servico, ciclo=ciclo, arquivos=total, fontes=len(fontes),
+                     arquivos_manifestados=len(manifesto),
+                     tipos_copia=Counter(r['tipo_copia'] for r in fontes),
+                     originais=sum(r['situacao_coleta'] == 'LOCAL' for r in fontes),
+                     links=sum(r['situacao_coleta'] == 'LINK' for r in fontes),
+                     referencias_adicionais_pendentes=len(refs), duplicatas=dup,
+                     referencias_relacionadas=sum(bool(r['fonte_relacionada']) for r in refs),
+                     tipos_referencia=Counter(r['tipo'] for r in refs),
+                     classificacoes=Counter(r['classificacao'] for r in fontes),
+                     ocorrencias=len(conflitos),
+                     ocorrencias_abertas=sum(c['situacao'] == 'ABERTO' for c in conflitos),
+                     erros=erros, alertas=alertas,
+                     pendentes=pendentes, autorizadas=sum(r['status_autorizacao'] == 'APROVADO' for r in fontes),
+                     elegiveis=candidatos, nao_elegiveis={k:v for k,v in motivos.items() if v})
+    if incluir_inventario:
+        resultado['inventario'] = fontes
+    return resultado
 
 
 def main():
