@@ -262,6 +262,8 @@ A QA-ENT-02, o QA-EXP-02 e os resultados reprovados acima não mudaram.
 
 As medidas descrevem o sinal e não comprovam a clareza da fala; isso cabe à escuta.
 
+O caso `TestQAENT12Real.test_transcricao_real_complementar` está preparado para o QA-EXP-12. Ele exige política de fixtures, SDK e credencial no ambiente e verifica se o SHA-256 do arquivo está autorizado para `QA-ENT-12` antes da primeira chamada. O teste offline usa um cliente simulado para validar os conceitos e os intervalos do gabarito.
+
 ## 9. Pendências
 
 - Transcrição real fiel ao gabarito: nenhum modelo reconheceu os dois conceitos na QA-ENT-02. A QA-ENT-12 aguarda escuta, aprovação da QA01 e ensaio real (seção 8). Decidir sobre a migração (`docs/extracao-audio-docx.md`, seção "Depreciação").
