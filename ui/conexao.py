@@ -7,16 +7,21 @@ ao usuario; o identificador de correlacao da API e repassado quando existir.
 import json
 import re
 import socket
-from typing import Callable, Literal
+from hashlib import sha256
+from typing import TYPE_CHECKING, Callable, Literal
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, urlopen
 from uuid import UUID
 
 from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
 
-from app.contracts.v1 import CONTRACT_VERSION
+from app.contracts.v1 import AnexoV1, CONTRACT_VERSION
 from app.contracts.v1.base import DataHora, Identificador, Texto
 from app.contracts.v1.enums import Perfil
+
+if TYPE_CHECKING:
+    from ui.solicitacao import AnexoEnvio
 
 
 class FalhaConexao(Exception):
@@ -125,6 +130,34 @@ class ClienteAPI:
             cabecalhos["Authorization"] = f"Bearer {token.get_secret_value()}"
         pedido = Request(self.base_url + caminho, headers=cabecalhos)
         return self._objeto(pedido, protegido=token is not None)
+
+    def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr) -> dict:
+        pedido = Request(
+            self.base_url + caminho, data=json.dumps(dados).encode("utf-8"), method="POST",
+            headers={"Accept": "application/json", "Content-Type": "application/json",
+                     "Authorization": f"Bearer {token.get_secret_value()}"},
+        )
+        return self._objeto(pedido, protegido=True)
+
+    def enviar_anexo(self, protocolo: str, anexo: "AnexoEnvio", *, token: SecretStr) -> AnexoV1:
+        consulta = urlencode({"nome": anexo.nome_original, "formato": anexo.formato.value})
+        url = f"{self.base_url}/api/v1/solicitacoes/{quote(protocolo, safe='')}/anexos?{consulta}"
+        identidade = json.dumps([anexo.nome_original, anexo.formato.value, anexo.sha256]).encode("utf-8")
+        pedido = Request(
+            url, data=anexo.conteudo, method="POST",
+            headers={"Accept": "application/json", "Content-Type": anexo.tipo_mime,
+                     "Authorization": f"Bearer {token.get_secret_value()}",
+                     "X-Content-SHA256": anexo.sha256, "Idempotency-Key": "UI-" + sha256(identidade).hexdigest()},
+        )
+        try:
+            confirmado = AnexoV1.model_validate(self._objeto(pedido, protegido=True))
+        except ValidationError:
+            raise FalhaConexao("A API retornou dados inválidos para o anexo.") from None
+        if (confirmado.protocolo != protocolo or confirmado.nome_original != anexo.nome_original
+                or confirmado.formato != anexo.formato or confirmado.tamanho_bytes != anexo.tamanho_bytes
+                or confirmado.sha256 != anexo.sha256):
+            raise FalhaConexao("A confirmação da API diverge do arquivo enviado.")
+        return confirmado
 
     def estado(self) -> EstadoAPI:
         try:

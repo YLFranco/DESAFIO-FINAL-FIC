@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from ui import solicitacao as regras
 from ui.conexao import ClienteAPI, FalhaConexao
-from ui.sessao import usuario_atual
+from ui.sessao import CHAVE_SESSAO_API, SessaoAPI, usuario_atual
 
 PREFIXO = "sol_"
 CHAVE_CONFIRMADA = "ui02_confirmada"
@@ -29,6 +29,7 @@ def mostrar_confirmacao() -> None:
         f"situação: {confirmada.situacao.value.replace('_', ' ')}.",
         icon=":material/task_alt:",
     )
+    st.caption("O registro e o recebimento dos anexos foram confirmados. Consulte o protocolo para acompanhar o processamento.")
     if st.button("Abrir outra solicitação", icon=":material/add:"):
         del st.session_state[CHAVE_CONFIRMADA]
         st.rerun()
@@ -112,6 +113,14 @@ def pagina_nova_solicitacao() -> None:
         st.error("Esta área não está disponível para o seu perfil.", icon=":material/block:")
         return
     config = st.session_state["_config"]
+    cliente = ClienteAPI(config.api_url, config.api_timeout)
+    token = None
+    if usuario.origem == "api":
+        sessao = st.session_state.get(CHAVE_SESSAO_API)
+        if not isinstance(sessao, SessaoAPI) or sessao.usuario_id != usuario.id or sessao.base_url != cliente.base_url:
+            st.error("Entre novamente para registrar solicitações pela API.", icon=":material/lock:")
+            return
+        token = sessao.token
     st.title("Nova solicitação")
     st.write(
         "Peça orientação ou uma conferência preliminar de documentos. O cenário inicial é a "
@@ -120,23 +129,38 @@ def pagina_nova_solicitacao() -> None:
     )
     mostrar_confirmacao()
     chave = st.session_state.setdefault(PREFIXO + "chave", regras.nova_chave_idempotencia())
+    parcial = st.session_state.get(PREFIXO + "parcial")
+    if parcial:
+        st.warning(
+            f"Protocolo **{parcial.protocolo}** registrado. "
+            f"{st.session_state[PREFIXO + 'aviso_anexo']} Confira os arquivos e use Registrar solicitação para reenviar.",
+            icon=":material/warning:",
+        )
 
     st.subheader("1. Seu pedido")
+    categorias = list(regras.ROTULO_CATEGORIA)
     categoria = st.selectbox(
-        "Serviço", list(regras.ROTULO_CATEGORIA), format_func=regras.ROTULO_CATEGORIA.get, key=PREFIXO + "categoria",
+        "Serviço", categorias, format_func=regras.ROTULO_CATEGORIA.get, key=PREFIXO + "categoria",
+        index=categorias.index(parcial.categoria) if parcial else 0, disabled=parcial is not None,
     )
     if categoria in regras.CATEGORIAS_COM_ANO:
         ano = st.selectbox("Ano letivo", [regras.ANO_LETIVO_ATIVO], key=PREFIXO + "ano_obrigatorio",
-                           help="2027 é o único ciclo ativo neste protótipo.")
+                           help="2027 é o único ciclo ativo neste protótipo.", disabled=parcial is not None)
     else:
-        ano = st.selectbox("Ano letivo", [None, regras.ANO_LETIVO_ATIVO], key=PREFIXO + "ano_opcional",
+        anos = [None, regras.ANO_LETIVO_ATIVO]
+        ano = st.selectbox("Ano letivo", anos, key=PREFIXO + "ano_opcional",
+                           index=anos.index(parcial.ano_letivo) if parcial else 0, disabled=parcial is not None,
                            format_func=lambda valor: "Não se aplica" if valor is None else str(valor))
-    vinculo = st.radio("Seu vínculo com o estudante", list(regras.ROTULO_VINCULO),
-                       format_func=regras.ROTULO_VINCULO.get, index=None, key=PREFIXO + "vinculo")
+    vinculos = list(regras.ROTULO_VINCULO)
+    vinculo = st.radio("Seu vínculo com o estudante", vinculos,
+                       format_func=regras.ROTULO_VINCULO.get, key=PREFIXO + "vinculo",
+                       index=vinculos.index(parcial.vinculo) if parcial else None, disabled=parcial is not None)
     titular = st.text_input("Código do estudante", max_chars=128, key=PREFIXO + "titular",
+                            value=parcial.titular_id if parcial else "", disabled=parcial is not None,
                             placeholder="EST-TESTE-001",
                             help="Use o código fictício do estudante. Não informe nome, CPF ou outros dados reais.")
     mensagem = st.text_area("Descreva o seu pedido", key=PREFIXO + "mensagem",
+                            value=parcial.mensagem if parcial else "", disabled=parcial is not None,
                             placeholder="Ex.: Solicito conferência dos documentos para a matrícula de 2027.",
                             help="O texto digitado aqui é o formato Texto digitado.")
 
@@ -165,18 +189,22 @@ def pagina_nova_solicitacao() -> None:
     if erros:
         st.error("Ainda não é possível registrar:\n\n" + "\n".join("- " + item for item in erros), icon=":material/error:")
         return
-    registro = regras.criar_registro(config, ClienteAPI(config.api_url, config.api_timeout))
+    registro = regras.criar_registro(config, cliente, token=token)
     try:
         confirmada = regras.confirmar_registro(solicitacao, registro.registrar(solicitacao, anexos))
     except regras.RegistroIndisponivel as aviso:
         st.info(str(aviso), icon=":material/info:")
         mostrar_previa(solicitacao, anexos)
         return
+    except regras.FalhaEnvioAnexo as erro:
+        st.session_state[PREFIXO + "parcial"] = erro.solicitacao
+        st.session_state[PREFIXO + "aviso_anexo"] = str(erro)
+        st.rerun()
     except FalhaConexao as erro:
         st.error(erro.texto() + " Seus dados continuam preenchidos.", icon=":material/cloud_off:")
         return
     except (ValidationError, ValueError):
-        st.error("A API não confirmou o registro. Nenhum protocolo foi gerado; seus dados continuam preenchidos.",
+        st.error("A API não confirmou o registro. Seus dados continuam preenchidos.",
                  icon=":material/error:")
         return
     limpar_formulario(st.session_state)

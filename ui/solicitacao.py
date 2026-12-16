@@ -15,10 +15,11 @@ from typing import Protocol
 from uuid import uuid4
 import zipfile
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.contracts.v1 import SolicitacaoCriarV1, SolicitacaoV1
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Vinculo
+from ui.conexao import ClienteAPI, FalhaConexao
 
 # Limite acordado no prototipo (prototipo/app.js, etapa Documentos): 10 MB por arquivo.
 LIMITE_MB = 10
@@ -237,7 +238,15 @@ def preparar_anexos(
 
 
 class RegistroIndisponivel(Exception):
-    """A rota de registro de solicitacoes ainda nao existe na API."""
+    """A sessao de demonstracao pode somente preparar a previa."""
+
+
+class FalhaEnvioAnexo(Exception):
+    """O pedido foi registrado, mas a API ainda nao confirmou um arquivo."""
+
+    def __init__(self, solicitacao: SolicitacaoV1, anexo: AnexoEnvio, erro: FalhaConexao):
+        super().__init__(f"Envio de «{texto_seguro(anexo.nome_original)}» sem confirmação. {erro.texto()}")
+        self.solicitacao = solicitacao
 
 
 class RegistroSolicitacoes(Protocol):
@@ -245,19 +254,31 @@ class RegistroSolicitacoes(Protocol):
         """Persiste na API e devolve a solicitacao confirmada, com protocolo."""
 
 
-class RegistroPendente:
-    """Ponto de integracao: substituir pela chamada real quando a #8 publicar a rota."""
+class RegistroDemo:
+    """A previa local nao grava solicitacao nem originais."""
 
     def registrar(self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio]) -> SolicitacaoV1:
-        raise RegistroIndisponivel(
-            "A API ainda não oferece a rota de registro de solicitações (Issue #8). "
-            "Nada foi enviado nem gravado."
-        )
+        raise RegistroIndisponivel("Perfil fictício de demonstração. Nenhum dado foi enviado à API.")
 
 
-def criar_registro(config, cliente) -> RegistroSolicitacoes:
-    """Fabrica usada pela tela; os testes a substituem para simular a API."""
-    return RegistroPendente()
+class RegistroAPI:
+    def __init__(self, cliente: ClienteAPI, token: SecretStr):
+        self.cliente = cliente
+        self.token = token
+
+    def registrar(self, solicitacao: SolicitacaoCriarV1, anexos: list[AnexoEnvio]) -> SolicitacaoV1:
+        resposta = self.cliente.enviar_json("/api/v1/solicitacoes", solicitacao.model_dump(mode="json"), token=self.token)
+        confirmada = confirmar_registro(solicitacao, resposta)
+        for anexo in anexos:
+            try:
+                self.cliente.enviar_anexo(confirmada.protocolo, anexo, token=self.token)
+            except FalhaConexao as erro:
+                raise FalhaEnvioAnexo(confirmada, anexo, erro) from None
+        return confirmada
+
+
+def criar_registro(config, cliente: ClienteAPI, *, token: SecretStr | None = None) -> RegistroSolicitacoes:
+    return RegistroDemo() if token is None else RegistroAPI(cliente, token)
 
 
 def confirmar_registro(enviada: SolicitacaoCriarV1, resposta: object) -> SolicitacaoV1:
