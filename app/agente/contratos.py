@@ -13,7 +13,7 @@ from app.contracts.v1.base import (
     AnoLetivo, Contagem, DataHora, Identificador, ModeloEstrito, Protocolo, Texto,
 )
 from app.contracts.v1.enums import Categoria, EstadoCampo, FormatoEntrada, Situacao
-from app.contracts.v1.models import DetalheErroV1, ErroV1, IndicadoresV1, RecorteV1, RespostaRAGV1
+from app.contracts.v1.models import DetalheErroV1, ErroV1, ExtracaoV1, IndicadoresV1, RecorteV1, RespostaRAGV1
 
 
 class EntradaSolicitacao(ModeloEstrito):
@@ -70,7 +70,7 @@ class PerguntaRAG(ModeloEstrito):
 
 
 class ConectorRAG(Protocol):
-    """Ponto de conexão da IA05 (#16). Sem implementação real nesta etapa."""
+    """Ponto de conexão da IA05 (#16)."""
 
     def responder(self, pergunta: PerguntaRAG) -> RespostaRAGV1: ...
 
@@ -80,7 +80,7 @@ class RespostaFerramenta(ModeloEstrito):
 
     ferramenta: Texto | None = Field(description="null quando o nome pedido não existe.")
     status: int
-    dados: ResumoSolicitacao | ResultadoValidacao | IndicadoresV1 | RespostaRAGV1 | None = None
+    dados: ResumoSolicitacao | ResultadoValidacao | ExtracaoV1 | IndicadoresV1 | RespostaRAGV1 | None = None
     erro: ErroV1 | None = None
     correlacao_id: UUID
 

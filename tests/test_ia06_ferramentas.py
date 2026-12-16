@@ -107,7 +107,8 @@ class FerramentasTests(unittest.TestCase):
     def test_nome_de_argumento_desconhecido_nao_volta_na_resposta(self):
         marcador = "MARCADOR-FICTICIO-000"
         casos = (("A", "consulta_solicitacao", {"protocolo": self.pedido.protocolo}), ("A", "validacao", {"anexo_id": "x"}),
-                 ("G", "indicadores", RECORTE), ("A", "rag", dict(pergunta="?", categoria="SED10", ano_letivo=2027)))
+                 ("G", "indicadores", RECORTE), ("A", "extracao", {"anexo_id": "x"}),
+                 ("A", "rag", dict(pergunta="?", categoria="SED10", ano_letivo=2027)))
         self.assertEqual({ferramenta for _, ferramenta, _ in casos}, set(FERRAMENTAS))
         for pessoa, ferramenta, argumentos in casos:
             for chave in (marcador, 12345678900, (marcador,)):
@@ -141,6 +142,33 @@ class FerramentasTests(unittest.TestCase):
 
     def test_credencial_nao_aparece_na_representacao_do_contexto(self):
         self.assertNotIn(self.tokens["A"], repr(Contexto(self.db, self.arquivos, self.tokens["A"])))
+
+    def test_extracao_preserva_origem_e_isola_titulares(self):
+        for nome, formato in (("QA-ENT-03_pdf_textual.pdf", FormatoEntrada.PDF_TEXTUAL),
+                              ("QA-ENT-06_entrada_estruturada.json", FormatoEntrada.JSON)):
+            with self.subTest(formato=formato):
+                anexo = self.anexar((QA / nome).read_bytes(), formato, nome)
+                entrada = {"anexo_id": anexo.id}
+                resposta = self.chamar("A", "extracao", entrada)
+                self.assertEqual(200, resposta.status)
+                self.assertEqual((anexo.id, formato), (resposta.dados.anexo_id, resposta.dados.formato))
+                self.assertNotEqual("falha", resposta.dados.estado)
+                for campo in resposta.dados.campos:
+                    self.assertEqual(anexo.id, campo.origem.anexo_id)
+                self.recusada(self.chamar("B", "extracao", entrada), 404, "VALIDACAO_CONTRATO")
+                self.recusada(self.chamar("G", "extracao", entrada), 403, "VALIDACAO_CONTRATO")
+
+    def test_docx_e_audio_so_usam_conector_montado_no_servidor(self):
+        for nome, formato, opcao in (("QA-ENT-05_documento.docx", FormatoEntrada.DOCX, "extrair_docx"),
+                                     ("QA-ENT-02_audio_sintetico.wav", FormatoEntrada.AUDIO, "extrair_audio")):
+            with self.subTest(formato=formato):
+                anexo = self.anexar((QA / nome).read_bytes(), formato, nome)
+                entrada = {"anexo_id": anexo.id}
+                self.recusada(self.chamar("A", "extracao", entrada), 503, "EXTRACAO_INCOMPLETA")
+                with patch("app.agente.ferramentas.extrair_anexo") as extrator:
+                    self.recusada(self.chamar("B", "extracao", entrada, **{opcao: extrator}),
+                                  404, "VALIDACAO_CONTRATO")
+                    extrator.assert_not_called()
 
     # Consulta autorizada
 

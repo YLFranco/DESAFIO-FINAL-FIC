@@ -10,13 +10,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import logging
+from pathlib import Path
 import re
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from app.contracts.v1.enums import ErroCodigo, EstadoFonte, Perfil, Situacao
-from app.contracts.v1.models import AnexoV1, ErroV1, IndicadoresV1, RecorteV1, RespostaRAGV1
+from app.contracts.v1.enums import ErroCodigo, EstadoFonte, FormatoEntrada, Perfil, Situacao
+from app.contracts.v1.models import AnexoV1, ErroV1, ExtracaoV1, IndicadoresV1, RecorteV1, RespostaRAGV1
 from app.core.errors import validation_details
 from app.indicators.engine import HistoricoInsuficiente
 from app.indicators.sqlite import ler_painel
@@ -26,6 +27,8 @@ from app.operational.permissions import autorizar_solicitacao
 from app.persistence.database import Database, DatabaseError
 from app.persistence.models import Anexo
 from app.persistence.repository import PermissaoPersistencia, RepositorioOperacional
+from app.services.documentos.adaptadores import adaptar_anexo
+from app.services.documentos.pdf import FORMATOS_PDF, extrair_anexo
 from app.services.estruturados import extrair_entrada
 from app.services.estruturados.normalizacao import ALIASES
 
@@ -50,6 +53,8 @@ class Contexto:
     credencial: str | None = field(repr=False)
     rag: ConectorRAG | None = None
     correlacao_id: UUID = field(default_factory=uuid4)
+    extrair_docx: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
+    extrair_audio: Callable[[Path, AnexoV1], ExtracaoV1] | None = None
 
 
 class Recusa(Exception):
@@ -76,14 +81,35 @@ def _sem_nome_da_aba(detalhe):
     return detalhe.model_copy(update={"local": local})
 
 
-def validar_entrada(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> ResultadoValidacao:
+def _ler_anexo(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> tuple[Path, AnexoV1]:
     with contexto.database.session() as session:
         row = session.get(Anexo, entrada.anexo_id)
         # Anexo inexistente e anexo de outra pessoa têm a mesma resposta.
         autorizar_solicitacao(session, pessoa, row.protocolo if row is not None else "")
         anexo = AnexoV1.model_validate(row.payload)
     contexto.arquivos.ler(anexo)  # API06: recusa link, original ausente ou bytes divergentes.
-    extracao = extrair_entrada(contexto.arquivos.caminho_anexo(anexo.id), anexo)
+    return contexto.arquivos.caminho_anexo(anexo.id), anexo
+
+
+def extrair_entrada_autorizada(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> ExtracaoV1:
+    caminho, anexo = _ler_anexo(contexto, pessoa, entrada)
+    if anexo.formato in FORMATOS_PDF:
+        return adaptar_anexo(extrair_anexo(caminho, anexo), anexo)
+    conectores = {FormatoEntrada.DOCX: contexto.extrair_docx, FormatoEntrada.AUDIO: contexto.extrair_audio}
+    if anexo.formato not in conectores:
+        return extrair_entrada(caminho, anexo)
+    conector = conectores[anexo.formato]
+    if conector is None:
+        raise Recusa(503, ErroCodigo.EXTRACAO_INCOMPLETA, "O extrator deste formato ainda não está disponível.")
+    resultado = ExtracaoV1.model_validate(conector(caminho, anexo).model_dump())
+    if (resultado.anexo_id, resultado.formato) != (anexo.id, anexo.formato):
+        raise Recusa(503, ErroCodigo.EXTRACAO_INCOMPLETA, "A origem do resultado da extração não confere.")
+    return resultado
+
+
+def validar_entrada(contexto: Contexto, pessoa: Actor, entrada: EntradaAnexo) -> ResultadoValidacao:
+    caminho, anexo = _ler_anexo(contexto, pessoa, entrada)
+    extracao = extrair_entrada(caminho, anexo)
     diagnosticos = extracao.erro.detalhes if extracao.erro else []
     if any(d.tipo == "formato_nao_suportado" for d in diagnosticos):
         raise Recusa(422, ErroCodigo.VALIDACAO_CONTRATO,
@@ -137,6 +163,10 @@ FERRAMENTAS = {
         "Confere a estrutura de um anexo de texto, JSON, CSV ou XLSX, sem devolver os valores lidos.",
         EntradaAnexo, ResultadoValidacao, frozenset({Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL}),
         validar_entrada),
+    "extracao": Ferramenta(
+        "Extrai um anexo do pedido que a pessoa da sessão pode acessar e mantém sua origem privada.",
+        EntradaAnexo, ExtracaoV1, frozenset({Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL}),
+        extrair_entrada_autorizada),
     "indicadores": Ferramenta(
         "Lê os indicadores agregados que o código calculou para um período e um corte.",
         EntradaIndicadores, IndicadoresV1, frozenset({Perfil.GESTOR}), consultar_indicadores),
@@ -146,7 +176,7 @@ FERRAMENTAS = {
 }
 
 # Previstas na #17, sem execução: docs/ia06.md registra o que falta a cada uma.
-PENDENTES = frozenset({"extracao", "encaminhamento"})
+PENDENTES = frozenset({"encaminhamento"})
 
 
 def _detalhes_da_entrada(erro, contrato):
