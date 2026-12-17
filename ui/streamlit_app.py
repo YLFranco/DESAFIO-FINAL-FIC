@@ -28,7 +28,7 @@ from ui.tela_dashboard import pagina_dashboard  # noqa: E402
 from ui.tela_revisao_gerencial import pagina_revisao_gerencial  # noqa: E402
 from ui.tela_revisao import pagina_fila_revisao  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
-from ui.tela_usuarios import pagina_cadastro_usuarios  # noqa: E402
+from ui.tela_usuarios import formulario_criar_conta_cidadao, pagina_cadastro_usuarios  # noqa: E402
 
 
 @st.cache_data(ttl=30, show_spinner="Verificando a conexão com a API…")
@@ -93,6 +93,7 @@ def pagina_entrar() -> None:
     falha = st.session_state.pop("_login_falha", None)
     if falha:
         st.error(falha, icon=":material/error:")
+    st.page_link(PAGINAS["criar_conta"], label="Criar conta de cidadão", icon=":material/person_add:")
 
     if config.perfis_demo:
         with st.form("login_demo"):
@@ -109,6 +110,12 @@ def pagina_entrar() -> None:
                 entrar_demo(st.session_state, ator, config)
                 st.session_state["_config"] = config
                 st.rerun()
+
+
+def pagina_criar_conta() -> None:
+    st.title("Criar conta de cidadão")
+    formulario_criar_conta_cidadao()
+    st.page_link(PAGINAS["entrar"], label="Voltar para Entrar", icon=":material/arrow_back:")
 
 
 # Paginas registradas na execucao atual, para links internos (st.page_link).
@@ -242,7 +249,11 @@ def main() -> None:
 
     PAGINAS.clear()
     if usuario is None:
-        paginas = [st.Page(pagina_entrar, title="Entrar", icon=":material/login:", default=True)]
+        PAGINAS["entrar"] = st.Page(pagina_entrar, title="Entrar", icon=":material/login:", default=True)
+        PAGINAS["criar_conta"] = st.Page(
+            pagina_criar_conta, title="Criar conta de cidadão", icon=":material/person_add:", url_path="criar-conta",
+        )
+        pagina = st.navigation(list(PAGINAS.values()), position="hidden")
     else:
         barra_lateral(usuario, cliente)
         definicoes = PAGINAS_AREA.get(usuario.area, [("inicio", "Início", pagina_sem_area, ":material/person:")])
@@ -250,8 +261,7 @@ def main() -> None:
             if chave == "cadastro_usuarios" and usuario.origem != "api":
                 continue
             PAGINAS[chave] = st.Page(funcao, title=titulo, icon=icone, default=indice == 0)
-        paginas = {"Atendimento": list(PAGINAS.values())}
-    pagina = st.navigation(paginas)
+        pagina = st.navigation({"Atendimento": list(PAGINAS.values())})
     topo.markdown(cabecalho(pagina.title), unsafe_allow_html=True)
     pagina.run()
     st.html(RODAPE)

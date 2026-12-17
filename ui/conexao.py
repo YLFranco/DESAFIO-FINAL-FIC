@@ -148,11 +148,12 @@ class ClienteAPI:
         })
         return self._ler(pedido, protegido=True, status_esperado=200)
 
-    def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr, status_esperado: int) -> dict:
+    def enviar_json(self, caminho: str, dados: dict, *, token: SecretStr | None, status_esperado: int) -> dict:
+        cabecalhos = {"Accept": "application/json", "Content-Type": "application/json"}
+        if token is not None:
+            cabecalhos["Authorization"] = f"Bearer {token.get_secret_value()}"
         pedido = Request(
-            self.base_url + caminho, data=json.dumps(dados).encode("utf-8"), method="POST",
-            headers={"Accept": "application/json", "Content-Type": "application/json",
-                     "Authorization": f"Bearer {token.get_secret_value()}"},
+            self.base_url + caminho, data=json.dumps(dados).encode("utf-8"), method="POST", headers=cabecalhos,
         )
         return self._objeto(pedido, protegido=True, status_esperado=status_esperado)
 
