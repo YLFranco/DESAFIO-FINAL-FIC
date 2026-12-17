@@ -8,19 +8,21 @@ A QA01 usa ponto e vírgula e BOM nos CSVs de apoio e um verificador próprio em
 
 Antes da futura indexação, converter cada fonte elegível para `FonteV1` (contratos 1.0.0): ID, título, órgão, URL e versão preservam a proveniência; `status_autorizacao` corresponde a `estado`; `data_coleta` deve ser convertida para `data_acesso` ISO válida. O ano letivo precisa ser inteiro ou `null` quando inaplicável. `PENDENTE` não vira um valor presumido: bloqueia a conversão quando faltar informação obrigatória. `NA` só corresponde a `null` quando o contrato e o contexto permitem. O localizador é específico do trecho recuperado e não pode ser inventado a partir do título.
 
-Hash, caminho local, responsáveis, justificativas e conflitos continuam no catálogo interno, sem injetar campos extras em `FonteV1`. O contrato público não substitui a autorização nem as verificações do validador. Todos os quinze registros continuam `PENDENTE_VALIDACAO`; este merge não autoriza sua indexação. A implementação do adaptador e do índice pertence às tarefas seguintes.
+Hash, caminho local, responsáveis, justificativas e conflitos continuam no catálogo interno, sem injetar campos extras em `FonteV1`. O contrato público não substitui a autorização nem as verificações do validador. A F03 foi aprovada para o calendário de SED10 no ciclo de 2027. A F02 aguarda validação da recuperação conjunta com a F03.
 
 ## Reprodução a partir da raiz
 
-Usar Python 3.12. Os testes e a validação estrutural rodam com os CSVs versionados. Para a conferência integral, solicitar ao responsável pelo acervo a cópia controlada de `Pesquisa sobre o Orgão-20261212T190153Z-1-001.zip`. A equipe ainda precisa definir o local de guarda e o canal de acesso. Manter o pacote fora do Git.
+Usar Python 3.12. Os testes e a validação estrutural rodam com os CSVs versionados. Para a conferência integral, solicitar ao responsável pelo acervo a cópia controlada de `Acervo_SED10_2027_com_F03.zip`. A equipe ainda precisa definir o local de guarda e o canal de acesso. Manter o pacote fora do Git.
 
-O SHA-256 esperado é `c8c7438b3bf13cca5ead202cc2e4b6b1180110deb068b4b392c72f0d91420ae6`. Conferir com `sha256sum` e usar o caminho recebido no argumento posicional, entre aspas quando houver espaços.
+O SHA-256 esperado é `3e09ba8fa053834d411c9b5b7e731e5458fe097e3c5c3262a38dc350b803693a`. Conferir com `sha256sum` e usar o caminho recebido no argumento posicional, entre aspas quando houver espaços.
+
+Em 17/12/2026, os membros do pacote inicial de SHA-256 `c8c7438b3bf13cca5ead202cc2e4b6b1180110deb068b4b392c72f0d91420ae6` foram preservados byte a byte. A versão atual acrescenta a captura textual da F03, limitada aos parágrafos sobre solicitação e confirmação. A página oficial está vinculada em R092.
 
 ~~~bash
 python3 -B -m unittest -v
 python3 -B scripts/validar_acervo.py --estrutural
-sha256sum "../materiais/Pesquisa sobre o Orgão-20261212T190153Z-1-001.zip"
-python3 -B scripts/validar_acervo.py "../materiais/Pesquisa sobre o Orgão-20261212T190153Z-1-001.zip" --servico SED10 --ciclo 2027
+sha256sum "../materiais/Acervo_SED10_2027_com_F03.zip"
+python3 -B scripts/validar_acervo.py "../materiais/Acervo_SED10_2027_com_F03.zip" --servico SED10 --ciclo 2027
 ~~~
 
 A suíte inclui fixtures sintéticas e a execução da CLI sobre o acervo real em modo estrutural. Esse modo valida cabeçalhos, metadados, estados, relações, URLs, sintaxe dos localizadores e suas origens no manifesto. O relatório estrutural deixa a contagem de arquivos do ZIP e de duplicatas como `null` e a lista de elegíveis vazia.
@@ -31,7 +33,7 @@ Uma nova impressão de página pode mudar conteúdo, metadados, fontes ou render
 
 ## Linhagem e limites
 
-- manifesto_arquivos.csv substitui o MANIFESTO.csv indisponível do pacote organizado. Cada caminho é um membro do ZIP externo, sem renomeação. Nome, bytes, extensão e SHA-256 referem-se ao conteúdo descompactado. Todas as 15 entradas foram identificadas. Nenhuma duplicata exata. Hash diferente não demonstra edição diferente. Registrar relações por ID e comparar texto, ato e data antes de distinguir versões.
+- manifesto_arquivos.csv substitui o MANIFESTO.csv indisponível do pacote organizado. Cada caminho é um membro do ZIP externo, sem renomeação. Nome, bytes, extensão e SHA-256 referem-se ao conteúdo descompactado. Os 15 arquivos originais e o recorte F03 constam do manifesto. Nenhuma duplicata exata. Hash diferente não demonstra edição diferente. Registrar relações por ID e comparar texto, ato e data antes de distinguir versões.
 - X01 preserva o Excel. Na inspeção via XML, as linhas 4–18 de Consulta rápida (A–D) coincidiram com Inventário completo (A, B, J, K). Usar a segunda aba A–L para ID, título, órgão, tipo, formato de origem, publicação, coleta declarada, versão, vigência, serviços, observações e URL. A coleta de 09/12/2026 vem do Excel. Datas documentais em DD/MM/AAAA ou ressalva original. Campo vazio significa sem informação, NA indica inaplicável e PENDENTE exige confirmação. Listas usam |. Uma linha por ID, com uma versão por revisão do acervo. Preservar revisões anteriores no histórico do projeto.
 - inventario_fontes.csv mantém F01–F15. LOCAL aponta ao membro exato em arquivo_local. F02, F04 e F10 são capturas PDF de HTML. Assinaturas de F02 e F06 vêm dos fechos dos arts. 55 e 39. F11 p. 1 nota simples confirma publicação em 09/04/2025 no DOU seção 1 p. 16. As notas seguintes ampliam a ressalva do Excel. Conferir a p. 2 de F02 também com pdftotext -raw, pois o layout sobrepõe trechos.
 - `tipo_copia` descreve a cópia controlada. `PDF_ORIGINAL` indica identidade de bytes com o PDF obtido do canal institucional, confirmada em F07 e F11. `CAPTURA_HTML_PDF` identifica uma página de origem HTML impressa em PDF. `REIMPRESSAO` identifica uma segunda renderização de um PDF, como F06 (IA01:C09). `COPIA_DERIVADA` cobre outras transformações documentadas. `SOMENTE_LINK` indica ausência de arquivo e `NAO_CONFIRMADO` exige revisão antes da aprovação. O hash da fonte sempre identifica os bytes da cópia local. Para F06, IA01:C09 registra separadamente o hash recalculado do PDF obtido do portal pela auditoria.

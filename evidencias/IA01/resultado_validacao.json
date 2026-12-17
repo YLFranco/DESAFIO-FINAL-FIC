@@ -2,17 +2,17 @@
   "modo": "integral",
   "servico": "SED10",
   "ciclo": "2027",
-  "arquivos": 15,
+  "arquivos": 16,
   "fontes": 15,
-  "arquivos_manifestados": 15,
+  "arquivos_manifestados": 16,
   "tipos_copia": {
-    "SOMENTE_LINK": 9,
-    "CAPTURA_HTML_PDF": 3,
+    "SOMENTE_LINK": 8,
+    "CAPTURA_HTML_PDF": 4,
     "REIMPRESSAO": 1,
     "PDF_ORIGINAL": 2
   },
-  "originais": 6,
-  "links": 9,
+  "originais": 7,
+  "links": 8,
   "referencias_adicionais_pendentes": 93,
   "duplicatas": 0,
   "referencias_relacionadas": 6,
@@ -39,24 +39,19 @@
     "FORA_ESCOPO": 1
   },
   "ocorrencias": 12,
-  "ocorrencias_abertas": 10,
+  "ocorrencias_abertas": 6,
   "erros": [],
   "alertas": [
-    "C02 Prazos de solicitação divergentes",
-    "C03 CadÚnico condicional",
     "C04 Alteração da norma EJA",
     "C05 Edição da Carta incerta",
-    "C06 Avaliação oftalmológica",
     "L01 Dataset escolar ausente",
     "L02 Procedimentos sem comprovação local",
     "C07 Revogação parcial omitida no inventário",
-    "C08 Recorte etário divergente na apresentação do comprovante de vacinação",
     "C09 Binário coletado de F06 difere do PDF distribuído pela SEDUC"
   ],
   "pendentes": [
     "F01",
     "F02",
-    "F03",
     "F04",
     "F05",
     "F06",
@@ -70,24 +65,19 @@
     "F14",
     "F15"
   ],
-  "autorizadas": 0,
-  "elegiveis": [],
+  "autorizadas": 1,
+  "elegiveis": [
+    "F03"
+  ],
   "nao_elegiveis": {
     "F01": [
       "sem original",
       "PENDENTE_VALIDACAO"
     ],
     "F02": [
-      "conflito impeditivo",
-      "PENDENTE_VALIDACAO"
-    ],
-    "F03": [
-      "sem original",
-      "conflito impeditivo",
       "PENDENTE_VALIDACAO"
     ],
     "F04": [
-      "conflito impeditivo",
       "PENDENTE_VALIDACAO",
       "serviço incompatível"
     ],
@@ -156,5 +146,5 @@
       "serviço incompatível"
     ]
   },
-  "sha256_zip": "c8c7438b3bf13cca5ead202cc2e4b6b1180110deb068b4b392c72f0d91420ae6"
+  "sha256_zip": "3e09ba8fa053834d411c9b5b7e731e5458fe097e3c5c3262a38dc350b803693a"
 }

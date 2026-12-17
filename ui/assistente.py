@@ -107,6 +107,38 @@ PALAVRAS_ESCOLARES = re.compile(
     r"\b(matricul|transferenc|rematricul|renovac|historico|certificad|declarac|escola|escolar|eja|"
     r"educacao especial|documento|ano letivo|vaga|estudante|aluno|serie|turma|secretaria)\w*"
 )
+# Expressoes especificas consomem a mencao a matricula antes da regra geral.
+# Mencoes separadas a servicos diferentes pedem esclarecimento.
+TERMOS_SERVICO = {
+    Categoria.SED10: (
+        r"(?:document\w*|papelada|papeis|comprovantes?)"
+        r"(?:\s+(?!(?:e|ou|renov\w*|rematricul\w*)\b)\w+){0,7}\s+matricul\w*"
+        r"|matricul\w*[,;]?\s+(?:quais?|que)\s+document\w*"
+        r"|(?:confirmar|confirmacao)\s+(?:(?:a|da|de|minha|uma)\s+){0,2}(?:matricul\w*|vagas?)"
+        r"|(?:prazo|periodo|calendario)\s+(?:de|da|para)\s+(?:fazer\s+a\s+)?matricul\w*"
+        r"|(?:(?:prazo|periodo|calendario)\s+(?:de|da|para)|ate quando posso)\s+"
+        r"(?:solicitar|pedir|reservar)\s+(?:(?:a|uma)\s+)?vagas?"
+    ),
+    Categoria.SED03: r"rematricul\w*|renov\w*\s+(?:(?:a|da|de|minha|uma)\s+){0,2}matricul\w*",
+    Categoria.SED06: r"declarac\w*\s+(?:escolar|(?:de|da)\s+(?:matricul\w*|frequencia|escolaridade|conclusao))",
+    Categoria.SED08: r"(?:matricul\w*\s+(?:na|no|em|para a)\s+)?(?:eja|supletivo|educacao de jovens e adultos)",
+    Categoria.SED02: r"transferenc\w*|(?:mudar|trocar)\s+de\s+escola|transferir(?:\s+\w+){0,6}\s+escola",
+    Categoria.SED04: r"historico\s+(?:escolar|de notas|de estudos|da escola)|(?:meu|seu)\s+historico",
+    Categoria.SED05: r"certificados?\s+de\s+(?:conclusao|ensino medio|ensino fundamental)|diplomas?",
+    Categoria.SED07: (
+        r"localizar\s+(?:(?:a|uma|as)\s+)?escolas?|escolas?\s+mais proximas?"
+        r"|onde fica\s+(?:a|uma)\s+escola|endereco da escola"
+    ),
+    Categoria.SED09: r"educacao especial|aee|atendimento educacional especializado|paede|(?:aluno|estudante) com deficiencia",
+    Categoria.SED01: (
+        r"matricul\w*|lista de espera|inscricao escolar|(?:pedir|solicitar|conseguir|quero)\s+(?:uma\s+)?vagas?"
+    ),
+}
+PADRAO_SERVICO = re.compile(
+    r"\b(?:" + "|".join(
+        rf"(?P<{servico.value}>sed\s*{servico.value[3:]}|{termos})" for servico, termos in TERMOS_SERVICO.items()
+    ) + r")\b"
+)
 
 
 def normalizar(texto: str) -> str:
@@ -121,6 +153,7 @@ class Classificacao:
     marcadores: tuple[str, ...] = ()
     anos: tuple[int, ...] = ()
     motivo: str = ""
+    categoria: Categoria | None = None
 
 
 def classificar(pergunta: str) -> Classificacao:
@@ -138,12 +171,18 @@ def classificar(pergunta: str) -> Classificacao:
         return Classificacao("protocolo", protocolos, anos=anos)
     if len(marcadores) > 1 or len(anos) > 1:
         return Classificacao("ambigua", marcadores=marcadores, anos=anos, motivo="varios")
+    servicos = {Categoria(termo.lastgroup) for termo in PADRAO_SERVICO.finditer(normal)}
+    if len(servicos) > 1:
+        return Classificacao("ambigua", marcadores=marcadores, anos=anos, motivo="servicos")
+    categoria = next(iter(servicos), None)
     if marcadores:
-        return Classificacao("orientacao", marcadores=marcadores, anos=anos)
+        return Classificacao("orientacao", marcadores=marcadores, anos=anos, categoria=categoria)
     if len(re.findall(r"\w+", normal)) < 3:
         return Classificacao("ambigua", anos=anos, motivo="curta")
+    if categoria is not None:
+        return Classificacao("orientacao", anos=anos, categoria=categoria)
     if escolar:
-        return Classificacao("orientacao", anos=anos)
+        return Classificacao("ambigua", anos=anos, motivo="servico")
     return Classificacao("fora_do_escopo")
 
 
@@ -154,6 +193,9 @@ TEXTO_ESCLARECIMENTO = {
               "Pergunte sobre um assunto e um ano de cada vez.",
     "curta": "Não entendi o que você precisa. Descreva a dúvida com mais detalhes, "
              "por exemplo: o serviço, o documento e o ano letivo.",
+    "servico": "Conte o que você precisa fazer. Por exemplo, pergunte quais documentos levar para a matrícula "
+               "ou como pedir seu histórico escolar.",
+    "servicos": "Sua pergunta traz mais de um assunto. Pergunte sobre um de cada vez.",
 }
 TEXTO_FORA_DO_ESCOPO = (
     "Sou um assistente virtual sobre serviços escolares da rede estadual, como matrícula, "
@@ -161,12 +203,14 @@ TEXTO_FORA_DO_ESCOPO = (
 )
 
 
-def responder_classificacao(classificacao: Classificacao) -> Resposta | None:
+def responder_classificacao(classificacao: Classificacao, *, simulacao: bool = False) -> Resposta | None:
     """Respostas que nao dependem do RAG nem da conta."""
     if classificacao.tipo == "ambigua":
         return Resposta("esclarecimento", TEXTO_ESCLARECIMENTO[classificacao.motivo])
     if classificacao.tipo == "fora_do_escopo":
         return Resposta("fora_do_escopo", TEXTO_FORA_DO_ESCOPO)
+    if classificacao.tipo == "orientacao" and classificacao.categoria is None and not simulacao:
+        return Resposta("esclarecimento", TEXTO_ESCLARECIMENTO["servico"])
     return None
 
 
@@ -177,8 +221,7 @@ class AssistenteIndisponivel(Exception):
 
 
 class Assistente(Protocol):
-    def orientar(self, pergunta: str, classificacao: Classificacao, *,
-                 categoria: Categoria | None = None) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
         """Consulta geral com o serviço da pergunta e sem dados de protocolo."""
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
@@ -191,8 +234,7 @@ class AssistentePendente:
     def __init__(self, cliente: ClienteAPI):
         self.cliente = cliente
 
-    def orientar(self, pergunta: str, classificacao: Classificacao, *,
-                 categoria: Categoria | None = None) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
         self.cliente.estado()
         raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para pedir orientação geral.")
 
@@ -206,10 +248,10 @@ class AssistenteAPI(AssistentePendente):
         super().__init__(cliente)
         self._consulta = consulta
 
-    def orientar(self, pergunta: str, classificacao: Classificacao, *,
-                 categoria: Categoria | None = None) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+        categoria = classificacao.categoria
         if categoria is None:
-            raise AssistenteIndisponivel("Selecione o serviço escolar da pergunta e tente novamente.")
+            raise AssistenteIndisponivel(TEXTO_ESCLARECIMENTO["servico"])
         ano = classificacao.anos[0] if classificacao.anos else ANO_LETIVO_ATIVO
         dados = self.cliente.enviar_json(
             "/api/v1/assistente/orientacoes",
@@ -281,8 +323,7 @@ class SimulacaoAssistente:
         self.cenario = cenario
         self._consulta = consulta if consulta is not None else acp.SimulacaoLocal()
 
-    def orientar(self, pergunta: str, classificacao: Classificacao, *,
-                 categoria: Categoria | None = None) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
         marcadores = set(classificacao.marcadores)
         anos = set(classificacao.anos)
         if marcadores == {"QA-COR"} and anos <= {ANO_LETIVO_ATIVO}:
@@ -342,7 +383,6 @@ class Mensagem:
     texto: str
     resposta: Resposta | None = None
     simulacao: bool = False
-    categoria: Categoria | None = None
 
 
 @dataclass

@@ -1,0 +1,14 @@
+# Helper confiavel instalado ao lado de deploy_stack.py, sempre o ultimo overlay.
+services:
+  api:
+    image: ${API_IMAGE:?imagem API explicita obrigatoria}
+    # Valores privados apenas na API, inclusive ao retornar uma release antiga.
+    environment:
+      EDUORIENTA_INDEX_PATH: /app/index
+      EDUORIENTA_ACERVO_FICTICIO: ""
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      EDUORIENTA_N8N_CHAVE_API: "${EDUORIENTA_N8N_CHAVE_API:-}"
+      EDUORIENTA_N8N_CHAVE_EVENTO: "${EDUORIENTA_N8N_CHAVE_EVENTO:-}"
+      EDUORIENTA_N8N_ORIENTACAO_URL: "http://n8n:5678/webhook/eduorienta/orientacoes"
+  ui:
+    image: ${UI_IMAGE:?imagem UI explicita obrigatoria}

@@ -1,6 +1,6 @@
 # IA04 · Índice ChromaDB do acervo autorizado
 
-Índice vetorial persistente para a busca da IA05 (RF04–RF05). Só recebe fontes liberadas pela curadoria da IA01, com texto extraído pela IA02. Hoje nenhuma fonte institucional está autorizada, então o índice operacional fica vazio.
+Índice vetorial persistente para a busca da IA05 (RF04–RF05). Só recebe fontes liberadas pela curadoria da IA01, com texto extraído pela IA02. A F03 está autorizada para o calendário do SED10 no ciclo de 2027. A validação integral do pacote informa as fontes elegíveis.
 
 ## Partes
 
@@ -43,7 +43,7 @@ O ID combina fonte, página, ordem e um digest da edição, do texto e da config
 ## Uso
 
 ~~~bash
-ZIP="../materiais/Pesquisa sobre o Orgão-20261212T190153Z-1-001.zip"
+ZIP="../materiais/Acervo_SED10_2027_com_F03.zip"
 .venv/bin/python scripts/indexar_acervo.py estado
 .venv/bin/python scripts/indexar_acervo.py sincronizar "$ZIP"
 .venv/bin/python scripts/indexar_acervo.py reconstruir "$ZIP"

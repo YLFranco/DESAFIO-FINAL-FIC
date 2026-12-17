@@ -9,6 +9,7 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --no-create-home app
+COPY scripts/manage_database.py scripts/provisionar_usuario.py ./scripts/
 COPY app ./app
 # A orientação geral relê a decisão da curadoria a cada consulta.
 COPY acervo ./acervo

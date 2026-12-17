@@ -3,7 +3,7 @@
 import streamlit as st
 from pydantic import ValidationError
 
-from app.contracts.v1.enums import Categoria, Situacao
+from app.contracts.v1.enums import Situacao
 from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
@@ -16,9 +16,9 @@ def em_simulacao(config, usuario) -> bool:
     return usuario.origem == "demo" and config.perfis_demo and config.app_env == "local"
 
 
-def responder(pergunta: str, usuario, config, cenario: str, categoria: Categoria | None = None) -> regras.Resposta:
+def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
     classificacao = regras.classificar(pergunta)
-    resposta = regras.responder_classificacao(classificacao)
+    resposta = regras.responder_classificacao(classificacao, simulacao=em_simulacao(config, usuario))
     if resposta is not None:
         return resposta
     # A consulta de protocolo reaproveita a sessão de acompanhamento da UI03.
@@ -30,7 +30,7 @@ def responder(pergunta: str, usuario, config, cenario: str, categoria: Categoria
             # Consulta de protocolo: identidade da sessao; o servidor decide o que pode ser mostrado.
             itens = assistente.consultar_protocolos(usuario.id, classificacao.protocolos)
             return regras.montar_resposta_protocolos(itens, classificacao.protocolos)
-        rag = assistente.orientar(pergunta, classificacao, categoria=categoria)
+        rag = assistente.orientar(pergunta, classificacao)
         return regras.montar_resposta_rag(regras.validar_rag(rag))
     except regras.AssistenteIndisponivel as aviso:
         return regras.Resposta("falha", str(aviso))
@@ -97,10 +97,9 @@ def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
             st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")
 
 
-def processar(pergunta: str, usuario, config, cenario: str, conversa: list,
-              categoria: Categoria | None = None) -> None:
-    resposta = responder(pergunta, usuario, config, cenario, categoria)
-    conversa.append(regras.Mensagem("user", pergunta, categoria=categoria))
+def processar(pergunta: str, usuario, config, cenario: str, conversa: list) -> None:
+    resposta = responder(pergunta, usuario, config, cenario)
+    conversa.append(regras.Mensagem("user", pergunta))
     conversa.append(regras.Mensagem("assistant", pergunta, resposta, em_simulacao(config, usuario)))
 
 
@@ -117,13 +116,12 @@ def pagina_assistente() -> None:
         "As respostas são orientações e não substituem o atendimento da Secretaria Escolar."
     )
     st.markdown(
-        "- **Orientação geral:** dúvidas sobre serviços escolares, respondidas com fonte do acervo, "
-        "sem usar dados da sua conta.\n"
+        "- **Orientação geral:** escreva sua dúvida sobre um serviço escolar. O assistente identifica "
+        "o assunto e consulta as fontes do acervo, sem usar dados da sua conta.\n"
         "- **Consulta de protocolo:** situação e pendências das suas solicitações, por exemplo "
         "“Qual o andamento do protocolo LAB-EDU-0001?”."
     )
     cenario = "QA-C13"
-    categoria = None
     if em_simulacao(config, usuario):
         st.warning(
             "Simulação local: respostas fictícias da QA01 (casos QA-C12 a QA-C15). "
@@ -132,12 +130,6 @@ def pagina_assistente() -> None:
         )
         cenario = st.selectbox("Acervo simulado", list(regras.CENARIOS), format_func=regras.CENARIOS.get,
                                key=PREFIXO + "cenario")
-    elif usuario.origem == "api":
-        categoria = st.selectbox(
-            "Serviço para orientação geral", [item for item in Categoria if item != Categoria.NAO_CLASSIFICADA],
-            format_func=regras.ROTULO_CATEGORIA.get, index=None, placeholder="Selecione o serviço escolar",
-            key=PREFIXO + "servico",
-        )
 
     conversa = regras.historico(st.session_state, usuario.id)
     for mensagem in conversa:
@@ -147,7 +139,7 @@ def pagina_assistente() -> None:
         if st.button("Tentar novamente", icon=":material/refresh:"):
             conversa.pop()
             mensagem = conversa.pop()
-            processar(mensagem.texto, usuario, config, cenario, conversa, mensagem.categoria or categoria)
+            processar(mensagem.texto, usuario, config, cenario, conversa)
             st.rerun()
     if conversa and st.button("Limpar conversa", icon=":material/delete_sweep:"):
         conversa.clear()
@@ -155,5 +147,5 @@ def pagina_assistente() -> None:
 
     pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
     if pergunta and pergunta.strip():
-        processar(pergunta.strip(), usuario, config, cenario, conversa, categoria)
+        processar(pergunta.strip(), usuario, config, cenario, conversa)
         st.rerun()

@@ -18,9 +18,11 @@ from tests import test_repository as support
 from tests.test_audit import CIDADAO, GESTOR, REVISOR
 
 
-def servir(caso, app):
+def servir(caso, app, *, porta=0):
     listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
+    if porta:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", porta))
     listener.listen(128)
     server = uvicorn.Server(uvicorn.Config(app, log_level="critical", lifespan="off"))
     thread = Thread(target=lambda: server.run(sockets=[listener]), daemon=True)

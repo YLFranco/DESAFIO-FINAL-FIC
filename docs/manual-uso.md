@@ -14,7 +14,7 @@ $env:EDUORIENTA_UI_PERFIS_DEMO = 'true'
 .\.venv\Scripts\python.exe -m streamlit run ui/streamlit_app.py
 ~~~
 
-A opção **Conexão com a API** mostra o estado da API local. As jornadas deste manual usam os dados fictícios da interface, mesmo quando o teste de conexão retorna uma falha.
+A tela **Entrar** verifica a conexão com a API automaticamente. Os perfis fictícios continuam disponíveis para a demonstração local mesmo quando a API está indisponível.
 
 ## Entrar em uma jornada autenticada
 
@@ -58,7 +58,7 @@ O limite é de 10 MB por arquivo. Os originais de teste estão em [tests/qa01/or
 
 ### Consultar uma orientação geral
 
-Na sessão autenticada, abra **Assistente virtual**, selecione o **Serviço para orientação geral** e escreva a dúvida sobre o ciclo de 2027 sem incluir dados pessoais. Confira o documento, a versão e a página ou trecho das respostas fundamentadas. Quando faltar uma fonte ou houver divergência entre fontes, a tela indica a necessidade de análise humana. Em caso de falha de conexão, **Tentar novamente** reenvia a pergunta.
+Na sessão autenticada, abra **Assistente virtual** e escreva sua dúvida sem incluir dados pessoais. O assistente identifica o assunto pela pergunta. Se precisar de mais detalhes, pede esclarecimento no chat. Confira o documento, a versão e a página ou trecho das respostas fundamentadas. Quando faltar uma fonte ou houver divergência entre fontes, a tela indica a necessidade de análise humana. Em caso de falha de conexão, **Tentar novamente** reenvia a pergunta.
 
 ## Revisor individual
 

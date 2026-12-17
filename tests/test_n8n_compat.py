@@ -13,7 +13,7 @@ from urllib.request import urlopen
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from app.contracts.v1.enums import Categoria, Perfil
+from app.contracts.v1.enums import Perfil
 from app.operational.audit import TIPO_EVENTO
 from app.operational.retomada import ETAPA, execucao_da_retomada
 from app.persistence.models import Evento
@@ -22,7 +22,7 @@ from app.services.indice.indice import IndiceAcervo
 from app.services.rag import OrientacaoRAG
 from tests.test_compat_workflows import AmbienteWorkflows, ROOT
 from tests.test_ia04_indice import PoliticaFicticia, documento, fonte
-from tests.test_ui04 import PERGUNTA_COR, TEM_STREAMLIT, roteiro_tela, sem_escape
+from tests.test_ui04 import PERGUNTA_COR_DOCUMENTOS, TEM_STREAMLIT, roteiro_tela, sem_escape
 from ui.config import UISettings
 from ui.sessao import CHAVE_SESSAO_API, SessaoAPI, Usuario
 
@@ -136,8 +136,8 @@ class DespachanteN8nTests(AmbienteWorkflows, unittest.TestCase):
     def test_chat_autenticado_consulta_fontes_pelo_webhook_e_reconhece_falha(self):
         from streamlit.testing.v1 import AppTest
 
-        alfa = "DADO FICTÍCIO. O valor do marcador QA-COR é ALFA."
-        beta = "DADO FICTÍCIO. O valor do marcador QA-COR é BETA."
+        alfa = "DADO FICTÍCIO. Nos documentos da matrícula, o valor do marcador QA-COR é ALFA."
+        beta = "DADO FICTÍCIO. Nos documentos da matrícula, o valor do marcador QA-COR é BETA."
         origem = fonte("QA-FONTE-01", alfa)
         alternativa = fonte("QA-FONTE-02", beta)
         politica = PoliticaFicticia(origem, alternativa)
@@ -155,8 +155,8 @@ class DespachanteN8nTests(AmbienteWorkflows, unittest.TestCase):
         app.session_state[CHAVE_SESSAO_API] = SessaoAPI(SecretStr(self.tokens["A"]), self.base, "A")
         app.session_state["_config"] = UISettings(app_env="homologacao", api_url=self.base)
         app.run()
-        app.selectbox(key="chat_servico").set_value(Categoria.SED10)
-        app.chat_input[0].set_value(PERGUNTA_COR)
+        self.assertEqual(len(app.selectbox), 0)
+        app.chat_input[0].set_value(PERGUNTA_COR_DOCUMENTOS)
         app.run()
         self.assertFalse(app.exception)
         self.assertFalse(app.error, "\n".join(item.value for item in app.error) + "\n" +
@@ -167,14 +167,14 @@ class DespachanteN8nTests(AmbienteWorkflows, unittest.TestCase):
         self.assertNotIn("BETA", resposta)
         self.assertIn("Orientação geral · com fonte", [item.value for item in app.caption])
 
-        app.chat_input[0].set_value("Qual é o valor do marcador QA-SEM-FONTE em 2027?")
+        app.chat_input[0].set_value(PERGUNTA_COR_DOCUMENTOS.replace("QA-COR", "QA-SEM-FONTE"))
         app.run()
         self.assertFalse(app.error)
         self.assertIn("Orientação geral · sem fonte autorizada", [item.value for item in app.caption])
         self.assertIn("análise humana", app.info[-1].value)
 
         self.parar_n8n(self.n8n)
-        app.chat_input[0].set_value(PERGUNTA_COR)
+        app.chat_input[0].set_value(PERGUNTA_COR_DOCUMENTOS)
         app.run()
         self.assertFalse(app.exception)
         self.assertIn("orientação geral está indisponível", app.error[-1].value)

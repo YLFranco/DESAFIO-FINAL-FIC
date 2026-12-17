@@ -413,9 +413,12 @@ class TestAutorizacao(BaseIndice):
         with self.assertRaises(ErroAutorizacao):
             cli.PoliticaIA01(natureza="ficticio")
 
-    def test_acervo_real_nao_libera_nenhuma_fonte(self):
-        """Estado atual da curadoria. Ao aprovar fontes, atualizar junto com a decisão da IA01."""
-        self.assertEqual({}, cli.PoliticaIA01().vigentes())
+    def test_acervo_real_libera_f03_no_recorte_de_matricula(self):
+        """Estado atual da curadoria. Atualizar junto com as decisões da IA01."""
+        vigentes = cli.PoliticaIA01().vigentes()
+        self.assertEqual({"F03"}, set(vigentes))
+        self.assertEqual({"SED10"}, vigentes["F03"].servicos)
+        self.assertEqual(2027, vigentes["F03"].ano_letivo)
 
 
 class TestReconstrucao(BaseIndice):
