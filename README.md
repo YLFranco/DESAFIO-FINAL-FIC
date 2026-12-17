@@ -77,7 +77,7 @@ A API desta versão oferece autenticação, registro, consulta e anexos privados
 | Revisor de teste | [Fila de revisão individual](docs/ui05.md), anexos, origens e prévia da versão aprovada |
 | Gestor de teste | [Dashboard gerencial](docs/ui06.md), [Revisão do relatório](docs/ui07.md) e publicação simulada |
 
-Em **Entrar → Modo de desenvolvimento**, selecione o perfil e clique em **Entrar com perfil fictício**. **Conexão com a API** verifica o health check. Use **Sair** para voltar à seleção de perfis e reiniciar os dados da sessão.
+Em **Entrar → Modo de desenvolvimento**, selecione o perfil e clique em **Entrar com perfil fictício**. A tela de entrada verifica a API automaticamente. Use **Sair** para voltar à seleção de perfis e reiniciar os dados da sessão.
 
 ## Testes e verificações
 

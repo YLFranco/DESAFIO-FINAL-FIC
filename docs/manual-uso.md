@@ -14,7 +14,7 @@ $env:EDUORIENTA_UI_PERFIS_DEMO = 'true'
 .\.venv\Scripts\python.exe -m streamlit run ui/streamlit_app.py
 ~~~
 
-A opção **Conexão com a API** mostra o estado da API local. As jornadas deste manual usam os dados fictícios da interface, mesmo quando o teste de conexão retorna uma falha.
+A tela **Entrar** verifica a conexão com a API automaticamente. Os perfis fictícios continuam disponíveis para a demonstração local mesmo quando a API está indisponível.
 
 ## Entrar em uma jornada autenticada
 
