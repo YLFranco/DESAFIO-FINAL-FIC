@@ -12,6 +12,7 @@ from app.contracts.v1.base import Identificador, ModeloEstrito, Texto, Versao
 from app.contracts.v1.enums import Perfil
 from app.contracts.v1.models import IndicadoresV1, MedianaV1, RecorteV1, RelatorioGerencialV1, TaxaV1
 from app.operational.audit import EtapaEntrada, Referencia, ServicoAuditoria
+from app.operational.fila_workflows import ETAPA_GERACAO_MINUTA, GERACAO_MINUTA
 from app.operational.review import ServicoProcessamento
 from app.persistence.database import DatabaseError
 from app.persistence.repository import (
@@ -98,7 +99,7 @@ def gerar_minuta(
             # O cadastro operacional também admite IDs fora do formato técnico da trilha.
             ator_id = None
         etapa = EtapaEntrada(
-            execucao_id=str(execucao_id), etapa="gerar-minuta", ferramenta="geracao_minuta",
+            execucao_id=str(execucao_id), etapa=ETAPA_GERACAO_MINUTA, ferramenta="geracao_minuta",
             entrada_sha256=sha256(canonico(payload).encode("utf-8")).hexdigest(),
             relatorio_id=relatorio_id, relatorio_versao=1, ator_id=ator_id,
         )
@@ -131,7 +132,7 @@ def gerar_minuta(
 
     try:
         operacao = repositorio._idempotente(
-            ator.id, "gerar_minuta_gerencial", comando.chave_idempotencia, payload, gravar, preparar=conferir_papel,
+            ator.id, GERACAO_MINUTA, comando.chave_idempotencia, payload, gravar, preparar=conferir_papel,
         )
     except Exception:
         if etapa is not None:
