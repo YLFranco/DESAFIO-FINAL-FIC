@@ -21,12 +21,14 @@ from ui.sessao import (  # noqa: E402
     CHAVE_AVISO_SESSAO, PERFIS_DEMO, ROTULO_PERFIL, Usuario, entrar_api, entrar_demo, revalidar_api,
     sair, trocar_perfil, usuario_atual,
 )
+from ui.solicitacao import texto_seguro  # noqa: E402
 from ui.tela_acompanhamento import pagina_minhas_solicitacoes  # noqa: E402
 from ui.tela_assistente import pagina_assistente  # noqa: E402
 from ui.tela_dashboard import pagina_dashboard  # noqa: E402
 from ui.tela_revisao_gerencial import pagina_revisao_gerencial  # noqa: E402
 from ui.tela_revisao import pagina_fila_revisao  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
+from ui.tela_usuarios import pagina_cadastro_usuarios  # noqa: E402
 
 
 @st.cache_data(ttl=30, show_spinner="Verificando a conexão com a API…")
@@ -189,11 +191,13 @@ PAGINAS_AREA = {
     "revisor": [
         ("inicio", "Área do revisor", pagina_revisor, ":material/fact_check:"),
         ("fila_revisao", "Fila de revisão individual", pagina_fila_revisao, ":material/rule:"),
+        ("cadastro_usuarios", "Cadastro de usuários", pagina_cadastro_usuarios, ":material/person_add:"),
     ],
     "gestor": [
         ("inicio", "Área do gestor", pagina_gestor, ":material/monitoring:"),
         ("dashboard_gerencial", "Dashboard gerencial", pagina_dashboard, ":material/bar_chart:"),
         ("revisao_gerencial", "Revisão do relatório", pagina_revisao_gerencial, ":material/assignment:"),
+        ("cadastro_usuarios", "Cadastro de usuários", pagina_cadastro_usuarios, ":material/person_add:"),
     ],
 }
 
@@ -204,7 +208,7 @@ def selecionar_perfil() -> None:
 
 def barra_lateral(usuario: Usuario, cliente: ClienteAPI) -> None:
     with st.sidebar:
-        st.markdown(f"**{usuario.nome}**  \nPerfil: {usuario.rotulo_perfil}")
+        st.markdown(f"**{texto_seguro(usuario.nome)}**  \nPerfil: {usuario.rotulo_perfil}")
         if usuario.origem == "demo":
             st.caption("Perfil fictício · modo de desenvolvimento")
         if len(usuario.perfis) > 1:
@@ -243,6 +247,8 @@ def main() -> None:
         barra_lateral(usuario, cliente)
         definicoes = PAGINAS_AREA.get(usuario.area, [("inicio", "Início", pagina_sem_area, ":material/person:")])
         for indice, (chave, titulo, funcao, icone) in enumerate(definicoes):
+            if chave == "cadastro_usuarios" and usuario.origem != "api":
+                continue
             PAGINAS[chave] = st.Page(funcao, title=titulo, icon=icone, default=indice == 0)
         paginas = {"Atendimento": list(PAGINAS.values())}
     pagina = st.navigation(paginas)
