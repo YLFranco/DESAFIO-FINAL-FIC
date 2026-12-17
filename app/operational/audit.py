@@ -119,6 +119,10 @@ class ResultadoEtapa:
     repetida: bool
 
 
+def _digest_entrada(entrada: EtapaEntrada) -> str:
+    return sha256(canonico(entrada.model_dump(mode="json")).encode("utf-8")).hexdigest()
+
+
 class ServicoAuditoria:
     def __init__(self, database):
         self.database = database
@@ -159,6 +163,17 @@ class ServicoAuditoria:
         session.flush()
         return row.id
 
+    def registrar_resultado_na_sessao(
+        self, session, entrada: EtapaEntrada, *, duracao_ms: int, resultado: Literal["concluida", "falha"],
+    ) -> None:
+        """Anexa a auditoria a uma operação que já administra a própria transação."""
+        self._contexto(session, entrada, exigir_relatorio=resultado == "concluida")
+        digest = _digest_entrada(entrada)
+        registros = self._eventos_etapa(session, entrada)
+        self._conferir(registros, digest)
+        if not any(registro.detalhes["resultado"] == "concluida" for registro in registros):
+            self._registrar(session, entrada, digest, duracao_ms, resultado)
+
     def _registrar_falha(self, entrada, digest, inicio):
         with self.database.transaction() as session:
             self._contexto(session, entrada, exigir_relatorio=False)
@@ -179,7 +194,7 @@ class ServicoAuditoria:
         no log. entrada_sha256 deve identificar a entrada real no chamador.
         """
         entrada = EtapaEntrada.model_validate(entrada.model_dump() if isinstance(entrada, EtapaEntrada) else entrada)
-        digest = sha256(canonico(entrada.model_dump(mode="json")).encode("utf-8")).hexdigest()
+        digest = _digest_entrada(entrada)
         inicio = monotonic()
         try:
             with self.database.transaction() as session:
