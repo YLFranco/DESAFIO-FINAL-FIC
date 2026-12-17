@@ -74,7 +74,10 @@ def executar_minuta(db, execucao_id, *, automatico=False):
         with db.session() as session:
             pessoa = conferir_sessao(session)
         with recusas_da_minuta():
-            minuta = gerar_minuta(db, pessoa, registro.comando, retrato=registro.retrato, conferir_sessao=conferir_sessao)
+            minuta = gerar_minuta(
+                db, pessoa, registro.comando, retrato=registro.retrato, conferir_sessao=conferir_sessao,
+                execucao_id=registro.execucao_id,
+            )
         return ReciboMinutaWorkflow(execucao_id=execucao_id, minuta=minuta)
 
 

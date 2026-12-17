@@ -1,14 +1,26 @@
 """Geração de minuta gerencial sob demanda com a versão congelada da API09."""
 
-from uuid import uuid4
+from hashlib import sha256
+import logging
+from time import monotonic
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
+
+from pydantic import TypeAdapter, ValidationError
 
 from app.contracts.v1.base import Identificador, ModeloEstrito, Texto, Versao
 from app.contracts.v1.enums import Perfil
 from app.contracts.v1.models import IndicadoresV1, MedianaV1, RecorteV1, RelatorioGerencialV1, TaxaV1
+from app.operational.audit import EtapaEntrada, Referencia, ServicoAuditoria
 from app.operational.review import ServicoProcessamento
-from app.persistence.repository import ConflitoPersistencia, PermissaoPersistencia, RepositorioOperacional, agora
+from app.persistence.database import DatabaseError
+from app.persistence.repository import (
+    ConflitoPersistencia, PermissaoPersistencia, PersistenciaError, RepositorioOperacional, agora, canonico,
+)
 from .sqlite import ler_painel_na_sessao
+
+LOG = logging.getLogger(__name__)
+REFERENCIA_ATOR = TypeAdapter(Referencia)
 
 
 class SolicitarMinuta(ModeloEstrito):
@@ -67,11 +79,37 @@ def conferir_versao(session, ator, comando: SolicitarMinuta, *, instante=None) -
     return indicadores
 
 
-def gerar_minuta(database, ator, comando: SolicitarMinuta, *, retrato=None, conferir_sessao=None) -> ReciboMinuta:
+def gerar_minuta(
+    database, ator, comando: SolicitarMinuta, *, retrato=None, conferir_sessao=None, execucao_id: UUID | None = None,
+) -> ReciboMinuta:
     if Perfil.GESTOR not in ator.perfis:
         raise PermissaoPersistencia("Perfil gestor necessário para gerar minuta")
     repositorio = RepositorioOperacional(database)
     processamento = ServicoProcessamento(database)
+    payload = comando.model_dump(mode="json", exclude={"chave_idempotencia"})
+    # O workflow reserva o ID da minuta antes de escrevê-la. Uma tentativa
+    # revertida e o reenvio bem-sucedido ficam na trilha da mesma versão.
+    relatorio_id = str(execucao_id or uuid4())
+    etapa = None
+    if execucao_id is not None:
+        try:
+            ator_id = REFERENCIA_ATOR.validate_python(ator.id)
+        except ValidationError:
+            # O cadastro operacional também admite IDs fora do formato técnico da trilha.
+            ator_id = None
+        etapa = EtapaEntrada(
+            execucao_id=str(execucao_id), etapa="gerar-minuta", ferramenta="geracao_minuta",
+            entrada_sha256=sha256(canonico(payload).encode("utf-8")).hexdigest(),
+            relatorio_id=relatorio_id, relatorio_versao=1, ator_id=ator_id,
+        )
+    auditoria = ServicoAuditoria(database)
+    inicio = monotonic()
+
+    def auditar(session, resultado):
+        if etapa is not None:
+            auditoria.registrar_resultado_na_sessao(
+                session, etapa, duracao_ms=int((monotonic() - inicio) * 1000), resultado=resultado,
+            )
 
     def conferir_papel(session):
         repositorio._usuario(session, ator.id, Perfil.GESTOR)
@@ -84,13 +122,23 @@ def gerar_minuta(database, ator, comando: SolicitarMinuta, *, retrato=None, conf
         indicadores = retrato or atualizados
         if indicadores.recorte != comando.recorte or indicadores.versao_dados != comando.versao_dados:
             raise ConflitoPersistencia("O retrato não corresponde à versão solicitada do painel.")
-        relatorio = RelatorioGerencialV1(id=str(uuid4()), versao=1, situacao="aguardando_revisao",
+        relatorio = RelatorioGerencialV1(id=relatorio_id, versao=1, situacao="aguardando_revisao",
                                         criado_em=instante, indicadores=indicadores,
                                         texto=redigir_minuta(indicadores), revisao=None)
         processamento.salvar_relatorio_na_sessao(session, relatorio)
+        auditar(session, "concluida")
         return {"id": relatorio.id, "versao": relatorio.versao, "versao_dados": indicadores.versao_dados}, False
 
-    operacao = repositorio._idempotente(ator.id, "gerar_minuta_gerencial", comando.chave_idempotencia,
-                                       comando.model_dump(mode="json", exclude={"chave_idempotencia"}), gravar,
-                                       preparar=conferir_papel)
+    try:
+        operacao = repositorio._idempotente(
+            ator.id, "gerar_minuta_gerencial", comando.chave_idempotencia, payload, gravar, preparar=conferir_papel,
+        )
+    except Exception:
+        if etapa is not None:
+            try:
+                with database.transaction() as session:
+                    auditar(session, "falha")
+            except (DatabaseError, PersistenciaError):
+                LOG.warning("Auditoria da falha indisponível para a execução %s.", etapa.execucao_id)
+        raise
     return ReciboMinuta(**operacao.dados, repetida=operacao.repetida)
