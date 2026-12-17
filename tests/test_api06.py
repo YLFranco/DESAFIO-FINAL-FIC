@@ -31,7 +31,10 @@ from app.operational import auth
 from app.operational.files import ArquivoInvalido, ArquivosPrivados, LIMITE_BYTES, guardar_anexo, validar_arquivo
 from app.operational.permissions import autorizar_solicitacao
 from app.persistence import Database
-from app.persistence.models import Anexo, CredencialUsuario, Evento, Idempotencia, PapelUsuario, SessaoAutenticada, Solicitacao, Usuario, utc_now
+from app.persistence.models import (
+    Anexo, CredencialUsuario, Evento, Idempotencia, PapelUsuario, SessaoAutenticada, Solicitacao, Usuario,
+    VinculoUsuario, utc_now,
+)
 from app.persistence.repository import RepositorioOperacional
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -472,6 +475,60 @@ class Api06HTTPTests(unittest.TestCase):
         status, corpo, _ = self.chamada("/auth/login", dados={"usuario_id": identificador, "senha": SENHA_TESTE})
         self.assertEqual(status, 200, corpo)
         return json.loads(corpo)["access_token"]
+
+    def test_gestor_cadastra_cidadao_com_vinculo_proprio_e_auditoria(self):
+        gestor = self.login("QA-ATOR-G")
+        identificador = "QA-CADASTRO-CIDADAO"
+        dados = {"usuario_id": identificador, "nome": "Cidadão fictício do cadastro",
+                 "perfil": "cidadao", "senha": SENHA_TESTE, "estudante_maior_verificado": True}
+        status, corpo, cabecalhos = self.chamada("/usuarios", token=gestor, dados=dados)
+        self.assertEqual(status, 201, corpo)
+        self.assertEqual(cabecalhos["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corpo), {"id": identificador, "nome": dados["nome"], "perfis": ["cidadao"]})
+        cidadao = self.login(identificador)
+        self.assertEqual(self.chamada(
+            "/usuarios", token=gestor, dados=dict(dados, senha=SENHA_TESTE + "-outra"),
+        )[0], 409)
+        self.assertEqual(self.chamada("/auth/me", token=cidadao)[0], 200)
+        self.assertEqual(self.chamada(f"/solicitacoes/{self.protocolo}", token=cidadao)[0], 404)
+
+        entrada = dict(titular_id=identificador, solicitante_id=identificador, vinculo="estudante_maior",
+                       categoria="SED04", ano_letivo=None, mensagem="Pedido fictício em nome próprio.",
+                       chave_idempotencia=str(uuid4()))
+        status, corpo, _ = self.chamada("/solicitacoes", token=cidadao, dados=entrada)
+        self.assertEqual(status, 200, corpo)
+        self.assertEqual(json.loads(corpo)["titular_id"], identificador)
+        with self.db.session() as session:
+            evento, = session.scalars(select(Evento).where(
+                Evento.tipo == "usuario_cadastrado", Evento.detalhes["usuario_id"].as_string() == identificador,
+            ))
+            self.assertEqual(evento.ator_id, "QA-ATOR-G")
+            self.assertEqual(evento.detalhes, {"usuario_id": identificador, "perfil": "cidadao",
+                                              "estudante_maior_verificado": True})
+
+    def test_cadastro_respeita_perfil_sessao_e_vinculo(self):
+        gestor = self.login("QA-ATOR-G")
+        revisor = self.login("QA-ATOR-R")
+        cidadao = self.login("QA-ATOR-A")
+        identificador = "QA-CADASTRO-REVISOR"
+        dados = {"usuario_id": identificador, "nome": "Revisor fictício do cadastro",
+                 "perfil": "revisor_individual", "senha": SENHA_TESTE}
+        self.assertEqual(self.chamada("/usuarios", dados=dados)[0], 401)
+        self.assertEqual(self.chamada("/usuarios", token=cidadao, dados=dados)[0], 403)
+        self.assertEqual(self.chamada("/usuarios", token=gestor, dados=dados)[0], 403)
+        self.assertEqual(self.chamada("/usuarios", token=revisor, dados=dict(dados, perfil="cidadao"))[0], 403)
+        self.assertEqual(self.chamada("/usuarios", token=gestor, dados=dict(dados, perfil="gestor"))[0], 422)
+        self.assertEqual(self.chamada(
+            "/usuarios", token=revisor, dados=dict(dados, estudante_maior_verificado=True),
+        )[0], 422)
+        status, corpo, _ = self.chamada("/usuarios", token=revisor, dados=dados)
+        self.assertEqual(status, 201, corpo)
+        self.assertEqual(json.loads(corpo)["perfis"], ["revisor_individual"])
+        self.assertEqual(self.chamada("/auth/me", token=self.login(identificador))[0], 200)
+        with self.db.session() as session:
+            self.assertIsNone(session.get(VinculoUsuario, (identificador, identificador, Vinculo.ESTUDANTE_MAIOR)))
+        self.assertEqual(self.chamada("/auth/logout", token=revisor, metodo="POST")[0], 204)
+        self.assertEqual(self.chamada("/usuarios", token=revisor, dados=dados)[0], 401)
 
     def test_upload_download_isolamento_e_logout_reais(self):
         a, b, revisor, gestor = [self.login(id) for id in ("QA-ATOR-A", "QA-ATOR-B", "QA-ATOR-R", "QA-ATOR-G")]

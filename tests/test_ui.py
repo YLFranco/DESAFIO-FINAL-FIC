@@ -378,6 +378,50 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
         self.assertEqual(app.title[0].value, "Área do gestor")
         self.assertNotIn("rascunho", app.session_state)
 
+    def test_cadastro_autenticado_pela_tela_e_login_das_novas_contas(self):
+        from streamlit.testing.v1 import AppTest
+
+        def roteiro_cadastro():
+            from ui.tela_usuarios import pagina_cadastro_usuarios
+
+            pagina_cadastro_usuarios()
+
+        casos = (
+            ("QA-ATOR-G", "QA-CIDADAO-B-UI", Perfil.CIDADAO, "Área do cidadão"),
+            ("QA-ATOR-R", "QA-REVISOR-UI", Perfil.REVISOR_INDIVIDUAL, "Área do revisor"),
+        )
+        cliente = ClienteAPI(self.base, 5)
+        for operador, identificador, perfil, area in casos:
+            with self.subTest(perfil=perfil):
+                estado = {}
+                entrar_api(estado, cliente, operador, self.senha_fixture)
+                app = AppTest.from_function(roteiro_cadastro, default_timeout=20)
+                app.session_state["_config"] = UISettings(api_url=self.base)
+                for chave, valor in estado.items():
+                    app.session_state[chave] = valor
+                app.run()
+                self.assertEqual(app.title[0].value, "Cadastro de usuários")
+                campos = {campo.label: campo for campo in app.text_input}
+                campos["Usuário de acesso"].input(identificador)
+                campos["Nome de exibição"].input("Conta fictícia do cadastro")
+                campos["Senha inicial"].input(self.senha_fixture)
+                campos["Repita a senha inicial"].input(self.senha_fixture)
+                if perfil == Perfil.CIDADAO:
+                    app.checkbox[0].set_value(True)
+                else:
+                    self.assertFalse(app.checkbox)
+                next(botao for botao in app.button if botao.label == "Cadastrar usuário").click().run()
+                self.assertFalse(app.exception)
+                self.assertTrue(any("cadastrada" in aviso.value for aviso in app.success))
+                nova_conta = self.login(self.iniciar(), identificador)
+                self.assertEqual(nova_conta.title[0].value, area)
+                self.assertEqual(nova_conta.session_state[CHAVE_USUARIO].perfil, perfil)
+                if perfil == Perfil.CIDADAO:
+                    sessao = nova_conta.session_state[CHAVE_SESSAO_API]
+                    self.assertEqual(cliente.obter_lista_json(
+                        "/api/v1/solicitacoes?como_cidadao=true", token=sessao.token,
+                    ), [])
+
     def test_logout_revoga_apenas_a_sessao_da_aba(self):
         a = self.login(self.iniciar(), "QA-ATOR-A")
         b = self.login(self.iniciar(), "QA-ATOR-B")
