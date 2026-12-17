@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, Field, StringConstraints, field_validator, model_validator
-from sqlalchemy import event, select
+from sqlalchemy import and_, event, or_, select
 
 from app.contracts.v1.base import HashSHA256, ModeloEstrito, Protocolo, Versao
 from app.contracts.v1.enums import Perfil
@@ -19,6 +19,7 @@ from app.persistence.repository import (
     ConflitoPersistencia, PermissaoPersistencia, RegistroNaoEncontrado, agora, canonico,
 )
 from .audit_metadata import technical_reference
+from .fila_workflows import ETAPA_GERACAO_MINUTA, execucoes_da_minuta
 
 TIPO_EVENTO = "auditoria_etapa"
 AUDITORIA_TENTATIVA = "auditoria_tentativa_workflow"
@@ -265,15 +266,24 @@ class ServicoAuditoria:
             else:
                 if relatorio_versao is None:
                     raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
-                query = query.where(Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None),
-                                    Evento.detalhes["relatorio_id"].as_string() == relatorio_id,
-                                    Evento.detalhes["relatorio_versao"].as_integer() == relatorio_versao)
+                detalhes = Evento.detalhes
+                relatorio = detalhes["relatorio_id"].as_string() == relatorio_id
+                execucoes = execucoes_da_minuta(session, relatorio_id, relatorio_versao)
+                if execucoes:
+                    # A falha mantém a referência usada na tentativa. O recibo
+                    # associa essa tentativa à minuta produzida em outra sessão.
+                    falha_da_geracao = and_(
+                        detalhes["etapa"].as_string() == ETAPA_GERACAO_MINUTA,
+                        detalhes["resultado"].as_string() == "falha",
+                        detalhes["execucao_id"].as_string().in_(execucoes),
+                    )
+                    relatorio = or_(relatorio, falha_da_geracao)
+                escopo = (Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None), relatorio,
+                          detalhes["relatorio_versao"].as_integer() == relatorio_versao)
+                query = query.where(*escopo)
                 # Uma falha na geracao pode preceder a criacao do relatorio.
                 # Preserva consulta da referencia reservada quando ha evidencia.
-                existente = session.scalar(select(Evento.id).where(
-                    Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None),
-                    Evento.detalhes["relatorio_id"].as_string() == relatorio_id,
-                    Evento.detalhes["relatorio_versao"].as_integer() == relatorio_versao).limit(1))
+                existente = session.scalar(select(Evento.id).where(*escopo).limit(1))
                 if existente is None and session.get(VersaoGerencial, (relatorio_id, relatorio_versao)) is None:
                     raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
             modelos = {TIPO_EVENTO: DetalhesAuditoria, AUDITORIA_TENTATIVA: DetalhesTentativaWorkflow}
