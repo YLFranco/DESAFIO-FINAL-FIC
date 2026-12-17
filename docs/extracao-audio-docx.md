@@ -260,14 +260,12 @@ artefato completo na raiz privada, como `persistir_anexo` da IA02. Contém a fal
 **Decisão pedida:** o Dev 3 aceita as chaves novas em `detalhes` do evento e a auditoria (API08) pode exibi-las?
 
 ### 7.3 Disparo da extração após o upload
-**Situação.** O upload guarda o anexo e termina. Nada chama IA02, IA03 ou DAT01 na aplicação.
 
-**Proposta.** Um serviço interno único, `processar_anexo`, com responsável a definir com o Dev 3, a sequência da seção 4 e escolha do extrator pelo formato. O Dev 3
-decide o ponto de chamada: recomenda-se uma tarefa em segundo plano do FastAPI, agendada depois do commit do upload, e uma rota autenticada para
-repetir. A falha da extração não pode desfazer nem atrasar o upload. Antes de extrair, consultar se já existe resultado para o anexo. Depende da
-decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira falha passageira.
+A API06 guarda o original e registra o despacho antes de confirmar o upload. O n8n consulta a fila e a IA07 usa a sessão vinculada ao despacho para ler o anexo privado. O DOCX é extraído localmente e sua leitura literal fica na revisão individual, com o localizador de cada parágrafo ou tabela. A decisão e a entrega continuam na revisão humana.
 
-**Decisão pedida:** responsável e prazo, ponto de chamada e se o resultado aparece para o cidadão ou só para o revisor.
+O adaptador de áudio confere integridade, formato e limites no servidor. Para um WAV válido, a minuta registra a necessidade de escuta pelo revisor, que pode baixar o original. Essa pendência fica na minuta para preservar a possibilidade de uma extração futura do mesmo anexo. O fluxo operacional mantém o envio externo desabilitado, mesmo com uma credencial configurada no processo. A autorização do SHA-256 da QA-ENT-12 vale somente para o ensaio controlado.
+
+A API reutiliza o recibo ao repetir o despacho. O cenário `test_upload_docx_e_audio_chega_a_revisao_sem_enviar_original_ao_provedor` cobre upload, revisão, isolamento e ausência de chamada externa pelos mesmos endpoints do n8n.
 
 ## 8. Dependências
 - DOCX: nenhuma (biblioteca padrão).
@@ -278,6 +276,6 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
 
 ## 9. Pendências de integração
 - A QA-ENT-12 aguarda a execução real com credencial autorizada. [Origem e estado do ensaio](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
-- Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
+- Validar o despacho de DOCX e a pendência de escuta de áudio na homologação da IA07 e da UI02.
 - Alinhamento sobre nova tentativa após falha persistida e metadados da transcrição (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.
