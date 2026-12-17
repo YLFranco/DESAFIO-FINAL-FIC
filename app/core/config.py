@@ -5,13 +5,13 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from app import __version__
 
 
 class Settings(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, hide_input_in_errors=True)
 
     app_name: str = Field(default="EduOrienta MT", min_length=1, max_length=80)
     app_env: Literal["local", "homologacao", "producao"] = "local"
@@ -19,6 +19,16 @@ class Settings(BaseModel):
     app_commit: str = Field(default="local", pattern=r"^(local|[0-9a-f]{40})$")
     database_path: Path = Path("data/operacional.sqlite3")
     private_path: Path = Path("data/privado")
+    n8n_chave_api: SecretStr | None = Field(default=None, min_length=32, max_length=128)
+    index_path: Path = Path("data/indice")
+    # Catálogo de ensaio: troca o acervo do projeto por fontes fictícias e embeddings simulados.
+    acervo_ficticio: Path | None = None
+
+    @model_validator(mode="after")
+    def recusar_acervo_ficticio_em_producao(self):
+        if self.acervo_ficticio is not None and self.app_env == "producao":
+            raise ValueError("O acervo fictício não pode ser usado em produção.")
+        return self
 
 
 def read_settings() -> Settings:
@@ -30,4 +40,7 @@ def read_settings() -> Settings:
         app_commit=os.getenv("EDUORIENTA_APP_COMMIT", "local"),
         database_path=os.getenv("EDUORIENTA_DATABASE_PATH", "data/operacional.sqlite3"),
         private_path=os.getenv("EDUORIENTA_PRIVATE_PATH", "data/privado"),
+        n8n_chave_api=os.getenv("EDUORIENTA_N8N_CHAVE_API") or None,
+        index_path=os.getenv("EDUORIENTA_INDEX_PATH", "data/indice"),
+        acervo_ficticio=os.getenv("EDUORIENTA_ACERVO_FICTICIO") or None,
     )

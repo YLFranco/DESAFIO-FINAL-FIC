@@ -69,6 +69,90 @@
         "title": "AnexoV1",
         "type": "object"
       },
+      "AtendimentoEncaminhado": {
+        "additionalProperties": false,
+        "properties": {
+          "minuta_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Minuta Id",
+            "type": "string"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao_minuta": {
+            "minimum": 1.0,
+            "title": "Versao Minuta",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "minuta_id",
+          "versao_minuta",
+          "repetida"
+        ],
+        "title": "AtendimentoEncaminhado",
+        "type": "object"
+      },
+      "AtendimentoRegistrado": {
+        "additionalProperties": false,
+        "properties": {
+          "anexos": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Anexos",
+            "type": "array"
+          },
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "pergunta_geral": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pergunta Geral"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "versao_solicitacao": {
+            "minimum": 1.0,
+            "title": "Versao Solicitacao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "versao_solicitacao",
+          "chave_idempotencia"
+        ],
+        "title": "AtendimentoRegistrado",
+        "type": "object"
+      },
       "CampoExtraidoV1": {
         "additionalProperties": false,
         "properties": {
@@ -203,6 +287,23 @@
         ],
         "title": "DecisaoRevisao",
         "type": "string"
+      },
+      "DecisoesPendentes": {
+        "additionalProperties": false,
+        "properties": {
+          "eventos": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaDecisao"
+            },
+            "title": "Eventos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "eventos"
+        ],
+        "title": "DecisoesPendentes",
+        "type": "object"
       },
       "DetalheErroV1": {
         "additionalProperties": false,
@@ -985,6 +1086,144 @@
         "title": "PendenciaMotivoV1",
         "type": "object"
       },
+      "ReciboMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_dados": {
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "versao_dados",
+          "repetida"
+        ],
+        "title": "ReciboMinuta",
+        "type": "object"
+      },
+      "ReciboMinutaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "minuta": {
+            "$ref": "#/components/schemas/ReciboMinuta"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "minuta"
+        ],
+        "title": "ReciboMinutaWorkflow",
+        "type": "object"
+      },
+      "ReciboRetomada": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "decisao": {
+            "$ref": "#/components/schemas/DecisaoRevisao"
+          },
+          "evento_id": {
+            "title": "Evento Id",
+            "type": "integer"
+          },
+          "execucao_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "protocolo": {
+            "anyOf": [
+              {
+                "pattern": "^LAB-EDU-[0-9]{4,}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "situacao": {
+            "minLength": 1,
+            "title": "Situacao",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_vigente": {
+            "title": "Versao Vigente",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "evento_id",
+          "protocolo",
+          "artefato_id",
+          "versao",
+          "decisao",
+          "situacao",
+          "versao_vigente",
+          "repetida"
+        ],
+        "title": "ReciboRetomada",
+        "type": "object"
+      },
+      "ReciboWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "encaminhamento": {
+            "$ref": "#/components/schemas/AtendimentoEncaminhado"
+          },
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "encaminhamento"
+        ],
+        "title": "ReciboWorkflow",
+        "type": "object"
+      },
       "RecorteV1": {
         "additionalProperties": false,
         "properties": {
@@ -1038,6 +1277,51 @@
           "situacao"
         ],
         "title": "RecorteV1",
+        "type": "object"
+      },
+      "ReferenciaDecisao": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "minimum": 1.0,
+            "title": "Evento Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evento_id"
+        ],
+        "title": "ReferenciaDecisao",
+        "type": "object"
+      },
+      "ReferenciaMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaMinuta",
+        "type": "object"
+      },
+      "ReferenciaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaWorkflow",
         "type": "object"
       },
       "RelatorioGerencialV1": {
@@ -1537,6 +1821,33 @@
         "title": "SolicitacaoV1",
         "type": "object"
       },
+      "SolicitarMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorte",
+          "versao_dados",
+          "chave_idempotencia"
+        ],
+        "title": "SolicitarMinuta",
+        "type": "object"
+      },
       "TaxaV1": {
         "additionalProperties": false,
         "properties": {
@@ -1728,6 +2039,13 @@
         ],
         "title": "VolumeDiaV1",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-EduOrienta-Workflow-Key",
+        "type": "apiKey"
       }
     }
   },
@@ -2373,6 +2691,47 @@
         ]
       }
     },
+    "/api/v1/indicadores/minutas": {
+      "post": {
+        "operationId": "minutas_api_v1_indicadores_minutas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Minutas",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
     "/api/v1/indicadores/visoes": {
       "get": {
         "operationId": "visoes_api_v1_indicadores_visoes_get",
@@ -2463,6 +2822,192 @@
         "summary": "Visoes",
         "tags": [
           "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/atendimentos": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_atendimentos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaWorkflow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinutaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Minuta gerencial por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/retomadas": {
+      "get": {
+        "operationId": "listar_retomadas_api_v1_interno_workflows_retomadas_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisoesPendentes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Listar Retomadas",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      },
+      "post": {
+        "operationId": "executar_retomada_api_v1_interno_workflows_retomadas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaDecisao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboRetomada"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar Retomada",
+        "tags": [
+          "Atendimento por workflow"
         ]
       }
     },
@@ -3349,6 +3894,88 @@
         "summary": "Obter Resposta",
         "tags": [
           "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/workflows/atendimentos": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_atendimentos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtendimentoRegistrado"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Minuta gerencial por workflow"
         ]
       }
     },

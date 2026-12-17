@@ -1,0 +1,139 @@
+{
+  "name": "EduOrienta · IA08 Retomada após revisão",
+  "active": false,
+  "nodes": [
+    {
+      "id": "ee791b10-27b5-5644-930d-d2f1b81a27ef",
+      "name": "Conferir decisões a cada minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0a26ad8d-f64b-56b9-aa0c-881b63ed4fbd",
+      "name": "Buscar decisões registradas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://api:8000/api/v1/interno/workflows/retomadas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Serviço de atendimento"
+        }
+      }
+    },
+    {
+      "id": "b61ab4a5-39c6-5759-beed-440808ceb532",
+      "name": "Separar decisões",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "eventos",
+        "options": {}
+      }
+    },
+    {
+      "id": "9fd03ba4-60e0-5011-b020-c3875eea20b3",
+      "name": "Retomar pela API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/api/v1/interno/workflows/retomadas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "evento_id",
+              "value": "={{ $json.evento_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Serviço de atendimento"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Conferir decisões a cada minuto": {
+      "main": [
+        [
+          {
+            "node": "Buscar decisões registradas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar decisões registradas": {
+      "main": [
+        [
+          {
+            "node": "Separar decisões",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar decisões": {
+      "main": [
+        [
+          {
+            "node": "Retomar pela API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}
