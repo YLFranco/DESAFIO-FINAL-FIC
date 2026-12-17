@@ -17,8 +17,10 @@ from .limites_workflow import FalhaTransitoria, LimitesWorkflow
 
 ATENDIMENTOS = "ia07_registrar_workflow"
 MINUTAS = "ia09_registrar_workflow"
+GERACAO_MINUTA = "gerar_minuta_gerencial"
+ETAPA_GERACAO_MINUTA = "gerar-minuta"
 FLUXOS = {ATENDIMENTOS: "atendimentos", MINUTAS: "minutas-gerenciais"}
-RECIBOS = {ATENDIMENTOS: ("ia07_atendimento", "evento"), MINUTAS: ("gerar_minuta_gerencial", "comando")}
+RECIBOS = {ATENDIMENTOS: ("ia07_atendimento", "evento"), MINUTAS: (GERACAO_MINUTA, "comando")}
 
 
 class Despacho(ModeloEstrito):
@@ -46,15 +48,61 @@ def buscar_registro(session, operacao, execucao_id: UUID):
     return row
 
 
-def recibo_gravado(session, row) -> dict | None:
+def _identidade_recibo(row):
     operacao, campo = RECIBOS[row.operacao]
     dados = row.resultado[campo].copy()
     chave = dados.pop("chave_idempotencia")
-    hash_dados = sha256(canonico(dados).encode()).hexdigest()
+    return operacao, chave, sha256(canonico(dados).encode()).hexdigest()
+
+
+def recibo_gravado(session, row) -> dict | None:
+    operacao, chave, hash_dados = _identidade_recibo(row)
     return session.scalar(select(Idempotencia.resultado).where(
         Idempotencia.titular_id == row.titular_id, Idempotencia.operacao == operacao,
         Idempotencia.chave == chave, Idempotencia.payload_sha256 == hash_dados,
     ))
+
+
+def _registros_da_minuta(titular_id, chave):
+    return select(Idempotencia).where(
+        Idempotencia.operacao == MINUTAS,
+        Idempotencia.titular_id == titular_id,
+        Idempotencia.resultado["comando"]["chave_idempotencia"].as_string() == chave,
+    ).order_by(Idempotencia.id)
+
+
+def conferir_chave_minuta(session, titular_id, comando) -> bool:
+    """Confere a entrada e indica se a geração já tem recibo para esta chave."""
+    dados = comando.copy()
+    chave = dados.pop("chave_idempotencia")
+    registro = session.scalar(select(Idempotencia).where(
+        Idempotencia.operacao == GERACAO_MINUTA,
+        Idempotencia.titular_id == titular_id,
+        Idempotencia.chave == chave,
+    ))
+    tem_recibo = registro is not None
+    if not tem_recibo:
+        registro = session.scalar(_registros_da_minuta(titular_id, chave).limit(1))
+        dados = comando
+    if registro is not None and registro.payload_sha256 != sha256(canonico(dados).encode()).hexdigest():
+        raise ConflitoPersistencia("Chave de reenvio ja usada com outro conteudo")
+    return tem_recibo
+
+
+def execucoes_da_minuta(session, relatorio_id, versao) -> tuple[str, ...]:
+    """Segue o recibo às referências de sessão com a mesma chave e entrada."""
+    recibo = session.scalars(select(Idempotencia).where(
+        Idempotencia.operacao == GERACAO_MINUTA,
+        Idempotencia.resultado["id"].as_string() == relatorio_id,
+        Idempotencia.resultado["versao"].as_integer() == versao,
+    )).one_or_none()
+    if recibo is None:
+        return ()
+    return tuple(
+        registro.resultado["execucao_id"]
+        for registro in session.scalars(_registros_da_minuta(recibo.titular_id, recibo.chave))
+        if _identidade_recibo(registro)[2] == recibo.payload_sha256
+    )
 
 
 def progresso(row) -> Despacho:

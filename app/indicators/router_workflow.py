@@ -16,7 +16,8 @@ from app.contracts.v1.models import IndicadoresV1
 from app.operational.auth import autenticar_em_sessao, autenticar_referencia_em_sessao, referencia_sessao
 from app.operational.dependencies import actor, database, token
 from app.operational.fila_workflows import (
-    MINUTAS, Despacho, buscar_registro, executar_registro, progresso, recibo_gravado, situacao_despacho,
+    MINUTAS, Despacho, buscar_registro, conferir_chave_minuta, executar_registro, progresso, recibo_gravado,
+    situacao_despacho,
 )
 from app.operational.limites_workflow import LimitesWorkflow
 from app.operational.router_workflow import conferir_servico
@@ -74,7 +75,10 @@ def executar_minuta(db, execucao_id, *, automatico=False):
         with db.session() as session:
             pessoa = conferir_sessao(session)
         with recusas_da_minuta():
-            minuta = gerar_minuta(db, pessoa, registro.comando, retrato=registro.retrato, conferir_sessao=conferir_sessao)
+            minuta = gerar_minuta(
+                db, pessoa, registro.comando, retrato=registro.retrato, conferir_sessao=conferir_sessao,
+                execucao_id=registro.execucao_id,
+            )
         return ReciboMinutaWorkflow(execucao_id=execucao_id, minuta=minuta)
 
 
@@ -87,6 +91,7 @@ def build_minuta_workflow_router():
         _chave_configurada(request)
         sessao = referencia_sessao(credencial)
         chave = sha256(f"{sessao}:{comando.chave_idempotencia}".encode()).hexdigest()
+        payload = comando.model_dump(mode="json")
 
         def gestor(session):
             pessoa = autenticar_em_sessao(session, credencial)
@@ -95,7 +100,9 @@ def build_minuta_workflow_router():
             return pessoa
 
         def registrar_referencia(session):
-            retrato = conferir_versao(session, gestor(session), comando)
+            pessoa = gestor(session)
+            tem_recibo = conferir_chave_minuta(session, pessoa.id, payload)
+            retrato = None if tem_recibo else conferir_versao(session, pessoa, comando)
             registro = RegistroMinuta(execucao_id=uuid4(), sessao=sessao, comando=comando, retrato=retrato)
             return registro.model_dump(mode="json"), False
 
@@ -103,7 +110,7 @@ def build_minuta_workflow_router():
             with db.session() as session:
                 pessoa = gestor(session)
             resultado = RepositorioOperacional(db)._idempotente(
-                pessoa.id, OPERACAO_REGISTRO, chave, comando.model_dump(mode="json"), registrar_referencia, preparar=gestor)
+                pessoa.id, OPERACAO_REGISTRO, chave, payload, registrar_referencia, preparar=gestor)
         response.headers["Cache-Control"] = "no-store"
         return ReferenciaMinuta(execucao_id=resultado.dados["execucao_id"])
 

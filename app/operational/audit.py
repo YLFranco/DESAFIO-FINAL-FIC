@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, Field, StringConstraints, field_validator, model_validator
-from sqlalchemy import event, select
+from sqlalchemy import and_, event, or_, select
 
 from app.contracts.v1.base import HashSHA256, ModeloEstrito, Protocolo, Versao
 from app.contracts.v1.enums import Perfil
@@ -19,6 +19,7 @@ from app.persistence.repository import (
     ConflitoPersistencia, PermissaoPersistencia, RegistroNaoEncontrado, agora, canonico,
 )
 from .audit_metadata import technical_reference
+from .fila_workflows import ETAPA_GERACAO_MINUTA, execucoes_da_minuta
 
 TIPO_EVENTO = "auditoria_etapa"
 AUDITORIA_TENTATIVA = "auditoria_tentativa_workflow"
@@ -119,6 +120,10 @@ class ResultadoEtapa:
     repetida: bool
 
 
+def _digest_entrada(entrada: EtapaEntrada) -> str:
+    return sha256(canonico(entrada.model_dump(mode="json")).encode("utf-8")).hexdigest()
+
+
 class ServicoAuditoria:
     def __init__(self, database):
         self.database = database
@@ -159,6 +164,17 @@ class ServicoAuditoria:
         session.flush()
         return row.id
 
+    def registrar_resultado_na_sessao(
+        self, session, entrada: EtapaEntrada, *, duracao_ms: int, resultado: Literal["concluida", "falha"],
+    ) -> None:
+        """Anexa a auditoria a uma operação que já administra a própria transação."""
+        self._contexto(session, entrada, exigir_relatorio=resultado == "concluida")
+        digest = _digest_entrada(entrada)
+        registros = self._eventos_etapa(session, entrada)
+        self._conferir(registros, digest)
+        if not any(registro.detalhes["resultado"] == "concluida" for registro in registros):
+            self._registrar(session, entrada, digest, duracao_ms, resultado)
+
     def _registrar_falha(self, entrada, digest, inicio):
         with self.database.transaction() as session:
             self._contexto(session, entrada, exigir_relatorio=False)
@@ -179,7 +195,7 @@ class ServicoAuditoria:
         no log. entrada_sha256 deve identificar a entrada real no chamador.
         """
         entrada = EtapaEntrada.model_validate(entrada.model_dump() if isinstance(entrada, EtapaEntrada) else entrada)
-        digest = sha256(canonico(entrada.model_dump(mode="json")).encode("utf-8")).hexdigest()
+        digest = _digest_entrada(entrada)
         inicio = monotonic()
         try:
             with self.database.transaction() as session:
@@ -250,15 +266,24 @@ class ServicoAuditoria:
             else:
                 if relatorio_versao is None:
                     raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
-                query = query.where(Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None),
-                                    Evento.detalhes["relatorio_id"].as_string() == relatorio_id,
-                                    Evento.detalhes["relatorio_versao"].as_integer() == relatorio_versao)
+                detalhes = Evento.detalhes
+                relatorio = detalhes["relatorio_id"].as_string() == relatorio_id
+                execucoes = execucoes_da_minuta(session, relatorio_id, relatorio_versao)
+                if execucoes:
+                    # A falha mantém a referência usada na tentativa. O recibo
+                    # associa essa tentativa à minuta produzida em outra sessão.
+                    falha_da_geracao = and_(
+                        detalhes["etapa"].as_string() == ETAPA_GERACAO_MINUTA,
+                        detalhes["resultado"].as_string() == "falha",
+                        detalhes["execucao_id"].as_string().in_(execucoes),
+                    )
+                    relatorio = or_(relatorio, falha_da_geracao)
+                escopo = (Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None), relatorio,
+                          detalhes["relatorio_versao"].as_integer() == relatorio_versao)
+                query = query.where(*escopo)
                 # Uma falha na geracao pode preceder a criacao do relatorio.
                 # Preserva consulta da referencia reservada quando ha evidencia.
-                existente = session.scalar(select(Evento.id).where(
-                    Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None),
-                    Evento.detalhes["relatorio_id"].as_string() == relatorio_id,
-                    Evento.detalhes["relatorio_versao"].as_integer() == relatorio_versao).limit(1))
+                existente = session.scalar(select(Evento.id).where(*escopo).limit(1))
                 if existente is None and session.get(VersaoGerencial, (relatorio_id, relatorio_versao)) is None:
                     raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
             modelos = {TIPO_EVENTO: DetalhesAuditoria, AUDITORIA_TENTATIVA: DetalhesTentativaWorkflow}
