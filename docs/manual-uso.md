@@ -56,6 +56,10 @@ O limite é de 10 MB por arquivo. Os originais de teste estão em [tests/qa01/or
 4. Na mesma sessão, abra **Assistente virtual** e pergunte “Qual o andamento do protocolo LAB-EDU-0001?”. O chat mostra a pendência atualizada. Para testar uma orientação com fonte, escolha o acervo **QA-C13** e pergunte “Qual é o valor de QA-COR em 2027?”.
 5. Para verificar a separação entre cidadãos, abra outra sessão como **Cidadão B (fictício)**. Seu protocolo é `LAB-EDU-0002`. A consulta do protocolo de A no assistente recebe a mensagem **Não encontrei entre as suas solicitações**.
 
+### Consultar uma orientação geral
+
+Na sessão autenticada, abra **Assistente virtual**, selecione o **Serviço para orientação geral** e escreva a dúvida sobre o ciclo de 2027 sem incluir dados pessoais. Confira o documento, a versão e a página ou trecho das respostas fundamentadas. Quando faltar uma fonte ou houver divergência entre fontes, a tela indica a necessidade de análise humana. Em caso de falha de conexão, **Tentar novamente** reenvia a pergunta.
+
 ## Revisor individual
 
 1. Entre como **Revisor de teste (fictício)** e abra **Fila de revisão individual**. Selecione `LAB-EDU-0001 (QA-PROT-A)`.

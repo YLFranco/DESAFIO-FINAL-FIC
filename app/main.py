@@ -30,6 +30,7 @@ from app.indicators.router import build_indicators_router
 from app.indicators.router_workflow import build_minuta_workflow_router
 from app.operational.router_audit import build_audit_router
 from app.operational.router_despacho import build_despacho_router
+from app.operational.router_orientacao import build_orientacao_router
 from app.operational.router_workflow import build_workflow_router
 
 
@@ -118,6 +119,7 @@ def create_app(settings: Settings | None = None, *, conector_rag=None) -> FastAP
     instance.include_router(build_audit_router(actor, database))
     instance.include_router(build_workflow_router(conector_rag or acervo))
     instance.include_router(build_despacho_router(conector_rag or acervo))
+    instance.include_router(build_orientacao_router(conector_rag or acervo))
 
     def openapi_with_contracts():
         if instance.openapi_schema is None:

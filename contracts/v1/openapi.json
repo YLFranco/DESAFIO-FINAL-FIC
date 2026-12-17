@@ -1599,6 +1599,41 @@
         "title": "PendenciaRevisao",
         "type": "object"
       },
+      "PerguntaRAG": {
+        "additionalProperties": false,
+        "description": "Pergunta de orientação geral. Não leva protocolo, anexo nem identidade.",
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "pergunta": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Pergunta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pergunta",
+          "categoria",
+          "ano_letivo"
+        ],
+        "title": "PerguntaRAG",
+        "type": "object"
+      },
       "ProtocoloCidadao": {
         "additionalProperties": false,
         "properties": {
@@ -2841,6 +2876,47 @@
         ]
       }
     },
+    "/api/v1/assistente/orientacoes": {
+      "post": {
+        "operationId": "orientar_api_v1_assistente_orientacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerguntaRAG"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaRAGV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Orientar",
+        "tags": [
+          "Assistente virtual"
+        ]
+      }
+    },
     "/api/v1/auditoria/relatorios/{relatorio_id}/{versao}": {
       "get": {
         "operationId": "gerencial_api_v1_auditoria_relatorios__relatorio_id___versao__get",
@@ -3741,6 +3817,52 @@
         "summary": "Executar",
         "tags": [
           "Minuta gerencial por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/orientacoes": {
+      "post": {
+        "operationId": "orientar_por_workflow_api_v1_interno_workflows_orientacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerguntaRAG"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaRAGV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Orientar Por Workflow",
+        "tags": [
+          "Assistente virtual"
         ]
       }
     },

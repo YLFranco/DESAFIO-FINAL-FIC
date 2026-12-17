@@ -7,8 +7,7 @@ Duas finalidades separadas:
   autorizar o titular no servidor (#8), limitados ao que ja foi liberado.
 
 A consulta de protocolo usa o acompanhamento da UI03 na sessão autenticada. A orientação
-geral aguarda a rota pública do RAG pelo n8n. O modo local usa os casos fictícios da
-QA01 (QA-C12 a QA-C15).
+geral consulta o acervo pelo n8n. O modo local usa os casos fictícios da QA01 (QA-C12 a QA-C15).
 """
 
 from __future__ import annotations
@@ -19,12 +18,12 @@ from typing import Literal, MutableMapping, Protocol
 import unicodedata
 
 from app.contracts.v1 import FonteV1, RespostaRAGV1
-from app.contracts.v1.enums import EstadoFonte, Situacao
+from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Categoria, Situacao
+from app.contracts.v1.rag_publico import validar_rag
 from ui import acompanhamento as acp
 from ui.conexao import ClienteAPI
 from ui.solicitacao import ROTULO_CATEGORIA
 
-ANO_LETIVO_ATIVO = 2027  # D05
 FICTICIO = "DADO FICTÍCIO — SEM VALIDADE."
 
 Tipo = Literal["orientacao", "protocolo", "esclarecimento", "fora_do_escopo", "falha"]
@@ -174,29 +173,28 @@ def responder_classificacao(classificacao: Classificacao) -> Resposta | None:
 # --- Integracao ---------------------------------------------------------------------------
 
 class AssistenteIndisponivel(Exception):
-    """A rota do RAG/n8n ou da consulta autorizada ainda nao existe."""
+    """A operação precisa de uma sessão ou do recorte da orientação."""
 
 
 class Assistente(Protocol):
-    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
-        """Orientacao geral: nao recebe a identidade do usuario."""
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
+        """Consulta geral com o serviço da pergunta e sem dados de protocolo."""
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         """Somente protocolos que o servidor autorizar para o usuario, com dados liberados."""
 
 
 class AssistentePendente:
-    """Ponto de integracao: confere a conexao e informa a rota pendente."""
+    """Informa que o cidadão precisa de uma sessão autenticada."""
 
     def __init__(self, cliente: ClienteAPI):
         self.cliente = cliente
 
-    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
         self.cliente.estado()
-        raise AssistenteIndisponivel(
-            "A API está disponível, mas o assistente ainda não está ligado ao RAG (Issue #16) "
-            "nem ao workflow do n8n (Issue #18). Nenhuma resposta foi gerada."
-        )
+        raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para pedir orientação geral.")
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         self.cliente.estado()
@@ -207,6 +205,18 @@ class AssistenteAPI(AssistentePendente):
     def __init__(self, cliente: ClienteAPI, consulta: acp.ConsultaAPI):
         super().__init__(cliente)
         self._consulta = consulta
+
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
+        if categoria is None:
+            raise AssistenteIndisponivel("Selecione o serviço escolar da pergunta e tente novamente.")
+        ano = classificacao.anos[0] if classificacao.anos else ANO_LETIVO_ATIVO
+        dados = self.cliente.enviar_json(
+            "/api/v1/assistente/orientacoes",
+            {"pergunta": pergunta, "categoria": categoria, "ano_letivo": ano},
+            token=self._consulta.sessao.token, status_esperado=200,
+        )
+        return validar_rag(dados)
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         pedidos = acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)
@@ -222,17 +232,6 @@ class AssistenteAPI(AssistentePendente):
                     continue
                 detalhes.append(resumir_protocolo(confirmado, ficticio=False))
         return detalhes
-
-
-def validar_rag(resposta: object) -> RespostaRAGV1:
-    """Valida a resposta publica, inclusive fontes de conflitos destinados ao cidadao."""
-    dados = resposta.model_dump() if isinstance(resposta, RespostaRAGV1) else resposta
-    rag = RespostaRAGV1.model_validate(dados)
-    # O contrato interno permite fontes ainda nao autorizadas em conflitos.
-    # Rejeitar tudo: o proprio texto pode reproduzir o conteudo dessas fontes.
-    if any(fonte.estado != EstadoFonte.APROVADO for fonte in rag.fontes):
-        raise ValueError("A resposta contem fonte nao autorizada para exibicao ao cidadao.")
-    return rag
 
 
 def montar_resposta_rag(rag: RespostaRAGV1) -> Resposta:
@@ -282,7 +281,8 @@ class SimulacaoAssistente:
         self.cenario = cenario
         self._consulta = consulta if consulta is not None else acp.SimulacaoLocal()
 
-    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
         marcadores = set(classificacao.marcadores)
         anos = set(classificacao.anos)
         if marcadores == {"QA-COR"} and anos <= {ANO_LETIVO_ATIVO}:
@@ -342,6 +342,7 @@ class Mensagem:
     texto: str
     resposta: Resposta | None = None
     simulacao: bool = False
+    categoria: Categoria | None = None
 
 
 @dataclass

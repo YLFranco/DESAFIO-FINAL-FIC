@@ -1,6 +1,7 @@
 """Integração local do Dashboard e do despachante com HTTP, sessões e SQLite reais."""
 
 from datetime import date, timedelta
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import UUID
 
+import httpx
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
@@ -59,9 +61,9 @@ class AmbienteWorkflows:
             self.assertEqual(200, status)
             self.tokens[id_] = dados["access_token"]
 
-    def iniciar_api(self, *, conector_rag=None):
+    def iniciar_api(self, *, conector_rag=None, **configuracao):
         app = create_app(Settings(database_path=self.db.path, private_path=self.pasta / "privado",
-                                  index_path=self.pasta / "indice", n8n_chave_api=self.chave_api),
+                                  index_path=self.pasta / "indice", n8n_chave_api=self.chave_api, **configuracao),
                          conector_rag=conector_rag)
         self.servidor = unittest.TestCase()
         self.addCleanup(self.servidor.doCleanups)
@@ -171,6 +173,80 @@ class AmbienteWorkflows:
         with self.db.session() as session:
             for tabela, quantidade in ((VersaoGerencial, 1), (RevisaoGerencial, 0), (EntregaGerencial, 0)):
                 self.assertEqual(quantidade, session.scalar(select(func.count()).select_from(tabela)))
+
+
+class OrientacaoHTTPTests(AmbienteWorkflows, unittest.TestCase):
+    rota = "/assistente/orientacoes"
+    pergunta = {"pergunta": "Qual o marcador QA-COR?", "categoria": "SED10", "ano_letivo": 2027}
+
+    def preparar_webhook(self, responder):
+        self.servidor.doCleanups()
+        self.chave_evento = token_urlsafe(32)
+        self.iniciar_api(n8n_orientacao_url="http://n8n:5678/webhook/eduorienta/orientacoes",
+                         n8n_chave_evento=self.chave_evento)
+        transporte = httpx.MockTransport(responder)
+        self.enterContext(patch("app.operational.router_orientacao.httpx.AsyncClient",
+                                partial(httpx.AsyncClient, transport=transporte)))
+
+    @staticmethod
+    def exemplo():
+        return json.loads((ROOT / "app" / "examples" / "v1" / "resposta_rag.json").read_text(encoding="utf-8"))
+
+    def test_encaminha_somente_pergunta_e_recorte_e_exige_sessao_de_cidadao(self):
+        enviados = []
+
+        def webhook(pedido):
+            enviados.append(pedido)
+            return httpx.Response(200, json=self.exemplo())
+
+        self.preparar_webhook(webhook)
+        self.assertEqual(401, self.api(self.rota, self.pergunta)[0])
+        self.assertEqual(403, self.api(self.rota, self.pergunta, ator="G")[0])
+        self.assertEqual(403, self.api("/interno/workflows/orientacoes", self.pergunta, ator="A")[0])
+        self.assertEqual(422, self.api(self.rota, {**self.pergunta, "usuario_id": "B"}, ator="A")[0])
+        status, resposta = self.api(self.rota, self.pergunta, ator="A")
+        self.assertEqual(200, status)
+        self.assertEqual(self.exemplo(), resposta)
+        [pedido] = enviados
+        self.assertEqual(self.pergunta, json.loads(pedido.content))
+        self.assertNotIn("Authorization", pedido.headers)
+        self.assertEqual(self.chave_evento, pedido.headers["X-EduOrienta-Evento"])
+
+    def test_preserva_abstencao_sem_encaminhar_ciclo_historico_ou_dado_individual(self):
+        self.preparar_webhook(lambda pedido: self.fail("O workflow recebeu pergunta fora do recorte."))
+        entradas = [
+            {**self.pergunta, "pergunta": "Qual é a situação do QA-PROT-A?"},
+            {**self.pergunta, "ano_letivo": 2026},
+        ]
+        for entrada in entradas:
+            with self.subTest(entrada=entrada):
+                status, resposta = self.api(self.rota, entrada, ator="A")
+                self.assertEqual(200, status)
+                self.assertEqual("sem_evidencia", resposta["resultado"])
+                self.assertEqual([], resposta["fontes"])
+                self.assertTrue(resposta["requer_revisao"])
+
+    def test_recusa_resposta_com_fonte_restrita_ou_ciclo_divergente(self):
+        resposta = self.exemplo()
+        self.preparar_webhook(lambda pedido: httpx.Response(200, json=resposta))
+        resposta.update(resultado="conflito", requer_revisao=True, texto="TRECHO RESTRITO FICTÍCIO")
+        resposta["fontes"][0]["estado"] = "RESTRITO"
+        status, erro = self.api(self.rota, self.pergunta, ator="A")
+        self.assertEqual(503, status)
+        self.assertNotIn(resposta["texto"], json.dumps(erro))
+        resposta["fontes"][0].update(estado="APROVADO", ano_letivo=2026)
+        resposta["ano_letivo"] = 2026
+        self.assertEqual(503, self.api(self.rota, self.pergunta, ator="A")[0])
+
+    def test_falha_webhook_tem_mensagem_compreensivel(self):
+        def webhook(pedido):
+            raise httpx.ReadTimeout("Falha fictícia", request=pedido)
+
+        self.preparar_webhook(webhook)
+        status, erro = self.api(self.rota, self.pergunta, ator="A")
+        self.assertEqual(503, status)
+        self.assertEqual("FONTE_INDISPONIVEL", erro["codigo"])
+        self.assertIn("Tente novamente", erro["mensagem"])
 
 
 class CompatibilidadeWorkflowsTests(AmbienteWorkflows, unittest.TestCase):

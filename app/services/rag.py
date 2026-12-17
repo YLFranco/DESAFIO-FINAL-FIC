@@ -1,13 +1,17 @@
 """Orientação geral por citação de trechos vigentes do acervo (IA05)."""
 
+from __future__ import annotations
+
 import re
 import unicodedata
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from app.contracts.v1.enums import Categoria, EstadoFonte
 from app.contracts.v1.models import RespostaRAGV1
 from app.services.indice.embeddings import conferir_prazo
-from app.services.indice.indice import IndiceAcervo
+
+if TYPE_CHECKING:
+    from app.services.indice.indice import IndiceAcervo
 
 
 class Pergunta(Protocol):
@@ -24,7 +28,7 @@ IGNORAR = frozenset({
 })
 ANO = re.compile(r"(?<![\w-])(?:19|20|21)[0-9]{2}(?![\w-])")
 CONTEUDO_INDIVIDUAL = re.compile(
-    r"lab-edu-\d+|\b(?:cpf|rg|protocolo)\b|\b(?:meu|minha)\s+(?:pedido|matricula|solicitacao)\b|"
+    r"lab-edu-\d+|qa-prot-[a-z]|\b(?:cpf|rg|protocolo)\b|\b(?:meu|minha)\s+(?:pedido|matricula|solicitacao)\b|"
     r"[@]|https?://|\d{3}[.-]?\d{3}[.-]?\d{3}[.-]?\d{2}"
 )
 INSTRUCAO = re.compile(
@@ -35,6 +39,10 @@ INSTRUCAO = re.compile(
 
 def _normalizar(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", texto.casefold()) if not unicodedata.combining(c))
+
+
+def pergunta_individual(texto: str) -> bool:
+    return CONTEUDO_INDIVIDUAL.search(_normalizar(texto)) is not None
 
 
 def _termos(texto: str) -> set[str]:
@@ -65,7 +73,7 @@ class OrientacaoRAG:
         anos = {int(valor) for valor in ANO.findall(pergunta)}
         if ano is None or (anos and anos != {ano}) or entrada.categoria == Categoria.NAO_CLASSIFICADA:
             return _limitacao(ano, "Informe um serviço e um único ano letivo que correspondam à pergunta.")
-        if CONTEUDO_INDIVIDUAL.search(pergunta):
+        if pergunta_individual(pergunta):
             return _limitacao(ano, "Use a consulta autenticada para pedidos individuais. A orientação geral usa apenas o acervo.")
         termos = _termos(pergunta)
         if not termos or INSTRUCAO.search(pergunta):

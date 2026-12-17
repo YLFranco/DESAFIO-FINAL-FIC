@@ -18,14 +18,12 @@ import zipfile
 from pydantic import SecretStr, ValidationError
 
 from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
-from app.contracts.v1.enums import Categoria, FormatoEntrada, Vinculo
+from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Categoria, FormatoEntrada, Vinculo
 from ui.conexao import ClienteAPI, FalhaConexao
 
 # Limite acordado no prototipo (prototipo/app.js, etapa Documentos): 10 MB por arquivo.
 LIMITE_MB = 10
 LIMITE_BYTES = LIMITE_MB * 1024 * 1024
-# D05: 2027 e o unico ciclo ativo no MVP.
-ANO_LETIVO_ATIVO = 2027
 CATEGORIAS_COM_ANO = {Categoria.SED01, Categoria.SED02, Categoria.SED03, Categoria.SED10}
 
 ROTULO_CATEGORIA = {

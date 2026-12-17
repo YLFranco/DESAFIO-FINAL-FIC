@@ -208,10 +208,10 @@ class IntegracaoTests(unittest.TestCase):
         self.assertIs(assistente._consulta, estado[acp.CHAVE_SIMULACAO])
         self.assertIs(acp.criar_consulta(local, PERFIS_DEMO[0], estado), estado[acp.CHAVE_SIMULACAO])
 
-    def test_fluxo_real_pendente_confere_conexao_e_nao_gera_resposta(self):
+    def test_fluxo_sem_sessao_confere_conexao_e_nao_gera_resposta(self):
         cliente = mock.Mock()
         pendente = regras.AssistentePendente(cliente)
-        with self.assertRaisesRegex(regras.AssistenteIndisponivel, "Issue #16"):
+        with self.assertRaisesRegex(regras.AssistenteIndisponivel, "sessão válida de cidadão"):
             pendente.orientar(PERGUNTA_COR, regras.classificar(PERGUNTA_COR))
         with self.assertRaisesRegex(regras.AssistenteIndisponivel, "sessão válida de cidadão"):
             pendente.consultar_protocolos("CID-API-1", ())
@@ -343,11 +343,11 @@ class TelaAssistenteTests(unittest.TestCase):
         self.assertIn("QA-COR é ALFA", self.textos(app.markdown))
         self.assertEqual(self.textos(app.markdown).count(PERGUNTA_COR), 1)
 
-    def test_fluxo_real_pendente_informa_issues(self):
+    def test_fluxo_sem_sessao_pede_login(self):
         cliente = mock.Mock()
         with mock.patch.object(regras, "criar_assistente", return_value=regras.AssistentePendente(cliente)):
             app = self.perguntar(self.abrir(USUARIO_API), PERGUNTA_COR)
-            self.assertIn("Issue #16", self.textos(app.error))
+            self.assertIn("sessão válida de cidadão", self.textos(app.error))
             app = self.perguntar(app, "Qual o andamento do protocolo LAB-EDU-0001?")
         self.assertIn("sessão válida de cidadão", self.textos(app.error))
         self.assertEqual(len(app.warning), 0, "sem perfil fictício, a tela não se apresenta como simulação")

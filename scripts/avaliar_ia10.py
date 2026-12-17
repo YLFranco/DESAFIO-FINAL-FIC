@@ -26,7 +26,7 @@ CASOS = (
     ("Retomada humana", "tests.test_ia08_retomada", "Conferência da decisão persistida e saída da fila em divergência"),
     ("Minuta HTTP", "tests.test_ia09_workflow", "Versão e autenticação antes de registrar e gerar a minuta"),
     ("Dashboard e despachante HTTP", "tests.test_compat_workflows",
-     "Prévia congelada, andamento, complemento e recuperação de interrupção"),
+     "Prévia congelada, andamento, complemento, orientação geral e recuperação de interrupção"),
     ("Integração do índice com o atendimento", "tests.ia10_integracao", "Fora de escopo e isolamento QA-C16"),
 )
 
