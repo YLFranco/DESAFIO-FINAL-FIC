@@ -11,6 +11,7 @@ from unittest import mock
 from pydantic import ValidationError
 
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil
+from app.contracts.v1.portal_seduc import PublicacaoSeduc, RespostaPortalSeducV1, URL_EDITAIS_SEDUC
 from tests import test_api06
 from tests import test_ui03 as ui03
 from ui import acompanhamento as acp
@@ -43,6 +44,8 @@ class ClassificacaoTests(unittest.TestCase):
             "Qual o andamento do protocolo LAB-EDU-0001?": "protocolo",
             "Como está a minha solicitação?": "protocolo",
             "Qual a situação do QA-PROT-A?": "protocolo",
+            "Saiu algum edital novo da SEDUC?": "editais",
+            "Qual o edital para o meu protocolo LAB-EDU-0001?": "ambigua",
             "No protocolo LAB-EDU-0001, qual é o valor de QA-COR?": "ambigua",
             "Qual o valor de QA-COR em 2026 e em 2027?": "ambigua",
             "Compare QA-COR e QA-SEM-FONTE no ciclo 2027": "ambigua",
@@ -284,6 +287,47 @@ class TelaAssistenteTests(unittest.TestCase):
         self.assertEqual(app.title[0].value, "Assistente virtual")
         self.assertIn("assistente virtual automatizado", self.textos(app.markdown))
         self.assertIn("Simulação local", self.textos(app.warning))
+
+    def test_editais_e_busca_complementar_mostram_a_fonte_externa(self):
+        titulo = "Edital fictício **original**"
+        publicacao = PublicacaoSeduc(
+            titulo=titulo, link="/documents/d/seduc/edital-ficticio", data_listagem="2026-12-17",
+        )
+        portal = RespostaPortalSeducV1(consultado_em="2026-12-17T21:00:00Z", publicacoes=[publicacao])
+        pergunta_geral = "Quais documentos preciso para a matrícula de 2027?"
+        for pergunta, complementar in [("Saiu algum edital?", False), (pergunta_geral, True)]:
+            with self.subTest(complementar=complementar):
+                falso = mock.Mock()
+                falso.consultar_editais.return_value = portal
+                falso.orientar.return_value = orientar(pergunta_geral)
+                with mock.patch.object(regras, "criar_assistente", return_value=falso):
+                    app = self.perguntar(self.abrir(USUARIO_API), pergunta)
+                    app = self.perguntar(app, pergunta)
+                self.assertFalse(app.exception)
+                self.assertEqual(falso.consultar_editais.call_count, 2)
+                self.assertEqual(falso.orientar.call_count, 2 if complementar else 0)
+                self.assertIn("Consulta externa ao acervo cadastrado", self.textos(app.info))
+                self.assertIn("Portal oficial da SEDUC-MT", self.textos(app.info))
+                self.assertIn("17/12/2026", self.textos(app.caption))
+                self.assertIn(titulo, self.textos(app.text))
+                self.assertIn(URL_EDITAIS_SEDUC, [item.proto.url for item in app.get("link_button")])
+                self.assertIn(publicacao.link, [item.proto.url for item in app.get("link_button")])
+
+    def test_fonte_cadastrada_conflito_e_protocolo_preservam_o_fluxo(self):
+        falso = mock.Mock()
+        falso.orientar.side_effect = [
+            orientar(PERGUNTA_COR_DOCUMENTOS),
+            orientar(PERGUNTA_COR_DOCUMENTOS, "QA-C14"),
+        ]
+        falso.consultar_protocolos.return_value = []
+        with mock.patch.object(regras, "criar_assistente", return_value=falso):
+            app = self.perguntar(self.abrir(USUARIO_API), PERGUNTA_COR_DOCUMENTOS)
+            app = self.perguntar(app, PERGUNTA_COR_DOCUMENTOS)
+            app = self.perguntar(app, "Qual o andamento do protocolo LAB-EDU-0001?")
+        self.assertFalse(app.exception)
+        falso.consultar_editais.assert_not_called()
+        self.assertEqual(falso.orientar.call_count, 2)
+        falso.consultar_protocolos.assert_called_once()
 
     def test_resposta_com_fonte_mostra_documento_e_trecho(self):
         app = self.perguntar(self.abrir(), PERGUNTA_COR)

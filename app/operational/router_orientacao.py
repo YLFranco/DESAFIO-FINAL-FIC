@@ -10,7 +10,9 @@ from app.agente.contratos import ConectorRAG, PerguntaRAG
 from app.agente.ferramentas import Recusa
 from app.contracts.v1.enums import ANO_LETIVO_ATIVO, ErroCodigo, Perfil
 from app.contracts.v1.models import RespostaRAGV1
+from app.contracts.v1.portal_seduc import PerguntaPortalSeduc, RespostaPortalSeducV1
 from app.contracts.v1.rag_publico import validar_rag
+from app.services.portal_seduc import PortalSeduc
 from app.services.rag import pergunta_individual
 from .dependencies import actor
 from .router_workflow import conferir_servico
@@ -44,16 +46,21 @@ def _limite_orientacao(entrada: PerguntaRAG) -> RespostaRAGV1 | None:
                          fontes=[], requer_revisao=True)
 
 
+def _exigir_cidadao(pessoa) -> None:
+    if Perfil.CIDADAO not in pessoa.perfis:
+        raise HTTPException(403, detail={
+            "codigo": ErroCodigo.VALIDACAO_CONTRATO,
+            "mensagem": "A orientação do assistente está disponível no perfil de cidadão.",
+        })
+
+
 def build_orientacao_router(conector: ConectorRAG) -> APIRouter:
     router = APIRouter(tags=["Assistente virtual"])
+    portal_seduc = PortalSeduc()
 
     @router.post(ROTA_ORIENTACAO, response_model=RespostaRAGV1)
     async def orientar(entrada: PerguntaRAG, request: Request, pessoa=Depends(actor)):
-        if Perfil.CIDADAO not in pessoa.perfis:
-            raise HTTPException(403, detail={
-                "codigo": ErroCodigo.VALIDACAO_CONTRATO,
-                "mensagem": "A orientação do assistente está disponível no perfil de cidadão.",
-            })
+        _exigir_cidadao(pessoa)
         limite = _limite_orientacao(entrada)
         if limite is not None:
             return limite
@@ -74,6 +81,16 @@ def build_orientacao_router(conector: ConectorRAG) -> APIRouter:
             raise _indisponivel("O serviço de orientação geral está indisponível. Tente novamente em instantes.") from None
         except ValueError:
             raise _indisponivel("A resposta do acervo não pôde ser conferida.") from None
+
+    @router.post("/api/v1/assistente/editais", response_model=RespostaPortalSeducV1)
+    async def consultar_editais(entrada: PerguntaPortalSeduc, pessoa=Depends(actor)):
+        _exigir_cidadao(pessoa)
+        if pergunta_individual(entrada.pergunta):
+            raise HTTPException(422, detail={
+                "codigo": ErroCodigo.VALIDACAO_CONTRATO,
+                "mensagem": "Envie uma pergunta geral sobre editais, sem dados pessoais ou de protocolo.",
+            })
+        return await portal_seduc.consultar(entrada.pergunta)
 
     @router.post("/api/v1/interno/workflows/orientacoes", response_model=RespostaRAGV1,
                  dependencies=[Depends(conferir_servico)])

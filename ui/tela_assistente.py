@@ -1,9 +1,12 @@
 """UI04 (#21): tela Assistente virtual da area do cidadao."""
 
+from zoneinfo import ZoneInfo
+
 import streamlit as st
 from pydantic import ValidationError
 
-from app.contracts.v1.enums import Situacao
+from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Situacao
+from app.contracts.v1.portal_seduc import RespostaPortalSeducV1
 from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
@@ -18,7 +21,8 @@ def em_simulacao(config, usuario) -> bool:
 
 def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
     classificacao = regras.classificar(pergunta)
-    resposta = regras.responder_classificacao(classificacao, simulacao=em_simulacao(config, usuario))
+    simulacao = em_simulacao(config, usuario)
+    resposta = regras.responder_classificacao(classificacao, simulacao=simulacao)
     if resposta is not None:
         return resposta
     # A consulta de protocolo reaproveita a sessão de acompanhamento da UI03.
@@ -30,8 +34,17 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
             # Consulta de protocolo: identidade da sessao; o servidor decide o que pode ser mostrado.
             itens = assistente.consultar_protocolos(usuario.id, classificacao.protocolos)
             return regras.montar_resposta_protocolos(itens, classificacao.protocolos)
-        rag = assistente.orientar(pergunta, classificacao)
-        return regras.montar_resposta_rag(regras.validar_rag(rag))
+        if classificacao.tipo == "editais":
+            return regras.montar_resposta_editais(assistente.consultar_editais(pergunta))
+        rag = regras.validar_rag(assistente.orientar(pergunta, classificacao))
+        portal = None
+        if not simulacao and rag.resultado == "sem_evidencia" and rag.ano_letivo == ANO_LETIVO_ATIVO:
+            try:
+                portal = assistente.consultar_editais(pergunta)
+            except (regras.AssistenteIndisponivel, FalhaConexao, ValidationError):
+                # A consulta complementar não substitui a resposta de ausência de evidência.
+                pass
+        return regras.montar_resposta_rag(rag, portal)
     except regras.AssistenteIndisponivel as aviso:
         return regras.Resposta("falha", str(aviso))
     except acp.AcessoNegado:
@@ -76,6 +89,24 @@ def mostrar_fontes(fontes) -> None:
     st.markdown("**Fontes consultadas**\n\n" + "\n".join(linhas))
 
 
+def mostrar_portal(portal: RespostaPortalSeducV1, *, complementar: bool) -> None:
+    aviso = "Consulta externa ao acervo cadastrado · Portal oficial da SEDUC-MT"
+    if portal.consultado_em is None:
+        st.warning(aviso + "\n\nO portal de Editais está indisponível para consulta automática.")
+    else:
+        data_consulta = portal.consultado_em.astimezone(ZoneInfo("America/Cuiaba")).strftime("%d/%m/%Y às %H:%M")
+        motivo = "O acervo não trouxe evidência para esta pergunta. " if complementar else ""
+        st.info(f"{aviso}\n\n{motivo}Página de Editais consultada em {data_consulta} (horário de Cuiabá).")
+        if not portal.publicacoes and complementar:
+            st.text("Nenhuma publicação correspondente na página consultada.")
+        for numero, item in enumerate(portal.publicacoes, 1):
+            st.text(item.titulo)
+            if item.data_listagem:
+                st.caption(f"Data na listagem da SEDUC-MT · {item.data_listagem:%d/%m/%Y}")
+            st.link_button(f"Abrir publicação original {numero}", item.link)
+    st.link_button("Ver página oficial de Editais da SEDUC-MT", portal.fonte)
+
+
 def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
     if mensagem.papel == "user":
         with st.chat_message("user"):
@@ -92,6 +123,8 @@ def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
             mostrar_protocolo(item)
         if resposta.fontes:
             mostrar_fontes(resposta.fontes)
+        if resposta.portal is not None:
+            mostrar_portal(resposta.portal, complementar=resposta.rag is not None)
         if resposta.requer_revisao:
             nota = " Na simulação, nada foi encaminhado." if mensagem.simulacao else ""
             st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")
@@ -118,6 +151,7 @@ def pagina_assistente() -> None:
     st.markdown(
         "- **Orientação geral:** escreva sua dúvida sobre um serviço escolar. O assistente identifica "
         "o assunto e consulta as fontes do acervo, sem usar dados da sua conta.\n"
+        "- **Editais:** consulte publicações oficiais da SEDUC-MT com link para o documento original.\n"
         "- **Consulta de protocolo:** situação e pendências das suas solicitações, por exemplo "
         "“Qual o andamento do protocolo LAB-EDU-0001?”."
     )

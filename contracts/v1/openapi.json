@@ -1599,6 +1599,22 @@
         "title": "PendenciaRevisao",
         "type": "object"
       },
+      "PerguntaPortalSeduc": {
+        "additionalProperties": false,
+        "properties": {
+          "pergunta": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Pergunta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pergunta"
+        ],
+        "title": "PerguntaPortalSeduc",
+        "type": "object"
+      },
       "PerguntaRAG": {
         "additionalProperties": false,
         "description": "Pergunta de orientação geral. Não leva protocolo, anexo nem identidade.",
@@ -1679,6 +1695,39 @@
           "pendencias"
         ],
         "title": "ProtocoloCidadao",
+        "type": "object"
+      },
+      "PublicacaoSeduc": {
+        "additionalProperties": false,
+        "properties": {
+          "data_listagem": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Listagem"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "titulo": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Titulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titulo",
+          "link"
+        ],
+        "title": "PublicacaoSeduc",
         "type": "object"
       },
       "ReciboMinuta": {
@@ -1992,6 +2041,49 @@
           "revisao"
         ],
         "title": "RelatorioGerencialV1",
+        "type": "object"
+      },
+      "RespostaPortalSeducV1": {
+        "additionalProperties": false,
+        "properties": {
+          "consultado_em": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consultado Em"
+          },
+          "fonte": {
+            "const": "https://www3.seduc.mt.gov.br/editais",
+            "default": "https://www3.seduc.mt.gov.br/editais",
+            "title": "Fonte",
+            "type": "string"
+          },
+          "publicacoes": {
+            "items": {
+              "$ref": "#/components/schemas/PublicacaoSeduc"
+            },
+            "maxItems": 3,
+            "title": "Publicacoes",
+            "type": "array"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consultado_em",
+          "publicacoes"
+        ],
+        "title": "RespostaPortalSeducV1",
         "type": "object"
       },
       "RespostaPublicaV1": {
@@ -2873,6 +2965,47 @@
         "summary": "Baixar Anexo",
         "tags": [
           "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/assistente/editais": {
+      "post": {
+        "operationId": "consultar_editais_api_v1_assistente_editais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerguntaPortalSeduc"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaPortalSeducV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consultar Editais",
+        "tags": [
+          "Assistente virtual"
         ]
       }
     },

@@ -1,8 +1,9 @@
 """UI04 (#21): regras do Assistente virtual, sem dependencia do Streamlit.
 
-Duas finalidades separadas:
+Finalidades da conversa:
 - orientacao geral: resposta do RAG (#16, via workflow n8n #18) no contrato RespostaRAGV1,
   sem nenhum dado pessoal;
+- editais: consulta pública ao portal oficial da SEDUC-MT, com origem própria;
 - consulta de protocolo: dados da conta, que no fluxo real so a API devolve depois de
   autorizar o titular no servidor (#8), limitados ao que ja foi liberado.
 
@@ -19,6 +20,7 @@ import unicodedata
 
 from app.contracts.v1 import FonteV1, RespostaRAGV1
 from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Categoria, Situacao
+from app.contracts.v1.portal_seduc import RespostaPortalSeducV1
 from app.contracts.v1.rag_publico import validar_rag
 from ui import acompanhamento as acp
 from ui.conexao import ClienteAPI
@@ -26,10 +28,11 @@ from ui.solicitacao import ROTULO_CATEGORIA
 
 FICTICIO = "DADO FICTÍCIO — SEM VALIDADE."
 
-Tipo = Literal["orientacao", "protocolo", "esclarecimento", "fora_do_escopo", "falha"]
+Tipo = Literal["orientacao", "editais", "protocolo", "esclarecimento", "fora_do_escopo", "falha"]
 
 ROTULO_TIPO = {
     "orientacao": "Orientação geral",
+    "editais": "Editais da SEDUC-MT",
     "protocolo": "Consulta de protocolo · dados da sua conta",
     "esclarecimento": "Pedido de esclarecimento",
     "fora_do_escopo": "Fora do escopo",
@@ -80,6 +83,7 @@ class Resposta:
     texto: str
     rag: RespostaRAGV1 | None = None
     protocolos: tuple[ProtocoloResumo, ...] = ()
+    portal: RespostaPortalSeducV1 | None = None
 
     @property
     def fontes(self) -> list[FonteV1]:
@@ -107,6 +111,7 @@ PALAVRAS_ESCOLARES = re.compile(
     r"\b(matricul|transferenc|rematricul|renovac|historico|certificad|declarac|escola|escolar|eja|"
     r"educacao especial|documento|ano letivo|vaga|estudante|aluno|serie|turma|secretaria)\w*"
 )
+PALAVRAS_EDITAIS = re.compile(r"\b(?:edital|editais|processos? seletivos?|chamamentos? publicos?)\b")
 # Expressoes especificas consomem a mencao a matricula antes da regra geral.
 # Mencoes separadas a servicos diferentes pedem esclarecimento.
 TERMOS_SERVICO = {
@@ -148,7 +153,7 @@ def normalizar(texto: str) -> str:
 
 @dataclass(frozen=True)
 class Classificacao:
-    tipo: Literal["orientacao", "protocolo", "ambigua", "fora_do_escopo"]
+    tipo: Literal["orientacao", "editais", "protocolo", "ambigua", "fora_do_escopo"]
     protocolos: tuple[str, ...] = ()
     marcadores: tuple[str, ...] = ()
     anos: tuple[int, ...] = ()
@@ -163,12 +168,15 @@ def classificar(pergunta: str) -> Classificacao:
     marcadores = tuple(dict.fromkeys(PADRAO_MARCADOR.findall(maiusculas)))
     anos = tuple(sorted({int(ano) for ano in re.findall(r"\b(20\d\d)\b", pergunta)}))
     pede_protocolo = bool(protocolos or PALAVRAS_PROTOCOLO.search(normal))
+    pede_editais = bool(PALAVRAS_EDITAIS.search(normal))
     escolar = bool(PALAVRAS_ESCOLARES.search(normal))
 
-    if pede_protocolo and marcadores:
+    if pede_protocolo and (marcadores or pede_editais):
         return Classificacao("ambigua", protocolos, marcadores, anos, "mistura")
     if pede_protocolo:
         return Classificacao("protocolo", protocolos, anos=anos)
+    if pede_editais and not marcadores:
+        return Classificacao("editais", anos=anos)
     if len(marcadores) > 1 or len(anos) > 1:
         return Classificacao("ambigua", marcadores=marcadores, anos=anos, motivo="varios")
     servicos = {Categoria(termo.lastgroup) for termo in PADRAO_SERVICO.finditer(normal)}
@@ -209,6 +217,8 @@ def responder_classificacao(classificacao: Classificacao, *, simulacao: bool = F
         return Resposta("esclarecimento", TEXTO_ESCLARECIMENTO[classificacao.motivo])
     if classificacao.tipo == "fora_do_escopo":
         return Resposta("fora_do_escopo", TEXTO_FORA_DO_ESCOPO)
+    if classificacao.tipo == "editais" and simulacao:
+        return Resposta("esclarecimento", "Entre com uma conta de cidadão para consultar o portal da SEDUC-MT.")
     if classificacao.tipo == "orientacao" and classificacao.categoria is None and not simulacao:
         return Resposta("esclarecimento", TEXTO_ESCLARECIMENTO["servico"])
     return None
@@ -224,6 +234,9 @@ class Assistente(Protocol):
     def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
         """Consulta geral com o serviço da pergunta e sem dados de protocolo."""
 
+    def consultar_editais(self, pergunta: str) -> RespostaPortalSeducV1:
+        """Consulta publicações externas ao acervo cadastrado."""
+
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         """Somente protocolos que o servidor autorizar para o usuario, com dados liberados."""
 
@@ -237,6 +250,9 @@ class AssistentePendente:
     def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
         self.cliente.estado()
         raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para pedir orientação geral.")
+
+    def consultar_editais(self, pergunta: str) -> RespostaPortalSeducV1:
+        raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para consultar os editais.")
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         self.cliente.estado()
@@ -260,6 +276,13 @@ class AssistenteAPI(AssistentePendente):
         )
         return validar_rag(dados)
 
+    def consultar_editais(self, pergunta: str) -> RespostaPortalSeducV1:
+        dados = self.cliente.enviar_json(
+            "/api/v1/assistente/editais", {"pergunta": pergunta},
+            token=self._consulta.sessao.token, status_esperado=200,
+        )
+        return RespostaPortalSeducV1.model_validate(dados)
+
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         pedidos = acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)
         if not protocolos:
@@ -276,8 +299,18 @@ class AssistenteAPI(AssistentePendente):
         return detalhes
 
 
-def montar_resposta_rag(rag: RespostaRAGV1) -> Resposta:
-    return Resposta("orientacao", rag.texto, rag=rag)
+def montar_resposta_rag(rag: RespostaRAGV1, portal: RespostaPortalSeducV1 | None = None) -> Resposta:
+    return Resposta("orientacao", rag.texto, rag=rag, portal=portal)
+
+
+def montar_resposta_editais(portal: RespostaPortalSeducV1) -> Resposta:
+    if portal.consultado_em is None:
+        texto = "O portal de editais da SEDUC-MT está indisponível neste momento."
+    elif not portal.publicacoes:
+        texto = "Nenhuma publicação correspondente à pergunta na listagem consultada."
+    else:
+        texto = "Confira as publicações encontradas. Prazos e requisitos constam nos documentos oficiais."
+    return Resposta("editais", texto, portal=portal)
 
 
 def montar_resposta_protocolos(itens: list[ProtocoloResumo], pedidos: tuple[str, ...]) -> Resposta:
@@ -322,6 +355,9 @@ class SimulacaoAssistente:
     def __init__(self, cenario: str = "QA-C13", consulta: acp.ConsultaProtocolos | None = None):
         self.cenario = cenario
         self._consulta = consulta if consulta is not None else acp.SimulacaoLocal()
+
+    def consultar_editais(self, pergunta: str) -> RespostaPortalSeducV1:
+        raise AssistenteIndisponivel("A consulta ao portal está disponível com uma conta de cidadão.")
 
     def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
         marcadores = set(classificacao.marcadores)
