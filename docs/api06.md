@@ -1,6 +1,6 @@
 # API06 (#8) — autenticação, autorização e originais privados
 
-O servidor passa a oferecer login, encerramento de sessão, solicitações e anexos privados. As contas são provisionadas explicitamente pelo operador local; não existe usuário/senha padrão nem cadastro público de perfis. As telas existentes ainda precisam conectar seus pontos de integração a estas rotas na UI01/UI02/UI03. Esta entrega não afirma que houve publicação ou homologação na VPS.
+O servidor oferece login, encerramento de sessão, cadastro autenticado de cidadãos e revisores, solicitações e anexos privados. A administração local provisiona o gestor inicial. Cada conta tem credenciais próprias.
 
 ## Preparar o banco e contas fictícias
 
@@ -16,6 +16,14 @@ O comando `criar` pede a senha duas vezes sem eco no terminal. Para revisor e ge
 
 `EDUORIENTA_DATABASE_PATH` aponta ao SQLite gerenciado; `EDUORIENTA_PRIVATE_PATH` à raiz privada, por padrão `data/privado`. O provisionamento não executa migrações implicitamente. Sem banco inicializado, as operações retornam erro 503 sanitizado; `/health` e o catálogo de contratos continuam disponíveis.
 
+## Cadastro na interface
+
+Abra **Cadastro de usuários** na área autenticada. O gestor cadastra cidadãos. Um revisor individual ativo cadastra outros revisores autorizados pela equipe. O provisionamento local continua responsável pelas contas de gestor e pelos vínculos verificados de responsáveis e representantes.
+
+Para um cidadão com vínculo próprio de estudante maior verificado, marque a opção correspondente. A conta usa seu identificador como código do próprio estudante. Para testar o isolamento em homologação, cadastre uma segunda conta cidadã com identificador fictício distinto. Entregue a senha inicial por um canal protegido e use a segunda conta em uma sessão separada.
+
+O cadastro confere a sessão e o perfil dentro da transação, rejeita identificadores existentes e grava juntos a conta, a credencial, o vínculo próprio quando verificado e o evento `usuario_cadastrado`. O evento registra o operador, o identificador cadastrado, o perfil e a confirmação do vínculo.
+
 ## Rotas
 
 | Método e rota | Entrada / controle |
@@ -23,6 +31,7 @@ O comando `criar` pede a senha duas vezes sem eco no terminal. Para revisor e ge
 | `POST /api/v1/auth/login` | JSON `usuario_id`, `senha`; devolve `access_token`, `token_type`, `expira_em`, `usuario` com id/nome/perfis |
 | `GET /api/v1/auth/me` | Identidade e perfis atuais, conferidos no banco |
 | `POST /api/v1/auth/logout` | Revoga o token apresentado; resposta 204 |
+| `POST /api/v1/usuarios` | Cadastro autenticado. JSON `usuario_id`, `nome`, `perfil`, `senha` e `estudante_maior_verificado` opcional. Resposta 201 com a identidade criada, 403 para perfil sem permissão e 409 para identificador existente |
 | `POST /api/v1/solicitacoes` | `SolicitacaoCriarV1`; solicitante igual ao cidadão autenticado; vínculo verificado; idempotência da API05 |
 | `GET /api/v1/solicitacoes` | Lista autorizada por perfil/vínculo |
 | `GET /api/v1/solicitacoes/{protocolo}` | Cidadão vinculado ou revisor individual ativo |
