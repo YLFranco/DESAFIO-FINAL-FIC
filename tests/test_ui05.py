@@ -490,7 +490,28 @@ class RevisaoIndividualAPITests(AmbienteWorkflows, unittest.TestCase):
         self.assertEqual(extracao["anexo_id"], primeiro_anexo)
         self.assertNotEqual(extracao["estado"], "concluida")
         self.assertTrue(leitura_inicial["versoes"][0]["artefato"]["pendencias"])
-        self.decidir_complementacao(protocolo, primeira["minuta_id"], 1)
+
+        estado = {}
+        entrar_api(estado, ClienteAPI(self.base, 5), "R", SENHA_FICTICIA)
+        app = AppTest.from_function(roteiro_fila, default_timeout=30)
+        app.session_state["_config"] = UISettings(api_url=self.base)
+        for chave, valor in estado.items():
+            app.session_state[chave] = valor
+        app.run()
+        app.selectbox(key="rev_protocolo").set_value(protocolo).run()
+        botao = TelaFilaTests.botao
+        decisao = app.radio(key=f"rev_{protocolo}_decisao")
+        self.assertIn("Solicitar complemento", decisao.options)
+        decisao.set_value(DecisaoRevisao.SOLICITAR_COMPLEMENTACAO)
+        app.text_area(key=f"rev_{protocolo}_justificativa").set_value("O PDF fictício precisa de complemento legível.")
+        botao(app, "Registrar decisão").click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("Complementação solicitada da versão 1" in aviso.value for aviso in app.success))
+        status, andamento = self.api(f"/solicitacoes/{protocolo}/andamento", ator="A")
+        self.assertEqual(status, 200)
+        self.assertEqual(andamento["solicitacao"]["situacao"], "aguardando_complementacao")
+        self.assertEqual([pendencia["situacao"] for pendencia in andamento["pendencias"]], ["resolvida", "aberta"])
+
         novo_anexo = self.anexar(protocolo)
         retomada, complemento = self.pendentes()
         self.assertEqual(self.despachar(retomada)["decisao"], "solicitar_complementacao")
@@ -509,18 +530,11 @@ class RevisaoIndividualAPITests(AmbienteWorkflows, unittest.TestCase):
         rota_resposta = f"/solicitacoes/{protocolo}/resposta"
         self.assertEqual(self.api(rota_resposta, ator="A")[0], 404)
 
-        estado = {}
-        entrar_api(estado, ClienteAPI(self.base, 5), "R", SENHA_FICTICIA)
-        app = AppTest.from_function(roteiro_fila, default_timeout=30)
-        app.session_state["_config"] = UISettings(api_url=self.base)
-        for chave, valor in estado.items():
-            app.session_state[chave] = valor
         app.run()
-        app.selectbox(key="rev_protocolo").set_value(protocolo).run()
+        app.selectbox(key=f"rev_{protocolo}_versao").set_value(2).run()
         self.assertFalse(app.exception)
         self.assertTrue(app.dataframe)
         self.assertTrue(any("Resolvida" in elemento.value for elemento in app.markdown))
-        botao = TelaFilaTests.botao
         botao(app, "Preparar anexo").click().run()
         fixture = (QA01 / "originais" / anexo["nome_original"]).read_bytes()
         self.assertIn(b64encode(fixture).decode("ascii"), app.get("iframe")[0].proto.srcdoc)
