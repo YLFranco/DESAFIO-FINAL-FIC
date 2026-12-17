@@ -164,3 +164,5 @@ Materiais locais conferidos:
   somente código sanitizado e identificador.
 - Agentes 15, `exemplos/workflow01-consolidacao-mensal.json`: consolidação,
   contagens determinísticas e separação do resumo produzido pelo modelo.
+
+[Ensaio integrado do atendimento, do chat e da entrega gerencial](aceite-api08.md)
