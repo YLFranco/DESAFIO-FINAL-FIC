@@ -99,6 +99,8 @@ class AmbienteWorkflows:
             "json": ("QA-ENT-06_entrada_estruturada.json", "application/json"),
             "csv": ("QA-ENT-08_registros.csv", "text/csv"),
             "pdf_digitalizado": ("QA-ENT-09_pdf_digitalizado_ilegivel.pdf", "application/pdf"),
+            "docx": ("QA-ENT-05_documento.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            "audio": ("QA-ENT-12_audio_sintetico.wav", "audio/wav"),
         }[formato]
         dados = (ROOT / "tests" / "qa01" / "originais" / nome).read_bytes()
         consulta = urlencode({"nome": nome, "formato": formato})
@@ -250,6 +252,41 @@ class OrientacaoHTTPTests(AmbienteWorkflows, unittest.TestCase):
 
 
 class CompatibilidadeWorkflowsTests(AmbienteWorkflows, unittest.TestCase):
+    def test_upload_docx_e_audio_chega_a_revisao_sem_enviar_original_ao_provedor(self):
+        protocolo = self.solicitar()
+        docx = self.anexar(protocolo, "docx")
+        audio = self.anexar(protocolo, "audio")
+        evento, = self.pendentes()
+        opcoes = {"EDUORIENTA_ASR_EXTERNO": "fixtures_ficticias", "OPENAI_API_KEY": "credencial-ficticia-qa01"}
+        with (
+            patch.dict("os.environ", opcoes),
+            patch("app.services.documentos.audio.ClienteOpenAITranscricao") as provedor,
+        ):
+            primeira = self.despachar(evento)["encaminhamento"]
+            repeticao = self.despachar(evento)["encaminhamento"]
+        provedor.assert_not_called()
+        self.assertEqual({**primeira, "repetida": True}, repeticao)
+        self.assertEqual([(primeira["minuta_id"], 1)], self.versoes_individuais(protocolo))
+        self.assertEqual([], self.pendentes())
+
+        rota = f"/revisoes/individual/{protocolo}"
+        status, revisao = self.api(rota, ator="R")
+        self.assertEqual(200, status, revisao)
+        self.assertEqual({docx, audio}, {anexo["id"] for anexo in revisao["anexos"]})
+        extracao, = revisao["extracoes"]
+        self.assertEqual((docx, "docx", "concluida"), (extracao["anexo_id"], extracao["formato"], extracao["estado"]))
+        campos = extracao["campos"]
+        self.assertTrue(any("parágrafo" in campo["origem"]["localizador"] for campo in campos))
+        self.assertTrue(any("tabela" in campo["origem"]["localizador"] and "SED10" in campo["valor"] for campo in campos))
+        self.assertEqual({docx}, {campo["origem"]["anexo_id"] for campo in campos})
+        minuta = revisao["versoes"][0]["artefato"]
+        self.assertIn(f"O áudio do anexo {audio} precisa de escuta pelo revisor.", minuta["pendencias"])
+        self.assertIsNone(minuta["revisao"])
+        self.assertEqual(403, self.api(rota, ator="A")[0])
+        for anexo in (docx, audio):
+            self.assertEqual(404, self.api(f"/anexos/{anexo}/conteudo", ator="B")[0])
+        self.assertEqual(404, self.api(f"/solicitacoes/{protocolo}/resposta", ator="A")[0])
+
     def test_recebimento_complementacao_e_decisao_humana_em_novas_execucoes(self):
         self.assertEqual(403, self.api(FILA, ator="A")[0])
         protocolo = self.solicitar()
