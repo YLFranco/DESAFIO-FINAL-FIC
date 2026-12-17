@@ -12,6 +12,9 @@ Situação em 15/12/2026:
   errou a palavra matrícula (seção 5).
 - Nenhuma rota ou serviço da aplicação dispara a extração. Ver as pendências na seção 9.
 
+Em 17/12/2026, `TestQAENT12Real` aprovou a amostra complementar QA-ENT-12 com `whisper-1` no commit `18b32d7`.
+O resultado identificou matrícula e 2027 com origem e intervalo, mantendo os campos `a_confirmar`. [Evidência sanitizada](../evidencias/IA03/transcricao-real-qa-ent-12.json)
+
 Módulos:
 
 | Arquivo | Papel |
@@ -276,7 +279,7 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
   `anyio==4.16.0`, `pydantic==2.14.4` e `typing_extensions==4.16.0`, já fixados, sem alterar versões compartilhadas.
   O SDK só é importado na chamada real.
 
-## 9. Pendências de integração
+## 9. Pendências registradas antes do ensaio complementar
 - A QA-ENT-12 aguarda a execução real com credencial autorizada. [Origem e estado do ensaio](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
 - Alinhamento sobre nova tentativa após falha persistida e metadados da transcrição (seção 7).
