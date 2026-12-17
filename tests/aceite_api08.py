@@ -9,6 +9,8 @@ from urllib.request import Request, urlopen
 
 from sqlalchemy import func, select
 
+from app.contracts.v1.enums import Perfil
+from app.operational.auth import provisionar
 from app.operational.review import ServicoProcessamento
 from app.persistence.database import DatabaseBusy
 from app.persistence.models import EntregaGerencial, EntregaIndividual, Extracao, VersaoGerencial, VersaoIndividual
@@ -160,14 +162,58 @@ class AceiteAPI08(suporte.AmbienteWorkflows, unittest.TestCase):
         referencia, indicadores = self.aceitar_minuta()
         evento, = self.pendentes()
         self.assertEqual({"fluxo": "minutas-gerenciais", **referencia}, evento)
+        execucao = referencia["execucao_id"]
+        trilha = f"/auditoria/relatorios/{execucao}/1"
+        salvar = ServicoProcessamento.salvar_relatorio_na_sessao
+
+        def interromper(*args):
+            salvar(*args)
+            raise DatabaseBusy("Detalhe privado fictício da falha gerencial")
+
+        with patch.object(ServicoProcessamento, "salvar_relatorio_na_sessao", side_effect=interromper, autospec=True):
+            self.assertEqual(503, self.api(suporte.FILA, evento, interno=True)[0])
+        self.assertEqual((0, 0), self.contar(VersaoGerencial, EntregaGerencial))
+        self.assertEqual([evento], self.pendentes())
+        status, historico = self.api(trilha, ator="G")
+        self.assertEqual(200, status)
+        falha, = [e["detalhes"] for e in historico["eventos"]]
+        self.assertEqual(
+            (execucao, "gerar-minuta", "geracao_minuta", "falha", "FALHA_ETAPA"),
+            tuple(falha[campo] for campo in ("execucao_id", "etapa", "ferramenta", "resultado", "erro_codigo")),
+        )
+        self.assertNotIn("Detalhe privado fictício", json.dumps(historico, ensure_ascii=False))
+
         recibo = self.executar(evento)
-        self.assertEqual(referencia["execucao_id"], recibo["execucao_id"])
+        self.assertEqual(execucao, recibo["execucao_id"])
         minuta = recibo["minuta"]
+        self.assertEqual(execucao, minuta["id"])
         self.assertEqual({**minuta, "repetida": True}, self.executar(evento)["minuta"])
         self.conferir_revisao_gerencial(minuta, indicadores)
         rota = f"/revisoes/gerencial/{minuta['id']}/1"
         retomada, liberar, artefato = self.aprovar_e_retomar(rota, "G", minuta["id"])
         self.assertEqual((1, 0), self.contar(VersaoGerencial, EntregaGerencial))
-        self.conferir_auditoria(f"/auditoria/relatorios/{minuta['id']}/1", "G", retomada, artefato["texto"])
+        detalhes = self.conferir_auditoria(trilha, "G", retomada, artefato["texto"])
+        geracoes = [d for d in detalhes if d["execucao_id"] == execucao]
+        self.assertEqual([("falha", "FALHA_ETAPA"), ("concluida", None)],
+                         [(d["resultado"], d["erro_codigo"]) for d in geracoes])
+        self.assertEqual(falha["entrada_sha256"], geracoes[-1]["entrada_sha256"])
         self.liberar_duas_vezes(rota, liberar, "G")
         self.assertEqual((1, 1), self.contar(VersaoGerencial, EntregaGerencial))
+
+    def test_auditoria_preserva_gestor_com_id_operacional_fora_do_formato_tecnico(self):
+        ator = "Gestor fictício legado"
+        provisionar(self.db, ator, ator, [Perfil.GESTOR], suporte.SENHA_FICTICIA)
+        status, login = self.api("/auth/login", {"usuario_id": ator, "senha": suporte.SENHA_FICTICIA})
+        self.assertEqual(200, status)
+        self.tokens[ator] = login["access_token"]
+        comando, _ = self.comando_minuta()
+        status, referencia = self.api(suporte.MINUTA, comando, ator=ator)
+        self.assertEqual(202, status)
+        evento, = self.pendentes()
+        self.assertEqual(referencia["execucao_id"], evento["execucao_id"])
+        recibo = self.executar(evento)["minuta"]
+        status, historico = self.api(f"/auditoria/relatorios/{recibo['id']}/1", ator=ator)
+        self.assertEqual(200, status)
+        geracao, = historico["eventos"]
+        self.assertIsNone(geracao["ator_id"])
+        self.assertEqual("concluida", geracao["detalhes"]["resultado"])
