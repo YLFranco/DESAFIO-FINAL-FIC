@@ -37,7 +37,9 @@ STATE_KEYS = {"schema_version", "current", "previous"}
 RECORD_KEYS = {"commit", "release", "environment", "ports", "n8n_image", "images"}
 MANIFEST_KEYS = {"schema_version", "commit", "environment", "api_commit", "ui_commit",
                  "n8n_image", "images", "files", "n8n_exports"}
-API_KEYS = {"OPENAI_API_KEY": "openai.env", "EDUORIENTA_N8N_CHAVE_API": "n8n-api.env"}
+API_KEYS = {"OPENAI_API_KEY": "openai.env", "EDUORIENTA_N8N_CHAVE_API": "n8n-api.env",
+            "EDUORIENTA_N8N_CHAVE_EVENTO": "n8n-evento.env"}
+ORIENTACAO_URL = "http://n8n:5678/webhook/eduorienta/orientacoes"
 N8N_ENVIRONMENT = {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba",
                    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true", "N8N_LOG_LEVEL": "warn",
                    "N8N_LOG_OUTPUT": "console", "N8N_DIAGNOSTICS_ENABLED": "false"}
@@ -274,6 +276,10 @@ class StackDeployment:
                 self.api_keys[key] = token.group(1)
             except (OSError, ValueError):
                 raise DeployError("Arquivo privado da API invalido. Esperado um token literal por arquivo.") from None
+        evento = self.api_keys["EDUORIENTA_N8N_CHAVE_EVENTO"]
+        servico = self.api_keys["EDUORIENTA_N8N_CHAVE_API"]
+        if evento and (not servico or evento == servico):
+            raise DeployError("Orientacao exige duas credenciais n8n distintas.")
         config = read_json(paths[0])
         if set(config) != {"api_port", "ui_port", "n8n_port", "n8n_image"}:
             raise DeployError("Configuracao privada possui chaves invalidas.")
@@ -457,7 +463,8 @@ class StackDeployment:
         expected_environments = {
             "api": {"EDUORIENTA_APP_ENV": self.environment, "EDUORIENTA_APP_COMMIT": record["commit"],
                     "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private",
-                    "EDUORIENTA_INDEX_PATH": "/app/index", "EDUORIENTA_ACERVO_FICTICIO": "", **dict.fromkeys(API_KEYS, "")},
+                    "EDUORIENTA_INDEX_PATH": "/app/index", "EDUORIENTA_ACERVO_FICTICIO": "",
+                    "EDUORIENTA_N8N_ORIENTACAO_URL": ORIENTACAO_URL, **dict.fromkeys(API_KEYS, "")},
             "ui": {"EDUORIENTA_APP_ENV": self.environment, "EDUORIENTA_API_URL": "http://api:8000",
                    "EDUORIENTA_API_TIMEOUT": "5", "EDUORIENTA_UI_PERFIS_DEMO": "false", "HOME": "/tmp"},
             "n8n": N8N_ENVIRONMENT if resolved_n8n is None else resolved_n8n,

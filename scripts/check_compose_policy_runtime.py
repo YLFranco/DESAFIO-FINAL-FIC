@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from deploy_stack import DeployError, REQUIRED_FILES, StackDeployment
+from deploy_stack import API_KEYS, DeployError, REQUIRED_FILES, StackDeployment
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,9 +51,9 @@ def exercise(binary: Path | None) -> int:
         secret.write_text("# fixture sintetica\nN8N_ENCRYPTION_KEY='" + SYNTHETIC
                           + "-$LITERAL'\n", encoding="utf-8")
         secret.chmod(0o600)
-        for key, name in (("OPENAI_API_KEY", "openai.env"), ("EDUORIENTA_N8N_CHAVE_API", "n8n-api.env")):
+        for key, name in API_KEYS.items():
             private = secrets / name
-            private.write_text(key + "=" + SYNTHETIC + "\n", encoding="ascii")
+            private.write_text(key + "=" + SYNTHETIC + "-" + key + "\n", encoding="ascii")
             private.chmod(0o600)
         other = secrets / "other.env"
         other.write_text("N8N_ENCRYPTION_KEY=SYNTHETIC-OTHER\n", encoding="utf-8")
@@ -76,6 +76,7 @@ def exercise(binary: Path | None) -> int:
         if source.count(placeholder) != 1 or source.count("      TZ: America/Cuiaba") != 1:
             raise ValueError("Modelo Compose de fixture mudou; atualizar regressao.")
         mutations = (
+            source.replace("http://127.0.0.1:8501/_stcore/health", "http://127.0.0.1:8501/${EDUORIENTA_N8N_CHAVE_EVENTO:-}"),
             source.replace("http://127.0.0.1:8501/_stcore/health", "http://127.0.0.1:8501/${OPENAI_API_KEY:-}"),
             source.replace(placeholder, str(other)),
             source.replace("        required: true", "        required: false"),

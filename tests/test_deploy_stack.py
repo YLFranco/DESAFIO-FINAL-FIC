@@ -80,7 +80,8 @@ class FakeDocker:
             "api": {"EDUORIENTA_APP_ENV": env["APP_ENV"], "EDUORIENTA_APP_COMMIT": env["APP_COMMIT"],
                     "EDUORIENTA_DATABASE_PATH": "/app/data/operacional.sqlite3", "EDUORIENTA_PRIVATE_PATH": "/app/private",
                     "EDUORIENTA_INDEX_PATH": "/app/index", "EDUORIENTA_ACERVO_FICTICIO": "",
-                    "OPENAI_API_KEY": "", "EDUORIENTA_N8N_CHAVE_API": ""},
+                    "EDUORIENTA_N8N_ORIENTACAO_URL": "http://n8n:5678/webhook/eduorienta/orientacoes",
+                    "OPENAI_API_KEY": "", "EDUORIENTA_N8N_CHAVE_API": "", "EDUORIENTA_N8N_CHAVE_EVENTO": ""},
             "ui": {"EDUORIENTA_APP_ENV": env["APP_ENV"], "EDUORIENTA_API_URL": "http://api:8000", "EDUORIENTA_API_TIMEOUT": "5",
                    "EDUORIENTA_UI_PERFIS_DEMO": "false", "HOME": "/tmp"},
             "n8n": {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba", "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true",
@@ -406,8 +407,8 @@ class StackDeploymentTests(unittest.TestCase):
     def test_private_api_env_survives_rollback_without_leaking_to_build_or_manifest(self):
         key = "SYNTHETIC-" + "a"*36
         for name, filename in deploy.API_KEYS.items():
-            (self.root / "secrets" / filename).write_text(name+"="+key+"\n", encoding="ascii")
-            self.docker.api_keys[name] = key
+            (self.root / "secrets" / filename).write_text(name+"="+key+name+"\n", encoding="ascii")
+            self.docker.api_keys[name] = key + name
         self.engine = self.new_engine()
         self.install(A)
         self.install(B)
@@ -416,7 +417,7 @@ class StackDeploymentTests(unittest.TestCase):
         for command, options in self.docker.calls:
             self.assertNotIn(key, str((command, options["env"])))
             if "up" in command:
-                self.assertEqual(command.count("--env-file"), 3)
+                self.assertEqual(command.count("--env-file"), 4)
             if "build" in command or "run" in command:
                 self.assertEqual(command.count("--env-file"), 1)
         self.assertNotIn(key, json.dumps(state))
@@ -426,6 +427,17 @@ class StackDeploymentTests(unittest.TestCase):
         self.reset()
         with self.assertRaises(deploy.DeployError):
             self.new_engine().execute(rollback=True)
+        self.assert_no_switch()
+
+    def test_chat_requires_different_inbound_and_service_credentials(self):
+        private = self.root / "secrets"
+        value = "SYNTHETIC-" + "b"*36
+        (private / "n8n-evento.env").write_text("EDUORIENTA_N8N_CHAVE_EVENTO="+value, encoding="ascii")
+        with self.assertRaisesRegex(deploy.DeployError, "distintas"):
+            self.new_engine()
+        (private / "n8n-api.env").write_text("EDUORIENTA_N8N_CHAVE_API="+value, encoding="ascii")
+        with self.assertRaisesRegex(deploy.DeployError, "distintas"):
+            self.new_engine()
         self.assert_no_switch()
 
     def test_refuse_extra_settings_and_interpolation_outside_api(self):
@@ -738,6 +750,8 @@ class StackDeploymentTests(unittest.TestCase):
     def test_compose_privilege_mount_network_and_build_escapes_are_refused_before_build(self):
         mutations = [
             lambda c: c["services"]["api"].update(privileged=True),
+            lambda c: c["services"]["api"]["environment"].update(EDUORIENTA_N8N_ORIENTACAO_URL="https://example.org"),
+            lambda c: c["services"]["ui"]["environment"].update(EDUORIENTA_N8N_CHAVE_EVENTO=SECRET),
             lambda c: c["services"]["api"].update(command=["unexpected"]),
             lambda c: c["services"]["api"].update(entrypoint=["unexpected"]),
             lambda c: c["services"]["api"].update(user="0:0"),
