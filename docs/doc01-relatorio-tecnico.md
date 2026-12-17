@@ -81,6 +81,12 @@ André reproduziu o roteiro do PR #61 em uma cópia limpa do commit `9130de3d5d1
 
 No Windows com pasta temporária curta, a suíte teve 559 testes aprovados, seis ignorados (cinco de OCR e um de link simbólico) e um erro de permissão na criação de link simbólico (WinError 1314). A reprodução completa da suíte foi feita no Linux. Os downloads, o reinício e a jornada implantada seguem na validação da #32. [Parecer de reprodução](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/61#pullrequestreview-6376092341)
 
+### Candidata das jornadas autenticadas
+
+O PR #74, no commit `34f1d755385db69893aea4d81c7689f2d43dcfb1`, reúne o envio de anexos, o acompanhamento do protocolo, a orientação geral via n8n e as filas individual e gerencial. Passaram 745 testes da suíte local, 159 verificações da IA10 e seis verificações offline da QA01. No CI do mesmo SHA passaram os testes e a verificação do contêiner com persistência. [Candidata integrada](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/74) · [CI da candidata](https://github.com/YLFranco/DESAFIO-FINAL-FIC/actions/runs/49960644107)
+
+O ensaio local usou identidades, anexos e fontes fictícias, SQLite temporário, ChromaDB com embeddings de teste e n8n 2.42.5 em loopback. A execução na VPS e as medições no ambiente de destino seguem para a homologação da #32. A consulta institucional depende do índice construído com as fontes liberadas pela curadoria.
+
 ## Limites, riscos e aceite restante
 
 | Risco ou lacuna | Controle e evidência esperada |

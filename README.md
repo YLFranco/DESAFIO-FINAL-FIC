@@ -97,8 +97,24 @@ $env:OMP_THREAD_LIMIT = '1'
 
 No Linux, execute os mesmos scripts com `.venv/bin/python` e defina as variáveis com `export EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1`. Se mudar os contratos intencionalmente, rode `scripts/export_contracts.py` sem `--check` para atualizar os esquemas.
 
+## Organização
+
+~~~text
+app/api/v1/          rotas HTTP de contratos
+app/contracts/v1/    modelos, enumerações e invariantes dos dados
+app/core/           configuração externa e erros padronizados
+app/examples/v1/    payloads fictícios validados, empacotados com a aplicação
+contracts/v1/       JSON Schemas e OpenAPI exportados
+ui/                 interface Streamlit (UI01): sessão, conexão com a API e áreas por perfil
+scripts/            exportação e conferência dos esquemas
+tests/              contratos, exemplos, configuração e HTTP
+docs/               contexto, decisões e integração entre as frentes
+~~~
+
 ## CI/CD e VPS
 
 Abra PRs de tarefa para `release`. Os checks **Testes e validacoes** e **Container e persistencia** verificam o candidato à integração. A promoção de `release` para `main` segue a homologação e a revisão por outro integrante conforme a [política do CI](docs/ci.md).
 
 O [guia de deploy](docs/deploy.md) descreve preparação da VPS, variáveis de ativação por ambiente, publicação do SHA validado, volumes persistentes, verificação de saúde e rollback. Configure os segredos no GitHub Environment conforme o guia. A verificação de HTTPS externo, jornadas integradas e restauração em VPS pertence ao [aceite da #32](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/32).
+
+Detalhes: [API01 e decisões de contrato](docs/api01.md) · [integração com QA01](docs/api01-qa01.md).
