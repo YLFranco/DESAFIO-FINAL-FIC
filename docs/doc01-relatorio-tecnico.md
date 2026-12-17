@@ -97,3 +97,11 @@ O ensaio local usou identidades, anexos e fontes fictícias, SQLite temporário,
 | Expor originais, dados pessoais ou credenciais nas evidências | Usar dados QA, verificar o conteúdo de capturas e logs e preservar os conteúdos privados em seus ambientes de acesso autorizado. |
 
 O PR #61 já registra a reprodução independente do roteiro local. A conclusão da [DOC01 #33](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/33) aguarda as evidências de homologação da #32 e a revisão final. A ficha de reprodução identifica cada caso como aprovado, falhou, não executado ou limitação. [Roteiro e ficha](doc01-roteiro-demonstracao.md)
+
+## Publicação em homologação em 17/12/2026
+
+O commit `bc1fb79129599ea86b49d084c3e1254f0eee365b` entrou na `release` pelo PR #74 e inclui o PR #73. O CI da `release` registrou 743 testes aprovados, dois ignorados, 13 contratos, seis verificações offline da QA01 e cinco testes de OCR na imagem. [CI da release](https://github.com/YLFranco/DESAFIO-FINAL-FIC/actions/runs/49971229518)
+
+Uma consulta HTTPS externa, sem autenticação, recebeu HTTP 200 na interface, no health check do Streamlit e no `/health` da API. A API informou o SHA acima, ambiente `homologacao` e contratos `1.0.0`. André registrou na #32 a conferência de três perfis pelo AppTest, quatro workflows ativos no n8n 3.6.4 e a abstenção do chat com o índice institucional vazio. [Interface](https://homolog.eduorientamt.tech/) · [Saúde da API](https://homolog.eduorientamt.tech/health) · [Registro da #32](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/32)
+
+O aceite da #32 ainda inclui jornadas manuais autenticadas de outra rede, teclado e tela pequena, processamento e download dos oito formatos, consulta com fontes liberadas pela curadoria e recuperação após reinício, rollback e restauração. A revisão final da DOC01 e o encerramento da #33 dependem desse registro.
