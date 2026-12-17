@@ -71,7 +71,7 @@ Set-Location -LiteralPath 'D:\Projetos\DESAFIO-FINAL-FIC'
 python .\tests\qa01\validar_offline.py
 ```
 
-Na matriz, `Não executado` significa que o caso ainda não rodou no aplicativo. Na execução de cada frente, registre data, versão da aplicação, saída observada, situação e referência à evidência sanitizada. O relatório de validação do pacote contém apenas verificações locais. O WAV `QA-ENT-02` tem fala sintética com pronúncia aproximada. O `QA-ENT-12` é uma amostra complementar com a mesma frase, candidata até a escuta independente e a aprovação da QA01. A validação da transcrição ficará para o teste da aplicação.
+Na matriz, `Não executado` significa que o caso ainda não rodou no aplicativo. Na execução de cada frente, registre data, versão da aplicação, saída observada, situação e referência à evidência sanitizada. O relatório de validação do pacote contém apenas verificações locais. O WAV `QA-ENT-02` tem fala sintética com pronúncia aproximada. O `QA-ENT-12` é uma amostra complementar com a mesma frase. A QA01 avalia o registro da escuta desta rodada antes de autorizar o WAV para a validação da transcrição no teste da aplicação. [Registro da IA03](../../evidencias/IA03/execucao.md#ajuste-de-escuta-solicitado-para-esta-rodada)
 
 ## Materiais de referência
 

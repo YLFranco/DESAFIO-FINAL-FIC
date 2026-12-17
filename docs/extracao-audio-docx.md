@@ -267,7 +267,7 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
   O SDK só é importado na chamada real.
 
 ## 9. Pendências de integração
-- A candidata Piper da QA-ENT-12 aguarda duas escutas independentes, aprovação do SHA-256 pela QA01 e ensaio real com o adaptador do PR. [Registro da candidata](../evidencias/IA03/execucao.md#candidata-piper-para-a-escuta-independente)
+- Para a candidata Piper da QA-ENT-12, o ajuste desta rodada pede uma escuta registrada por André. A QA01 avalia o relato e autoriza o SHA-256 antes do ensaio real com o adaptador do PR. [Registro da candidata](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
 - Alinhamento sobre nova tentativa após falha persistida e metadados da transcrição (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.

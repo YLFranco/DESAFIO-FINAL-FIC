@@ -222,7 +222,7 @@ normalização, com 2027 como uma palavra. O critério não mudou: "uma trícula
 - O `whisper-1` classificou um texto errado como `reconhecivel`, porque −0,897 está acima do limiar de −1,0. A métrica não serve de garantia; a proteção é o estado `a_confirmar`.
 - Em nenhum dos casos um valor ausente foi preenchido.
 
-### Proposta de fixture adicional (depende da responsável pela QA01)
+### Proposta original de fixture adicional (depende da responsável pela QA01)
 Manter a QA-ENT-02 e seu gabarito como caso difícil e acrescentar uma fixture, com ID definido pela QA01:
 
 | Aspecto | Proposta |
@@ -262,7 +262,7 @@ A QA-ENT-02, o QA-EXP-02 e os resultados reprovados acima não mudaram.
 
 As medidas descrevem o sinal e não comprovam a clareza da fala; isso cabe à escuta.
 
-### Candidata Piper para a escuta independente
+### Candidata Piper e escuta da QA01
 
 A QA01 autorizou a publicação da candidata Piper Faber para escuta. A autorização de envio externo depende de nova decisão sobre os bytes abaixo. A QA-ENT-02, o QA-EXP-02 e as duas reprovações continuam como referência histórica. [Decisão da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7778652986)
 
@@ -280,7 +280,11 @@ A QA01 autorizou a publicação da candidata Piper Faber para escuta. A autoriza
 
 Crédito pelas gravações de Faber a Nabu Casa e OHF-Voice (CC0). Crédito pelo conjunto Hi-Fi TTS, usado no modelo base, a E. Bakhturina, V. Lavrukhin, B. Ginsburg e Y. Zhang (CC BY 4.0). O Piper sintetizou a frase fictícia e o FFmpeg converteu o sinal para o formato da fixture. [Ficha da voz na revisão usada](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pt/pt_BR/faber/medium/MODEL_CARD) · [Gravações Faber](https://github.com/OHF-Voice/voice-datasets) · [Hi-Fi TTS](https://www.openslr.org/109/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-As duas pessoas que fizerem a escuta independente recebem apenas o WAV, sem acesso prévio à frase ou ao gabarito. Cada escuta deve registrar o que a pessoa ouviu e o SHA-256 do arquivo. A QA01 então pode decidir sobre a autorização do hash. Até essa decisão, a candidata fica fora do registro de envio. O teste simulado valida os conceitos com origem e confirma o bloqueio do envio para um hash sem aprovação.
+#### Ajuste de escuta solicitado para esta rodada
+
+Por disponibilidade da equipe, o responsável pela IA03 solicita uma única escuta humana do WAV Piper, registrada por André Nunes na Issue #12. André registra o SHA-256 do arquivo, o que ouviu, os trechos incertos e se já conhecia a frase ou o gabarito. [Issue #12](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12)
+
+A QA01 avalia se o relato único atende à conferência humana desta rodada e registra a decisão sobre o ajuste e a autorização do SHA-256 antes da inclusão no registro de envio externo. O teste simulado valida os conceitos com origem e confirma o bloqueio do envio para um hash sem aprovação.
 
 Após a autorização da QA01 e a inclusão do hash no servidor, o ensaio do commit candidato usa o adaptador `whisper-1`, com uma tentativa e credencial autorizada no ambiente. O teste registra o hash da fixture e a saída sanitizada, mesmo quando o gabarito reprova.
 
@@ -290,7 +294,7 @@ EDUORIENTA_ASR_EXTERNO=fixtures_ficticias python -m unittest tests.test_ia03_aud
 
 ## 9. Pendências
 
-- A candidata Piper da QA-ENT-12 aguarda as duas escutas, a aprovação do hash pela QA01 e o ensaio real (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
+- A candidata Piper da QA-ENT-12 aguarda o relato de escuta do André, a decisão da QA01 sobre o ajuste e o hash, e o ensaio real (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
 - Nova tentativa após falha persistida, metadados técnicos e disparo da extração dependem do alinhamento com o Dev 3 (`docs/extracao-audio-docx.md`, seção 7). O aviso de formatos da UI02 foi integrado no [PR #62](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/62).
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").
