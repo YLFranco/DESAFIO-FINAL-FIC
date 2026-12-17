@@ -29,7 +29,7 @@ from app.persistence.models import EntregaGerencial, RevisaoGerencial, RevisaoIn
 from app.persistence.repository import RepositorioOperacional, agora
 from tests.test_api09 import preparar_banco, recorte
 from tests.test_audit_http import servir
-from tests import test_ui06
+from tests import test_ia03_docx, test_ui06
 from ui import dashboard as dsh
 from ui.config import UISettings
 from ui.sessao import CHAVE_SESSAO_API, SessaoAPI, Usuario
@@ -94,18 +94,24 @@ class AmbienteWorkflows:
         self.assertEqual(200, status, pedido)
         return pedido["protocolo"]
 
-    def anexar(self, protocolo, formato="json", *, chave=None):
+    def enviar_anexo(self, protocolo, formato, *, chave=None, dados=None, ator="A"):
         nome, mime = {
             "json": ("QA-ENT-06_entrada_estruturada.json", "application/json"),
             "csv": ("QA-ENT-08_registros.csv", "text/csv"),
             "pdf_digitalizado": ("QA-ENT-09_pdf_digitalizado_ilegivel.pdf", "application/pdf"),
+            "docx": ("QA-ENT-05_documento.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            "audio": ("QA-ENT-12_audio_sintetico.wav", "audio/wav"),
         }[formato]
-        dados = (ROOT / "tests" / "qa01" / "originais" / nome).read_bytes()
+        if dados is None:
+            dados = (ROOT / "tests" / "qa01" / "originais" / nome).read_bytes()
         consulta = urlencode({"nome": nome, "formato": formato})
-        status, anexo = self.api(f"/solicitacoes/{protocolo}/anexos?{consulta}", dados, ator="A", headers={
+        return self.api(f"/solicitacoes/{protocolo}/anexos?{consulta}", dados, ator=ator, headers={
             "Idempotency-Key": chave or "QA-ANEXO-" + formato, "X-Content-SHA256": sha256(dados).hexdigest(),
             "Content-Type": mime,
         })
+
+    def anexar(self, protocolo, formato="json", *, chave=None, dados=None):
+        status, anexo = self.enviar_anexo(protocolo, formato, chave=chave, dados=dados)
         self.assertEqual(200, status, anexo)
         return anexo["id"]
 
@@ -250,6 +256,112 @@ class OrientacaoHTTPTests(AmbienteWorkflows, unittest.TestCase):
 
 
 class CompatibilidadeWorkflowsTests(AmbienteWorkflows, unittest.TestCase):
+    def test_tabela_docx_vazia_nao_vira_campo_nem_verificacao(self):
+        tabela = "<w:tbl>{}</w:tbl>"
+        vazia = tabela.format(test_ia03_docx.tr(test_ia03_docx.tc(""), test_ia03_docx.tc("  ")))
+        preenchida = tabela.format(test_ia03_docx.tr(test_ia03_docx.tc("Ciclo"), test_ia03_docx.tc("2027")))
+        protocolo = self.solicitar()
+        anexo = self.anexar(protocolo, "docx", dados=test_ia03_docx.pacote(vazia + preenchida))
+        evento, = self.pendentes()
+        self.despachar(evento)
+
+        status, revisao = self.api(f"/revisoes/individual/{protocolo}", ator="R")
+        self.assertEqual(200, status, revisao)
+        extracao, = revisao["extracoes"]
+        self.assertEqual(anexo, extracao["anexo_id"])
+        self.assertEqual([("t2", "Ciclo | 2027", "apresentado_legivel")],
+                         [(c["nome"], c["valor"], c["estado"]) for c in extracao["campos"]])
+        campo, = extracao["campos"]
+        self.assertEqual("corpo, tabela 2 [t2]", campo["origem"]["localizador"])
+        verificacao, = revisao["versoes"][0]["artefato"]["verificacoes"]
+        self.assertEqual(("t2", [campo["origem"]]), (verificacao["codigo"], verificacao["origens"]))
+
+    def test_reenvio_docx_apos_logout_reagenda_original_para_revisao(self):
+        protocolo = self.solicitar()
+        original = self.anexar(protocolo, "docx")
+        anterior, = self.pendentes()
+        self.assertEqual(original, self.anexar(protocolo, "docx"))
+        self.assertEqual([anterior], self.pendentes())
+
+        token_anterior = self.tokens["A"]
+        with urlopen(Request(self.base + "/api/v1/auth/logout", method="POST", headers={
+            "Authorization": "Bearer " + token_anterior,
+        }), timeout=10) as resposta:
+            self.assertEqual(204, resposta.status)
+        self.assertEqual(401, self.api(FILA, anterior, interno=True)[0])
+        self.assertEqual([], self.pendentes())
+        self.assertEqual([], self.versoes_individuais(protocolo))
+        self.assertEqual(401, self.enviar_anexo(protocolo, "docx")[0])
+
+        status, sessao = self.api("/auth/login", {"usuario_id": "A", "senha": SENHA_FICTICIA})
+        self.assertEqual(200, status, sessao)
+        self.tokens["A"] = sessao["access_token"]
+        self.assertNotEqual(token_anterior, self.tokens["A"])
+        self.assertEqual(404, self.enviar_anexo(protocolo, "docx", ator="B")[0])
+        self.assertEqual([], self.pendentes())
+        self.assertEqual(original, self.anexar(protocolo, "docx"))
+        fila = self.pendentes()
+        self.assertEqual(1, len(fila), fila)
+        retomada, = fila
+        self.assertNotEqual(anterior, retomada)
+        self.assertEqual(original, self.anexar(protocolo, "docx"))
+        self.assertEqual([retomada], self.pendentes())
+
+        minuta = self.despachar(retomada)["encaminhamento"]
+        self.assertEqual({**minuta, "repetida": True}, self.despachar(retomada)["encaminhamento"])
+        self.assertEqual(401, self.api(FILA, anterior, interno=True)[0])
+        self.assertEqual(original, self.anexar(protocolo, "docx"))
+        self.assertEqual([], self.pendentes())
+        self.assertEqual([(minuta["minuta_id"], 1)], self.versoes_individuais(protocolo))
+        self.assertEqual([original + ".bin"], [p.name for p in (self.pasta / "privado" / "anexos").iterdir()])
+
+        rota = f"/revisoes/individual/{protocolo}"
+        status, revisao = self.api(rota, ator="R")
+        self.assertEqual(200, status, revisao)
+        self.assertEqual([original], [anexo["id"] for anexo in revisao["anexos"]])
+        extracao, = revisao["extracoes"]
+        self.assertEqual((original, "docx", "concluida"),
+                         (extracao["anexo_id"], extracao["formato"], extracao["estado"]))
+        artefato = revisao["versoes"][0]["artefato"]
+        self.assertEqual(("aguardando_revisao", None), (artefato["situacao"], artefato["revisao"]))
+        self.assertEqual(404, self.api(f"/anexos/{original}/conteudo", ator="B")[0])
+        self.assertEqual(404, self.api(f"/solicitacoes/{protocolo}/resposta", ator="A")[0])
+
+    def test_upload_docx_e_audio_chega_a_revisao_sem_enviar_original_ao_provedor(self):
+        protocolo = self.solicitar()
+        docx = self.anexar(protocolo, "docx")
+        audio = self.anexar(protocolo, "audio")
+        evento, = self.pendentes()
+        opcoes = {"EDUORIENTA_ASR_EXTERNO": "fixtures_ficticias", "OPENAI_API_KEY": "credencial-ficticia-qa01"}
+        with (
+            patch.dict("os.environ", opcoes),
+            patch("app.services.documentos.audio.ClienteOpenAITranscricao") as provedor,
+        ):
+            primeira = self.despachar(evento)["encaminhamento"]
+            repeticao = self.despachar(evento)["encaminhamento"]
+        provedor.assert_not_called()
+        self.assertEqual({**primeira, "repetida": True}, repeticao)
+        self.assertEqual([(primeira["minuta_id"], 1)], self.versoes_individuais(protocolo))
+        self.assertEqual([], self.pendentes())
+
+        rota = f"/revisoes/individual/{protocolo}"
+        status, revisao = self.api(rota, ator="R")
+        self.assertEqual(200, status, revisao)
+        self.assertEqual({docx, audio}, {anexo["id"] for anexo in revisao["anexos"]})
+        extracao, = revisao["extracoes"]
+        self.assertEqual((docx, "docx", "concluida"), (extracao["anexo_id"], extracao["formato"], extracao["estado"]))
+        campos = extracao["campos"]
+        self.assertTrue(any("parágrafo" in campo["origem"]["localizador"] for campo in campos))
+        self.assertTrue(any("tabela" in campo["origem"]["localizador"] and "SED10" in campo["valor"] for campo in campos))
+        self.assertEqual({docx}, {campo["origem"]["anexo_id"] for campo in campos})
+        minuta = revisao["versoes"][0]["artefato"]
+        self.assertIn(f"O áudio do anexo {audio} precisa de escuta pelo revisor.", minuta["pendencias"])
+        self.assertIsNone(minuta["revisao"])
+        self.assertEqual(403, self.api(rota, ator="A")[0])
+        for anexo in (docx, audio):
+            self.assertEqual(404, self.api(f"/anexos/{anexo}/conteudo", ator="B")[0])
+        self.assertEqual(404, self.api(f"/solicitacoes/{protocolo}/resposta", ator="A")[0])
+
     def test_recebimento_complementacao_e_decisao_humana_em_novas_execucoes(self):
         self.assertEqual(403, self.api(FILA, ator="A")[0])
         protocolo = self.solicitar()

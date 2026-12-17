@@ -197,7 +197,8 @@ class ArquivosPrivados:
         return dados
 
 
-def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo, sha, chave, *, ao_registrar=None):
+def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo, sha, chave, *,
+                 ao_registrar=None, ao_reenviar=None):
     try:
         chave = IDENTIFICADOR.validate_python(chave)
     except ValidationError:
@@ -212,7 +213,10 @@ def guardar_anexo(database, arquivos, pessoa, protocolo, nome, formato, conteudo
         if anterior is not None:
             if anterior.payload_sha256 != payload_hash:
                 raise AcessoRecusado("Chave de reenvio utilizada com outro arquivo.", 409)
-            return AnexoV1.model_validate(anterior.resultado), True
+            item = AnexoV1.model_validate(anterior.resultado)
+            if ao_reenviar is not None:
+                ao_reenviar(session, pedido, item.id)
+            return item, True
         item = AnexoV1(id=str(uuid4()), protocolo=protocolo, formato=formato, nome_original=nome,
                        tipo_mime=mime, tamanho_bytes=len(conteudo), sha256=sha, recebido_em=utc_now())
         # Publica bytes completos antes dos metadados. Falhas deixam somente orfaos,

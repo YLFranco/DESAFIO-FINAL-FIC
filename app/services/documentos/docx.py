@@ -268,6 +268,10 @@ def _excluido(el, propriedades, marca):
     return el.find(f"{W}{propriedades}/{W}{marca}") is not None
 
 
+def _grade_tem_texto(grade):
+    return any(celula.texto_tratado for linha in grade for celula in linha)
+
+
 def _texto_celula(tc, ctx, local):
     partes = []
     for el in _filhos_bloco(tc):
@@ -276,8 +280,10 @@ def _texto_celula(tc, ctx, local):
         elif el.tag == W + "tbl":
             ctx.aninhadas += 1
             grade, _ = _tabela(el, f"{local}, tabela aninhada", ctx)
-            linhas = [" | ".join(c.texto_bruto for c in linha if c.texto_bruto is not None) for linha in grade if linha]
-            partes.append("\n".join(linhas))
+            if _grade_tem_texto(grade):
+                linhas = [" | ".join(c.texto_bruto for c in linha if c.texto_bruto is not None)
+                          for linha in grade if linha]
+                partes.append("\n".join(linhas))
         elif el.tag in NAO_SUPORTADOS:
             ctx.nao_suportado(NAO_SUPORTADOS[el.tag], local)
     return "\n".join(partes)
@@ -373,8 +379,8 @@ def _ler_corpo(doc, raiz, ctx):
         elif el.tag == W + "tbl":
             tabelas += 1
             grade, alertas = _tabela(el, f"corpo, tabela {tabelas}", ctx)
-            if grade and not any(grade):
-                continue  # todas as linhas foram excluídas por revisão; o índice da tabela é mantido
+            if not _grade_tem_texto(grade):
+                continue  # O índice físico da próxima tabela é preservado.
             ordem += 1
             bruto = "\n".join(" | ".join(c.texto_bruto or "" for c in linha) for linha in grade if linha)
             doc.elementos.append(ElementoDocx(id=f"t{tabelas}", tipo="tabela", ordem=ordem, indice_tipo=tabelas,
@@ -470,10 +476,10 @@ def extrair_docx(caminho, anexo, *, limites=None):
 
 # --------------------------------------------------------------------------- contrato v1
 
-def _localizar(doc, elemento):
+def _localizar(elementos, elemento):
     achado = re.fullmatch(r"(t[1-9][0-9]*):l([1-9][0-9]*):c([1-9][0-9]*)", elemento)
     alvo = achado[1] if achado else elemento
-    el = next((e for e in doc.elementos if e.id == alvo), None)
+    el = elementos.get(alvo)
     if el is None:
         raise ValueError("Elemento de origem inexistente.")
     if not achado:
@@ -488,9 +494,10 @@ def _localizar(doc, elemento):
 def adaptar_anexo_docx(doc, anexo, campos=()):
     sem_hash, divergente = conferir_vinculo(doc, anexo, FormatoEntrada.DOCX, VERSAO_EXTRACAO_DOCX,
                                             vazio=not doc.elementos)
+    elementos = {elemento.id: elemento for elemento in doc.elementos}
 
     def adaptar(c):
-        texto, localizador = _localizar(doc, c.elemento)
+        texto, localizador = _localizar(elementos, c.elemento)
         if c.estado == EstadoCampo.APRESENTADO_LEGIVEL and str(c.valor) not in texto:
             raise ValueError("Valor declarado não consta no elemento de origem.")
         return campo_v1(c, OrigemExtracaoV1(anexo_id=anexo.id, formato=FormatoEntrada.DOCX,
@@ -499,6 +506,16 @@ def adaptar_anexo_docx(doc, anexo, campos=()):
     convertidos = [adaptar(c) for c in campos] if doc.estado != "falha" else []
     return montar_extracao(doc, anexo, "docx: zipfile + xml.etree (stdlib)", convertidos, doc.alertas,
                            sem_hash, divergente)
+
+
+def extrair_docx_para_revisao(caminho, anexo):
+    """Preserva a leitura literal do corpo e das tabelas com o localizador de cada bloco."""
+    doc = extrair_docx(caminho, anexo)
+    campos = (
+        CampoMidia(elemento.id, elemento.texto_tratado, EstadoCampo.APRESENTADO_LEGIVEL, elemento.id)
+        for elemento in doc.elementos if elemento.texto_tratado
+    )
+    return adaptar_anexo_docx(doc, anexo, campos)
 
 
 def campos_docx_qa01(doc):
@@ -520,4 +537,6 @@ def campos_docx_qa01(doc):
     return list(encontrados.values())
 
 
-__all__ = ["adaptar_anexo_docx", "campos_docx_qa01", "extrair_docx", "xml_seguro", "ErroCodigo"]
+__all__ = [
+    "adaptar_anexo_docx", "campos_docx_qa01", "extrair_docx", "extrair_docx_para_revisao", "xml_seguro", "ErroCodigo",
+]
