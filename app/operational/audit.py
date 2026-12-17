@@ -21,6 +21,7 @@ from app.persistence.repository import (
 from .audit_metadata import technical_reference
 
 TIPO_EVENTO = "auditoria_etapa"
+AUDITORIA_TENTATIVA = "auditoria_tentativa_workflow"
 Referencia = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=128,
                                              pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"),
                        AfterValidator(technical_reference)]
@@ -79,6 +80,26 @@ class DetalhesAuditoria(ModeloEstrito):
     def coerencia(self) -> Self:
         if (self.resultado == "falha") != (self.erro_codigo is not None):
             raise ValueError("Erro deve corresponder ao resultado da etapa")
+        return self
+
+
+class DetalhesTentativaWorkflow(ModeloEstrito):
+    execucao_id: Referencia
+    ferramenta: Ferramenta
+    chamada: Annotated[int, Field(strict=True, ge=1)]
+    tentativa: Annotated[int, Field(strict=True, ge=1)]
+    duracao_ms: Annotated[int, Field(strict=True, ge=0)]
+    resultado: Literal["concluida", "falha"]
+    erro: Literal["banco_ocupado", "timeout", "limite_provedor", "prazo_excedido", "falha_permanente"] | None
+    fontes_ids: list[Referencia] = Field(max_length=100)
+    modelo: NomeTecnico | None
+    versao_prompt: NomeTecnico | None
+    tokens_consumidos: Annotated[int, Field(strict=True, ge=0)] | None
+
+    @model_validator(mode="after")
+    def coerencia(self) -> Self:
+        if (self.resultado == "falha") != (self.erro is not None):
+            raise ValueError("Erro deve corresponder ao resultado da tentativa")
         return self
 
 
@@ -220,15 +241,16 @@ class ServicoAuditoria:
             if (perfil not in ator.perfis or usuario is None or not usuario.ativo or
                     session.get(PapelUsuario, (ator.id, perfil)) is None):
                 raise PermissaoPersistencia("Perfil humano necessario")
-            query = select(Evento).where(Evento.tipo == TIPO_EVENTO, Evento.id > apos_id)
+            query = select(Evento).where(Evento.id > apos_id)
             if protocolo is not None:
                 if session.get(Solicitacao, protocolo) is None:
                     raise RegistroNaoEncontrado("Solicitacao nao encontrada")
-                query = query.where(Evento.protocolo == protocolo)
+                query = query.where(Evento.protocolo == protocolo,
+                                    Evento.tipo.in_((TIPO_EVENTO, AUDITORIA_TENTATIVA)))
             else:
                 if relatorio_versao is None:
                     raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
-                query = query.where(Evento.protocolo.is_(None),
+                query = query.where(Evento.tipo == TIPO_EVENTO, Evento.protocolo.is_(None),
                                     Evento.detalhes["relatorio_id"].as_string() == relatorio_id,
                                     Evento.detalhes["relatorio_versao"].as_integer() == relatorio_versao)
                 # Uma falha na geracao pode preceder a criacao do relatorio.
@@ -239,7 +261,8 @@ class ServicoAuditoria:
                     Evento.detalhes["relatorio_versao"].as_integer() == relatorio_versao).limit(1))
                 if existente is None and session.get(VersaoGerencial, (relatorio_id, relatorio_versao)) is None:
                     raise RegistroNaoEncontrado("Versao gerencial nao encontrada")
+            modelos = {TIPO_EVENTO: DetalhesAuditoria, AUDITORIA_TENTATIVA: DetalhesTentativaWorkflow}
             return [{"id": e.id, "protocolo": e.protocolo, "ator_id": e.ator_id,
                      "tipo": e.tipo, "instante": e.instante.isoformat(),
-                     "detalhes": DetalhesAuditoria.model_validate(e.detalhes).model_dump(mode="json")}
+                     "detalhes": modelos[e.tipo].model_validate(e.detalhes).model_dump(mode="json")}
                     for e in session.scalars(query.order_by(Evento.id).limit(limite))]

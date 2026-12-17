@@ -1,0 +1,102 @@
+{
+  "name": "EduOrienta · UI04 Orientação geral",
+  "active": false,
+  "nodes": [
+    {
+      "id": "fb875e86-062a-4d74-a69b-ccbb91ba3378",
+      "name": "Receber pergunta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [0, 0],
+      "webhookId": "37686b74-dd1c-4ac9-87ae-e0c29a87f1d2",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eduorienta/orientacoes",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Entrada de eventos"
+        }
+      }
+    },
+    {
+      "id": "ad27d969-630b-4938-9305-0f6bd882b3e8",
+      "name": "Consultar acervo autorizado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/api/v1/interno/workflows/orientacoes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({pergunta: $json.body.pergunta, categoria: $json.body.categoria, ano_letivo: $json.body.ano_letivo}) }}",
+        "options": {
+          "timeout": 5500,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Serviço de atendimento"
+        }
+      }
+    },
+    {
+      "id": "06daa416-c688-44c6-9f77-8f176dfea904",
+      "name": "Responder orientação",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [520, 0],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receber pergunta": {
+      "main": [
+        [
+          {
+            "node": "Consultar acervo autorizado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar acervo autorizado": {
+      "main": [
+        [
+          {
+            "node": "Responder orientação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

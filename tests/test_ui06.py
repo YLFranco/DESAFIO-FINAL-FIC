@@ -340,7 +340,7 @@ class ConsultaAPI09Tests(unittest.TestCase):
         self.assertEqual(previa.versao_dados, "API09-FICTICIA/1")
         self.assertEqual(previa.indicadores, ind.model_dump(mode="json"))
         self.assertIn("API09", previa.origem)
-        self.assertIn("#27", previa.situacao_envio)
+        self.assertIn("Confira os dados antes de enviar", previa.situacao_envio)
 
 
 class VisoesTests(unittest.TestCase):
@@ -404,8 +404,8 @@ class SolicitacaoMinutaTests(unittest.TestCase):
         self.assertEqual(primeira.corte, datetime.fromisoformat("2026-12-13T00:00:00-04:00"))
         self.assertEqual(primeira.versao_dados, "QA-IND-01/0.1")
         self.assertTrue(primeira.simulacao)
-        for issue in ("#27", "#28"):
-            self.assertIn(issue, primeira.situacao_envio)
+        self.assertIn("não enviada", primeira.situacao_envio)
+        self.assertIn("#28", primeira.situacao_envio)
 
 
 def roteiro_dashboard():
@@ -630,7 +630,7 @@ class TelaDashboardTests(unittest.TestCase):
             self.assertFalse(previa.simulacao)
             texto = self.texto(app)
             for trecho in ("Versão dos dados: API09-FICTICIA/3", "Prévia nº 1 · DADOS DA API09",
-                           "Origem dos dados: API09 (GET /api/v1/indicadores)", "Envio pendente da #27"):
+                           "Origem dos dados: API09 (GET /api/v1/indicadores)", "Confira os dados antes de enviar"):
                 self.assertIn(trecho, texto)
 
             app = self.filtrar(app, "SED10")  # recorte divergente: painel bloqueado, previa preservada
@@ -675,7 +675,6 @@ class TelaDashboardTests(unittest.TestCase):
         self.assertIn("Prévia nº 1 · SIMULAÇÃO LOCAL", texto)
         self.assertIn("Prévia nº 2 · SIMULAÇÃO LOCAL", texto)
         self.assertIn("Origem dos dados: fictícia (QA-IND-01", texto)
-        self.assertIn("Envio pendente da #27", texto)
         self.assertTrue(primeira.simulacao and segunda.simulacao)  # UI07 em demo continua recebendo as previas
         self.assertIn("Recorte: 11/12/2026 a 12/12/2026 · todos os serviços · todas as situações", texto)
         self.assertIn("Versão dos dados: QA-IND-01/0.1", texto)

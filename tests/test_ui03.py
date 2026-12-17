@@ -8,6 +8,7 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
@@ -15,7 +16,7 @@ from app.contracts.v1 import RespostaPublicaV1
 from app.contracts.v1.enums import FormatoEntrada, Situacao
 from ui import acompanhamento as acp
 from ui import solicitacao as regras
-from ui.conexao import FalhaConexao
+from ui.conexao import ClienteAPI, FalhaConexao
 from ui.config import UISettings
 from ui.sessao import PERFIS_DEMO, Usuario
 
@@ -243,9 +244,9 @@ class IntegracaoTests(unittest.TestCase):
 
     def test_rotas_pendentes_nao_consultam_nem_gravam(self):
         pendente = acp.ConsultaPendente()
-        with self.assertRaisesRegex(acp.ConsultaIndisponivel, "Issue #8"):
+        with self.assertRaisesRegex(acp.ConsultaIndisponivel, "sessão de cidadão"):
             pendente.listar("QA-ATOR-A")
-        with self.assertRaisesRegex(acp.ConsultaIndisponivel, "Nada foi enviado"):
+        with self.assertRaisesRegex(acp.ConsultaIndisponivel, "sessão de cidadão"):
             pendente.complementar("LAB-EDU-0001", "QA-ATOR-A", anexo_legivel(), "CH-1")
 
 
@@ -401,16 +402,124 @@ class TelaMinhasSolicitacoesTests(unittest.TestCase):
         app = self.enviar(self.abrir_protocolo(self.abrir(), "LAB-EDU-0001"))
         self.assertIn("Selecione ao menos um arquivo", self.textos(app.error))
 
-    def test_sem_simulacao_a_tela_informa_a_integracao_pendente(self):
+    def test_sem_simulacao_a_tela_informa_a_sessao_necessaria(self):
         with mock.patch.object(acp, "criar_consulta", return_value=acp.ConsultaPendente()):
             app = self.abrir()
-        self.assertIn("Issue #8", self.textos(app.info))
+        self.assertIn("sessão de cidadão", self.textos(app.info))
         self.assertEqual(len(app.selectbox), 0)
 
     def test_outros_perfis_nao_veem_a_tela(self):
         app = self.abrir("QA-ATOR-R")
         self.assertIn("não está disponível", self.textos(app.error))
         self.assertEqual(len(app.selectbox), 0)
+
+    def test_api_consulta_complemento_reenvio_reinicio_e_resposta_publica(self):
+        from streamlit.testing.v1 import AppTest
+
+        from app.contracts.v1 import MinutaIndividualV1, SolicitacaoCriarV1, SolicitacaoV1
+        from app.contracts.v1.enums import Categoria, DecisaoRevisao, Perfil, Vinculo
+        from app.core.config import Settings
+        from app.main import create_app
+        from app.operational.auth import provisionar
+        from app.operational.review import ServicoProcessamento, ServicoRevisao, fingerprint
+        from tests.test_api06 import SENHA_TESTE, preparar
+        from tests.test_audit_http import servir
+        from ui.sessao import CHAVE_SESSAO_API, entrar_api
+
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        config = Settings(database_path=Path(pasta.name) / "pedido.sqlite3", private_path=Path(pasta.name) / "privado")
+
+        def iniciar():
+            rodada = unittest.TestCase()
+            self.addCleanup(rodada.doCleanups)
+            api = create_app(config)
+            rodada.addCleanup(api.state.operational_database.close)
+            cliente = ClienteAPI(servir(rodada, api), 5)
+            estado = {}
+            return rodada, api, cliente, estado
+
+        rodada, api, cliente, estado = iniciar()
+        db = api.state.operational_database
+        db.migrate()
+        preparar(db)
+        revisor = preparar(db, "QA-ATOR-R", Perfil.REVISOR_INDIVIDUAL)
+        provisionar(db, "QA-ATOR-B", "Cidadão B fictício", [Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL], SENHA_TESTE)
+        cidadao = entrar_api(estado, cliente, "QA-ATOR-A", SENHA_TESTE)
+        sessao = estado[CHAVE_SESSAO_API]
+        entrada = SolicitacaoCriarV1(titular_id=cidadao.id, solicitante_id=cidadao.id, vinculo=Vinculo.ESTUDANTE_MAIOR,
+                                     categoria=Categoria.SED10, ano_letivo=2027, mensagem="Pedido fictício de matrícula.",
+                                     chave_idempotencia="QA-UI03-PEDIDO")
+        pedido = SolicitacaoV1.model_validate(cliente.enviar_json(
+            "/api/v1/solicitacoes", entrada.model_dump(mode="json"), token=sessao.token, status_esperado=200,
+        ))
+        original_ilegivel, = envio(ILEGIVEL, original(ILEGIVEL), FormatoEntrada.PDF_DIGITALIZADO)
+        inicial = cliente.enviar_anexo(pedido.protocolo, original_ilegivel, token=sessao.token)
+        servico = ServicoRevisao(db, revisor)
+        servico.transicionar(pedido.protocolo, 1, Situacao.EM_PROCESSAMENTO, "Início da análise", "QA-UI03-INICIO")
+        servico.transicionar(pedido.protocolo, 2, Situacao.AGUARDANDO_COMPLEMENTACAO,
+                             "Justificativa interna QA-RESTRITA", "QA-UI03-PENDENCIA")
+        rota = f"/api/v1/solicitacoes/{pedido.protocolo}/andamento"
+        token_b = cliente.entrar("QA-ATOR-B", SENHA_TESTE).access_token
+        self.assertEqual(cliente.obter_lista_json("/api/v1/solicitacoes?como_cidadao=true", token=token_b), [])
+        with self.assertRaises(FalhaConexao) as bloqueio:
+            cliente.obter_json(rota, token=token_b)
+        self.assertEqual(bloqueio.exception.status_http, 404)
+        self.assertNotIn("QA-RESTRITA", str(cliente.obter_json(rota, token=sessao.token)))
+
+        app = AppTest.from_function(roteiro_tela, default_timeout=20)
+        for chave, valor in estado.items():
+            app.session_state[chave] = valor
+        app.session_state["_config"] = UISettings(api_url=cliente.base_url)
+        app = self.abrir_protocolo(app.run(), pedido.protocolo)
+        self.assertNotIn("QA-PROT-A", self.textos(app.markdown))
+        self.assertIn(ILEGIVEL, self.anexos_registrados(app)[0])
+        app = self.tipo_pdf(self.anexar(app, [LEGIVEL]))
+        enviar = ClienteAPI.enviar_anexo
+
+        def perder_confirmacao(cliente, protocolo, anexo, **opcoes):
+            enviar(cliente, protocolo, anexo, **opcoes)
+            raise FalhaConexao("Confirmação do upload perdida.")
+
+        with mock.patch.object(ClienteAPI, "enviar_anexo", perder_confirmacao):
+            app = self.enviar(app)
+        self.assertIn("seleção de arquivos foi mantida", self.textos(app.error))
+        app = self.enviar(app)
+        self.assertFalse(app.exception)
+        self.assertIn("Complemento recebido pela API", self.textos(app.success))
+        self.assertEqual(len(self.anexos_registrados(app)), 2)
+
+        original_apos_envio = acp.ConsultaAPI(cliente, sessao).detalhar(pedido.protocolo, cidadao.id)
+        rodada.doCleanups()
+        _, api, cliente, estado = iniciar()
+        db = api.state.operational_database
+        entrar_api(estado, cliente, cidadao.id, SENHA_TESTE)
+        sessao = estado[CHAVE_SESSAO_API]
+        consulta = acp.ConsultaAPI(cliente, sessao)
+        self.assertEqual(consulta.detalhar(pedido.protocolo, cidadao.id), original_apos_envio)
+        reenvio = consulta.complementar(pedido.protocolo, cidadao.id, anexo_legivel(), "QA-UI03-NOVA-SESSAO")
+        self.assertEqual(reenvio, original_apos_envio)
+        self.assertIn(inicial, reenvio.anexos)
+        self.assertEqual(reenvio.pendencias[0].situacao, "complemento_enviado")
+
+        worker = ServicoProcessamento(db)
+        trabalhador = worker.transicionar(pedido.protocolo, reenvio.solicitacao.versao, Situacao.EM_PROCESSAMENTO)
+        self.assertEqual(trabalhador.protocolo, pedido.protocolo)
+        minuta = json.loads((ROOT / "app/examples/v1/minuta_individual.json").read_text(encoding="utf-8"))
+        minuta.update(protocolo=pedido.protocolo, id="QA-MIN-UI03", versao=1, revisao=None,
+                      situacao="aguardando_revisao", criada_em=trabalhador.atualizada_em)
+        pendente = worker.salvar_minuta(MinutaIndividualV1.model_validate(minuta))
+        servico = ServicoRevisao(db, revisor)
+        servico.revisar(pendente.id, 1, DecisaoRevisao.APROVADA, "QA-RESTRITA-APROVACAO",
+                        fingerprint(pendente), "QA-UI03-REVISAO", protocolo=pedido.protocolo)
+        em_revisao = cliente.obter_json(rota, token=sessao.token)
+        self.assertEqual(em_revisao["solicitacao"]["situacao"], Situacao.AGUARDANDO_REVISAO)
+        self.assertIsNone(em_revisao["resposta"])
+        self.assertNotIn("QA-RESTRITA", str(em_revisao))
+        servico.liberar(pendente.id, 1, fingerprint(pendente), "QA-UI03-ENTREGA", protocolo=pedido.protocolo)
+        liberado = consulta.detalhar(pedido.protocolo, cidadao.id)
+        self.assertEqual(liberado.resposta_liberada.texto, pendente.texto)
+        self.assertEqual(liberado.pendencias[0].situacao, "resolvida")
 
 
 @unittest.skipUnless(TEM_STREAMLIT, "instale requirements-ui.txt para os testes de interface")

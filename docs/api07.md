@@ -34,14 +34,18 @@ Prefixo `/api/v1/revisoes`. Todas as operações exigem identidade humana.
 | Recurso | Operações | Perfil |
 |---|---|---|
 | `/individual/{protocolo}/{artefato_id}/{versao}` | GET, POST `/decisao`, `/edicao`, `/liberacao` | revisor_individual |
+| `/gerencial` | GET, lista com a versão vigente de cada relatório e seu recorte | gestor |
+| `/gerencial/{artefato_id}` | GET, histórico com instantâneos, hashes e registros de edição e publicação | gestor |
 | `/gerencial/{artefato_id}/{versao}` | GET, POST `/decisao`, `/edicao`, `/liberacao` | gestor |
 | `/solicitacoes/{protocolo}/situacao` | POST | revisor_individual |
 
-GET devolve `{artefato, sha256}`. O hash identifica todo o conteúdo da versão,
+GET por versão devolve `{artefato, sha256}`. O hash identifica todo o conteúdo da versão,
 incluindo fontes, ano letivo, criação e indicadores; exclui somente os campos
 mutáveis `situacao` e `revisao`. Comandos de decisão, edição e liberação
 exigem `esperado_sha256` e `chave_idempotencia`. Decisão acrescenta `decisao`
-e `justificativa`; edição acrescenta somente `texto`. Corpo não aceita
+e `justificativa`. A edição recebe `texto` e, na fila gerencial, pode registrar
+`justificativa` como motivo no histórico. Edições antigas seguem legíveis
+com o motivo vazio. O servidor não recebe do corpo os campos
 `revisor_id`, `perfil`, `instante`, titular ou revisão embutida. Identidade e
 instante da decisão são atribuídos pelo servidor. Resposta de comando:
 `{dados, repetida}`.
