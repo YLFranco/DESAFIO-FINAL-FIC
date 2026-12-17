@@ -36,17 +36,18 @@ from ui.sessao import CHAVE_SESSAO_API, SessaoAPI
 RAIZ = Path(__file__).resolve().parents[1]
 ORIGINAIS_QA01 = RAIZ / "tests" / "qa01" / "originais"
 
-# Decisoes oferecidas nesta parte da UI05 e a situacao que cada uma da a versao examinada.
-# O pedido de complementacao ao cidadao reabre pendencia no protocolo e fica para a integracao (#13).
+# Decisões e situações da fila simulada. Na API, o pedido de complemento também abre uma pendência no protocolo.
 SITUACAO_POR_DECISAO = {
     DecisaoRevisao.APROVADA: "aprovada",
     DecisaoRevisao.REPROVADA: "reprovada",
     DecisaoRevisao.SOLICITAR_CORRECAO: "em_correcao",
 }
+DECISOES_API = (*SITUACAO_POR_DECISAO, DecisaoRevisao.SOLICITAR_COMPLEMENTACAO)
 ROTULO_ACAO = {
     DecisaoRevisao.APROVADA: "Aprovar",
     DecisaoRevisao.REPROVADA: "Reprovar",
     DecisaoRevisao.SOLICITAR_CORRECAO: "Pedir correção",
+    DecisaoRevisao.SOLICITAR_COMPLEMENTACAO: "Solicitar complemento",
 }
 ROTULO_DECISAO = {
     DecisaoRevisao.APROVADA: "Aprovada",
@@ -293,7 +294,7 @@ class FilaRevisaoAPI:
 
     def decidir(self, protocolo, versao_examinada, decisao, justificativa, revisor) -> ItemRevisao:
         minuta = self._contexto(protocolo, revisor).versao(versao_examinada)
-        if decisao not in SITUACAO_POR_DECISAO or not justificativa.strip():
+        if decisao not in DECISOES_API or not justificativa.strip():
             raise ValueError("Selecione uma decisão da fila e informe a justificativa.")
         if decisao == DecisaoRevisao.APROVADA:
             if not minuta.fontes:
