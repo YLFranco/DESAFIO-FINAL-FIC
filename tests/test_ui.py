@@ -291,12 +291,16 @@ class InterfaceTests(ExecucaoInterface, unittest.TestCase):
         self.assertNotIn(CHAVE_USUARIO, app.session_state)
 
     def test_cada_perfil_ve_somente_sua_area_e_sair_limpa_sessao(self):
+        from streamlit import navigation
+
         for ator, titulo in [("QA-ATOR-A", "Área do cidadão"), ("QA-ATOR-R", "Área do revisor"),
                              ("QA-ATOR-G", "Área do gestor")]:
             with self.subTest(ator=ator):
-                app = self.entrar(self.iniciar(), ator)
+                with mock.patch("streamlit.navigation", wraps=navigation) as navegar:
+                    app = self.entrar(self.iniciar(), ator)
                 self.assertFalse(app.exception)
                 self.assertEqual(app.title[0].value, titulo)
+                self.assertEqual(list(navegar.call_args.args[0]), ["Atendimento"])
                 app.session_state["rascunho"] = "dado da sessao"
                 sair_botao = next(item for item in app.sidebar.button if item.label == "Sair")
                 sair_botao.click().run()
@@ -343,6 +347,7 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
         app = self.iniciar()
         self.assertFalse(app.exception)
         self.assertIn(f"API disponível · contratos {CONTRACT_VERSION}", " ".join(item.value for item in app.success))
+        self.assertEqual([botao.label for botao in app.button], ["Entrar"])
 
     def login(self, app, identificador, senha=None):
         app.text_input(key="_login_usuario").input(identificador)
