@@ -1,7 +1,9 @@
 """UI06 (#26): Dashboard gerencial da area do gestor.
 
 Painel da branch prototipo com filtros, cartões e cinco pares gráfico/tabela.
-A tela exibe os valores do contrato IndicadoresV1 (ver ui/dashboard.py).
+A tela exibe os valores do contrato IndicadoresV1 (ver ui/dashboard.py): da API09
+para o gestor autenticado, ou de QA-IND-01 para o perfil fictício em demo local.
+Uma única consulta por execução alimenta cartões, gráficos e tabelas.
 """
 
 from datetime import date
@@ -60,9 +62,9 @@ def aplicar_cenario(filtros: dsh.Filtros) -> None:
     st.session_state[CHAVE_SITUACAO] = filtros.situacao.value if filtros.situacao else TODOS
 
 
-def ler_filtros() -> dsh.Filtros | None:
+def ler_filtros(periodo_padrao: tuple[date, date] = PERIODO_PADRAO) -> dsh.Filtros | None:
     """Um unico recorte para as cinco visoes. Devolve None enquanto o periodo esta incompleto."""
-    st.session_state.setdefault(CHAVE_PERIODO, PERIODO_PADRAO)
+    st.session_state.setdefault(CHAVE_PERIODO, periodo_padrao)
     colunas = st.columns([2, 2, 2])
     periodo = colunas[0].date_input("Período de abertura", key=CHAVE_PERIODO, format="DD/MM/YYYY",
                                     help="Dias inclusive, no fuso America/Cuiaba.")
@@ -199,16 +201,49 @@ def mostrar_visao(visao: dsh.Visao, filtros: dsh.Filtros) -> None:
 
 # --- Solicitacao de minuta ------------------------------------------------------------------
 
-def mostrar_solicitacoes() -> None:
+def mostrar_andamento_minuta(fonte: dsh.IndicadoresAPI, item, envio) -> None:
+    st.caption(f"Solicitação recebida · execução {envio.execucao_id}")
+    try:
+        andamento = fonte.consultar_minuta(item, envio)
+    except FalhaConexao as erro:
+        st.warning(erro.texto(), icon=":material/warning:")
+        return
+    if andamento.estado == "aguardando_revisao" and andamento.minuta is not None:
+        st.success(
+            f"Minuta {andamento.minuta.id} · versão {andamento.minuta.versao} · Aguardando revisão gerencial.",
+            icon=":material/task_alt:",
+        )
+    elif andamento.estado == "falha":
+        mensagens = {
+            "sessao_encerrada": "A sessão que solicitou a minuta expirou ou foi encerrada.",
+            "versao_divergente": "A versão dos indicadores mudou. Atualize o painel e confira uma nova prévia.",
+            "limite_tentativas": "O processamento atingiu o limite de tentativas.",
+        }
+        st.error(mensagens.get(andamento.motivo, "A geração da minuta falhou. Consulte a auditoria da execução."))
+    elif andamento.estado == "em_processamento":
+        st.info("Geração da minuta em andamento.")
+    else:
+        st.info("Aguardando processamento pelo n8n.")
+
+
+def mostrar_solicitacoes(fonte) -> None:
     solicitacoes = st.session_state.get(dsh.CHAVE_SOLICITACOES, [])
     if not solicitacoes:
         return
+    envios = st.session_state.setdefault(dsh.CHAVE_ENVIOS, {})
     st.markdown("#### Prévias de solicitação de minuta")
+    if envios:
+        st.button("Atualizar andamento", icon=":material/refresh:")
     for item in reversed(solicitacoes):
         with st.container(border=True, key=f"edu-previa-{item.numero}"):
-            st.markdown(f"**Prévia nº {item.numero} · SIMULAÇÃO LOCAL** · solicitada em {data_hora(item.solicitada_em)}")
-            st.warning(item.situacao_envio, icon=":material/science:")
+            st.markdown(f"**Prévia nº {item.numero} · {item.rotulo}** · solicitada em {data_hora(item.solicitada_em)}")
+            envio = envios.get(item.chave_envio)
+            if envio is not None and isinstance(fonte, dsh.IndicadoresAPI):
+                mostrar_andamento_minuta(fonte, item, envio)
+            else:
+                st.warning(item.situacao_envio, icon=":material/science:" if item.simulacao else ":material/schedule:")
             st.markdown(
+                f"- Origem dos dados: {item.origem}\n"
                 f"- Recorte: {item.descricao_recorte}\n"
                 f"- Filtros: `{item.filtros}`\n"
                 f"- Data de corte: {data_hora(item.corte)} (exclusiva, America/Cuiaba)\n"
@@ -216,21 +251,48 @@ def mostrar_solicitacoes() -> None:
             )
             with st.expander("Cópia dos indicadores exibidos"):
                 st.json(item.indicadores, expanded=False)
+            if envio is None and not item.simulacao and isinstance(fonte, dsh.IndicadoresAPI):
+                if st.button("Enviar para gerar minuta", key=f"edu-enviar-{item.numero}", icon=":material/send:"):
+                    try:
+                        envios[item.chave_envio] = fonte.enviar_minuta(item)
+                    except FalhaConexao as erro:
+                        st.error(erro.texto(), icon=":material/error:")
+                    else:
+                        st.rerun()
+
+
+CHAVE_AVISO_MINUTA = PREFIXO + "aviso_minuta"
+
+
+def registrar_minuta(usuario_id: str, filtros: dsh.Filtros, ind, simulacao: bool) -> None:
+    """Callback do botao: usa os argumentos da execucao renderizada, antes de qualquer nova consulta no rerun."""
+    try:
+        item = dsh.solicitar_minuta(st.session_state, usuario_id, filtros, ind, simulacao=simulacao)
+    except dsh.FalhaCarga as erro:
+        st.session_state[CHAVE_AVISO_MINUTA] = ("erro", f"A prévia não foi registrada: {erro}")
+        return
+    origem = "dados fictícios" if simulacao else "dados da API09"
+    st.session_state[CHAVE_AVISO_MINUTA] = (
+        "ok", f"Prévia nº {item.numero} registrada com {origem} (versão {item.versao_dados}).")
 
 
 def botao_minuta(usuario, filtros, ind, simulacao: bool) -> None:
-    disponivel = ind is not None and simulacao
-    if st.button(
+    disponivel = ind is not None
+    st.button(
         "Solicitar minuta gerencial", type="primary", icon=":material/description:",
         disabled=not disponivel, key=PREFIXO + "solicitar",
-        help="Guarda uma prévia local com os filtros, o corte, a versão dos dados e os indicadores deste recorte.",
-    ):
-        item = dsh.solicitar_minuta(st.session_state, usuario.id, filtros, ind)
-        st.success(f"Prévia nº {item.numero} registrada nesta sessão (simulação local, nada foi enviado).",
-                   icon=":material/task_alt:")
+        on_click=registrar_minuta, args=(usuario.id, filtros, ind, simulacao),
+        help="Guarda uma prévia na sessão com os filtros, o corte, a versão dos dados e os indicadores exibidos.",
+    )
+    aviso = st.session_state.pop(CHAVE_AVISO_MINUTA, None)
+    if aviso:
+        tipo, mensagem = aviso
+        if tipo == "ok":
+            st.success(mensagem, icon=":material/task_alt:")
+        else:
+            st.error(mensagem, icon=":material/error:")
     if not disponivel:
-        st.caption("Disponível quando os indicadores do recorte estiverem carregados. O envio real depende "
-                   "da API09 (#25) e da geração da minuta (#27).")
+        st.caption("Disponível quando os indicadores do recorte estiverem carregados e conferidos.")
 
 
 # --- Pagina ---------------------------------------------------------------------------------
@@ -242,7 +304,9 @@ def carregar(fonte, filtros):
     except dsh.RecorteNaoSimulado as aviso:
         return None, ("fora", str(aviso))
     except dsh.IndicadoresIndisponiveis as aviso:
-        return None, ("pendente", str(aviso))
+        return None, ("sessao", str(aviso))
+    except dsh.ProcessamentoPendente as aviso:
+        return None, ("processamento", aviso.texto())
     except FalhaConexao as erro:
         return None, ("falha", erro.texto())
     except dsh.FalhaCarga as erro:
@@ -272,7 +336,7 @@ def pagina_dashboard() -> None:
         atalhos_simulacao(fonte)
 
     with st.container(border=True, key="edu-filtros"):
-        filtros = ler_filtros()
+        filtros = ler_filtros(PERIODO_PADRAO if simulacao else dsh.periodo_recente())
     ind = None
     if filtros is not None:
         ind, problema = carregar(fonte, filtros)
@@ -282,14 +346,18 @@ def pagina_dashboard() -> None:
                 st.error(mensagem, icon=":material/error:")
             elif tipo == "fora":
                 st.warning(mensagem, icon=":material/filter_alt_off:")
+            elif tipo == "processamento":
+                st.warning(mensagem, icon=":material/hourglass_top:")
             else:
-                st.info(mensagem, icon=":material/info:")
+                st.warning(mensagem, icon=":material/lock:")
 
     with acoes:
         botao_minuta(usuario, filtros, ind, simulacao)
     if ind is not None:
+        origem = "fictícia (QA-IND-01)" if simulacao else "API09"
         st.caption(
-            f"Recorte: {filtros.descrever()} · Corte: {data_hora(ind.recorte.corte)} (exclusivo) · "
+            f"Origem dos dados: {origem} · Recorte: {filtros.descrever()} · "
+            f"Corte: {data_hora(ind.recorte.corte)} (exclusivo) · "
             f"Fuso: {ind.recorte.fuso} · Versão dos dados: {ind.versao_dados} · "
             f"Gerado em: {data_hora(ind.gerados_em)} · Tempos em minutos"
         )
@@ -304,4 +372,4 @@ def pagina_dashboard() -> None:
                         mostrar_visao(visao, filtros)
             with st.container(key="edu-tempos"):
                 mostrar_visao(tempos, filtros)
-    mostrar_solicitacoes()
+    mostrar_solicitacoes(fonte)

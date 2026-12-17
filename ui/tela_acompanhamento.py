@@ -32,18 +32,18 @@ def limpar_complemento(estado, protocolo: str) -> None:
         del estado[chave]
 
 
-def mostrar_lista(itens: list[acp.ProtocoloCidadao]) -> None:
+def mostrar_lista(itens: list[acp.ProtocoloCidadao], rotular) -> None:
     linhas = "\n".join(
-        f"| {nome_protocolo(item.protocolo)} | {regras.ROTULO_CATEGORIA[item.solicitacao.categoria]} | "
+        f"| {rotular(item.protocolo)} | {regras.ROTULO_CATEGORIA[item.solicitacao.categoria]} | "
         f"{acp.ROTULO_SITUACAO[item.solicitacao.situacao]} | {data_hora(item.solicitacao.atualizada_em)} |"
         for item in itens
     )
     st.markdown("| Protocolo | Serviço | Situação | Última atualização |\n| --- | --- | --- | --- |\n" + linhas)
 
 
-def mostrar_detalhe(item: acp.ProtocoloCidadao) -> None:
+def mostrar_detalhe(item: acp.ProtocoloCidadao, rotular, *, consulta_real: bool) -> None:
     solicitacao = item.solicitacao
-    st.subheader(f"Protocolo {nome_protocolo(item.protocolo)}")
+    st.subheader(f"Protocolo {rotular(item.protocolo)}")
     st.markdown(
         f"- Serviço: {regras.ROTULO_CATEGORIA[solicitacao.categoria]}\n"
         f"- Ano letivo: {solicitacao.ano_letivo or 'não se aplica'}\n"
@@ -63,7 +63,9 @@ def mostrar_detalhe(item: acp.ProtocoloCidadao) -> None:
             # O pedido de envio so aparece enquanto a pendencia esta aberta.
             st.warning(f"{rotulo} · {regras.texto_seguro(pendencia.descricao)}", icon=":material/assignment_late:")
         elif pendencia.situacao == "complemento_enviado":
-            st.info(f"{rotulo}  \n{acp.ORIENTACAO_PENDENCIA[pendencia.situacao]}", icon=":material/hourglass_top:")
+            orientacao = ("O recebimento consta no histórico. Aguarde a conferência ou acrescente outro documento, se necessário."
+                          if consulta_real else acp.ORIENTACAO_PENDENCIA[pendencia.situacao])
+            st.info(f"{rotulo}  \n{orientacao}", icon=":material/hourglass_top:")
         else:
             st.success(f"{rotulo}  \n{acp.ORIENTACAO_PENDENCIA[pendencia.situacao]}", icon=":material/task_alt:")
 
@@ -112,9 +114,9 @@ def enviar_complemento(consulta, usuario, item: acp.ProtocoloCidadao, simulacao:
         return
     mantida = " A seleção de arquivos foi mantida para nova tentativa."
     try:
-        depois = acp.confirmar_complemento(
-            item, consulta.complementar(item.protocolo, usuario.id, anexos, chave), anexos,
-        )
+        depois = consulta.complementar(item.protocolo, usuario.id, anexos, chave)
+        if not isinstance(consulta, acp.ConsultaAPI):
+            depois = acp.confirmar_complemento(item, depois, anexos)
     except acp.ConsultaIndisponivel as aviso:
         st.info(str(aviso) + mantida, icon=":material/info:")
         return
@@ -125,7 +127,7 @@ def enviar_complemento(consulta, usuario, item: acp.ProtocoloCidadao, simulacao:
         st.error(erro.texto() + mantida, icon=":material/cloud_off:")
         return
     except (ValidationError, ValueError):
-        st.error("O complemento não foi confirmado. O protocolo continua como estava." + mantida,
+        st.error("A API ainda não confirmou o complemento completo. Confira os anexos do protocolo." + mantida,
                  icon=":material/error:")
         return
     limpar_complemento(st.session_state, item.protocolo)
@@ -151,6 +153,8 @@ def pagina_minhas_solicitacoes() -> None:
 
     consulta = acp.criar_consulta(config, usuario, st.session_state)
     simulacao = isinstance(consulta, acp.SimulacaoLocal)
+    consulta_real = isinstance(consulta, acp.ConsultaAPI)
+    rotular = nome_protocolo if simulacao else str
     if simulacao:
         st.warning(
             "Simulação local: protocolos fictícios da QA01 (caso QA-C09), sem consulta à API. "
@@ -175,16 +179,28 @@ def pagina_minhas_solicitacoes() -> None:
         st.info("Você ainda não tem solicitações registradas.", icon=":material/inbox:")
         return
 
-    mostrar_lista(itens)
+    mostrar_lista(itens, rotular)
     por_protocolo = {item.protocolo: item for item in itens}
     escolhido = st.selectbox(
-        "Abrir protocolo", list(por_protocolo), index=None, format_func=nome_protocolo,
+        "Abrir protocolo", list(por_protocolo), index=None, format_func=rotular,
         key=PREFIXO + "protocolo", placeholder="Escolha um protocolo",
     )
     if escolhido is None:
         return
     item = por_protocolo[escolhido]
+    if consulta_real:
+        try:
+            item = consulta.detalhar(escolhido, usuario.id)
+        except acp.AcessoNegado:
+            st.error("Este protocolo não está disponível para o seu usuário.", icon=":material/block:")
+            return
+        except FalhaConexao as erro:
+            st.error(erro.texto(), icon=":material/cloud_off:")
+            return
+        except (ValidationError, ValueError):
+            st.error("O detalhe recebido da API não pôde ser lido.", icon=":material/error:")
+            return
     with st.container(border=True):
-        mostrar_detalhe(item)
-        if item.aceita_complemento:
+        mostrar_detalhe(item, rotular, consulta_real=consulta_real)
+        if item.aceita_complemento or (consulta_real and acp.pendencia_de_complemento(item) is not None):
             enviar_complemento(consulta, usuario, item, simulacao)

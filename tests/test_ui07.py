@@ -1,4 +1,4 @@
-"""QA-C19 na revisão gerencial simulada, com o recorte congelado da UI06."""
+"""QA-C19 na revisão gerencial, com o recorte congelado da UI06."""
 
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -7,11 +7,13 @@ import unittest
 
 from app.contracts.v1 import IndicadoresV1, RelatorioGerencialV1
 from app.contracts.v1.enums import DecisaoRevisao, Perfil, Situacao
+from tests.test_compat_workflows import AmbienteWorkflows, SENHA_FICTICIA
 from ui import acompanhamento as acp
 from ui import dashboard as painel
 from ui import revisao_gerencial as regras
+from ui.conexao import ClienteAPI
 from ui.config import UISettings
-from ui.sessao import CHAVE_USUARIO, PERFIS_DEMO, sair
+from ui.sessao import CHAVE_USUARIO, PERFIS_DEMO, entrar_api, sair
 
 GESTOR = next(usuario for usuario in PERFIS_DEMO if usuario.perfil == Perfil.GESTOR)
 REVISOR = next(usuario for usuario in PERFIS_DEMO if usuario.perfil == Perfil.REVISOR_INDIVIDUAL)
@@ -178,9 +180,9 @@ class FilaGerencialTests(unittest.TestCase):
     def test_fila_restrita_a_gestor_demo_e_ao_estado_da_sessao(self):
         with self.assertRaises(PermissionError):
             regras.fila_da_sessao(CONFIG, REVISOR, self.estado)
-        with self.assertRaises(regras.IntegracaoGerencialPendente):
+        with self.assertRaises(regras.SessaoGerencialInvalida):
             regras.fila_da_sessao(CONFIG, replace(GESTOR, origem="api"), self.estado)
-        with self.assertRaises(regras.IntegracaoGerencialPendente):
+        with self.assertRaises(regras.SessaoGerencialInvalida):
             regras.fila_da_sessao(UISettings(perfis_demo=False), GESTOR, self.estado)
         fila = regras.fila_da_sessao(CONFIG, GESTOR, self.estado)
         fila.abrir(self.previa)
@@ -223,7 +225,7 @@ class TelaRevisaoGerencialTests(unittest.TestCase):
         self.assertIn("perfil gestor", app.error[0].value)
         self.assertEqual(len(app.button), 0)
         app = self.iniciar(usuario=replace(GESTOR, origem="api"))
-        self.assertIn("#13", app.info[0].value)
+        self.assertIn("sessão válida de gestor", app.info[0].value)
         self.assertEqual(len(app.button), 0)
 
     def test_sem_previa_indica_o_dashboard(self):
@@ -273,6 +275,91 @@ class TelaRevisaoGerencialTests(unittest.TestCase):
         self.assertEqual(publicada.relatorio.versao, 2)
         self.assertTrue(any("versão 2 publicada em simulação" in item.value for item in app.success))
         self.assertFalse(app.exception)
+
+
+@unittest.skipUnless(importlib.util.find_spec("streamlit"), "instale requirements-ui.txt")
+class TelaRevisaoGerencialAPITests(AmbienteWorkflows, unittest.TestCase):
+    def abrir_tela(self):
+        from streamlit.testing.v1 import AppTest
+
+        estado = {}
+        entrar_api(estado, ClienteAPI(self.base, 5), "G", SENHA_FICTICIA)
+        app = AppTest.from_function(roteiro_revisao, default_timeout=30)
+        app.session_state["_config"] = UISettings(api_url=self.base)
+        for chave, valor in estado.items():
+            app.session_state[chave] = valor
+        return app.run()
+
+    def test_revisao_persistida_da_versao_do_workflow_preserva_o_fluxo_individual(self):
+        protocolo = self.solicitar()
+        rota_pedido = f"/solicitacoes/{protocolo}"
+        situacao_original = self.api(rota_pedido, ator="A")
+        fila = "/revisoes/gerencial"
+        self.assertEqual(self.api(fila, ator="G"), (200, {"relatorios": []}))
+        self.assertEqual(self.api(fila, ator="A")[0], 403)
+
+        referencia, indicadores = self.aceitar_minuta()
+        self.assertEqual(self.andamento(referencia)["estado"], "pendente")
+        self.assertEqual(self.api(fila, ator="G"), (200, {"relatorios": []}))
+        resultado = self.despachar({**referencia, "fluxo": "minutas-gerenciais"})
+        self.assertEqual(self.andamento(referencia)["estado"], "aguardando_revisao")
+        identificador = resultado["minuta"]["id"]
+        historico = f"{fila}/{identificador}"
+        self.assertEqual(self.api(historico, ator="R")[0], 403)
+        _, primeira = self.api(historico, ator="G")
+        snapshot = primeira["versoes"][0]["artefato"]["indicadores"]
+        # A API09 registra o instante de cada consulta. O workflow congela
+        # a versão dos dados, o recorte e os indicadores conferidos no pedido.
+        self.assertEqual(
+            {**snapshot, "gerados_em": indicadores["gerados_em"]}, indicadores,
+        )
+        sha_original = primeira["versoes"][0]["sha256"]
+
+        app = self.abrir_tela()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key="ui07_relatorio").value, identificador)
+        self.assertTrue(any("API09" in legenda.value for legenda in app.caption))
+        # O protocolo existente se encontra no recorte, por isso há volume com dados.
+        self.assertGreater(len(app.get("vega_lite_chart")), 0)
+        botao, campo = TelaRevisaoGerencialTests.botao, TelaRevisaoGerencialTests.campo
+        publicar = "Publicar relatório"
+        self.assertTrue(botao(app, publicar).disabled)
+        app.radio[0].set_value(APROVAR)
+        campo(app, "Justificativa").set_value("Conferência fictícia do recorte")
+        botao(app, "Registrar decisão").click().run()
+        self.assertFalse(botao(app, publicar).disabled)
+
+        texto = "DADO FICTÍCIO. Relatório revisado com o mesmo recorte."
+        motivo = "Esclarecer que o recorte é de teste."
+        campo(app, "Texto da nova versão").set_value(texto)
+        campo(app, "Motivo da edição").set_value(motivo)
+        botao(app, "Salvar como nova versão").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key=f"ui07_versao_{identificador}_2").value, 2)
+        self.assertTrue(botao(app, publicar).disabled)
+        self.assertEqual(self.api(historico + "/1/liberacao", {
+            "esperado_sha256": sha_original, "chave_idempotencia": "QA-PUBLICACAO-OBSOLETA",
+        }, ator="G")[0], 409)
+        _, segunda = self.api(historico, ator="G")
+        self.assertEqual(segunda["versoes"][1]["justificativa_edicao"], motivo)
+        self.assertEqual(segunda["versoes"][1]["artefato"]["indicadores"], snapshot)
+        self.assertEqual(segunda["versoes"][0]["artefato"]["situacao"], "aprovada")
+
+        app.radio[0].set_value(APROVAR)
+        campo(app, "Justificativa").set_value("Versão 2 conferida por gestor de teste")
+        botao(app, "Registrar decisão").click().run()
+        botao(app, publicar).click().run()
+        _, final = self.api(historico, ator="G")
+        self.assertIsNone(final["versoes"][0]["publicada_em"])
+        versao = final["versoes"][1]
+        self.assertIsNotNone(versao["publicada_em"])
+        self.assertEqual(versao["publicada_por"], "G")
+        self.assertEqual(versao["artefato"]["texto"], texto)
+        self.assertEqual(versao["artefato"]["situacao"], "publicada")
+        self.assertEqual(versao["artefato"]["indicadores"], snapshot)
+        self.assertTrue(botao(self.abrir_tela(), publicar).disabled)
+        self.assertEqual(self.api(rota_pedido, ator="A"), situacao_original)
+        self.assertEqual(self.api(rota_pedido + "/resposta", ator="A")[0], 404)
 
 
 if __name__ == "__main__":

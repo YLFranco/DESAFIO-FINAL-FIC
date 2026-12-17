@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from ui import solicitacao as regras
 from ui.conexao import ClienteAPI, FalhaConexao
-from ui.sessao import usuario_atual
+from ui.sessao import CHAVE_SESSAO_API, SessaoAPI, usuario_atual
 
 PREFIXO = "sol_"
 CHAVE_CONFIRMADA = "ui02_confirmada"
@@ -20,15 +20,26 @@ def tamanho_legivel(valor: int) -> str:
     return f"{valor / 1024:,.0f} KB".replace(",", ".") if valor >= 1024 else f"{valor} bytes"
 
 
-def mostrar_confirmacao() -> None:
-    confirmada = st.session_state.get(CHAVE_CONFIRMADA)
-    if confirmada is None:
-        return
+def mostrar_recebidos(progresso: regras.ProgressoRegistro) -> None:
+    if progresso.recebidos:
+        st.caption(f"Arquivos com recebimento confirmado ({len(progresso.recebidos)})")
+        st.markdown("\n".join(f"- {regras.texto_seguro(item.nome_original)}" for item in progresso.recebidos))
+
+
+def mostrar_confirmacao(progresso: regras.ProgressoRegistro) -> None:
+    confirmada = progresso.solicitacao
     st.success(
         f"Solicitação registrada pela API. Protocolo **{confirmada.protocolo}** · "
         f"situação: {confirmada.situacao.value.replace('_', ' ')}.",
         icon=":material/task_alt:",
     )
+    mostrar_recebidos(progresso)
+    if progresso.dispensados:
+        nomes = ", ".join(regras.texto_seguro(item[0]) for item in progresso.dispensados)
+        st.info(f"Envio encerrado sem confirmação para {nomes}. Confira os documentos no protocolo.")
+    elif not progresso.recebidos:
+        st.caption("Solicitação de texto, sem anexos.")
+    st.caption("Consulte o protocolo para acompanhar o processamento.")
     if st.button("Abrir outra solicitação", icon=":material/add:"):
         del st.session_state[CHAVE_CONFIRMADA]
         st.rerun()
@@ -112,36 +123,69 @@ def pagina_nova_solicitacao() -> None:
         st.error("Esta área não está disponível para o seu perfil.", icon=":material/block:")
         return
     config = st.session_state["_config"]
+    cliente = ClienteAPI(config.api_url, config.api_timeout)
+    token = None
+    if usuario.origem == "api":
+        sessao = st.session_state.get(CHAVE_SESSAO_API)
+        if not isinstance(sessao, SessaoAPI) or sessao.usuario_id != usuario.id or sessao.base_url != cliente.base_url:
+            st.error("Entre novamente para registrar solicitações pela API.", icon=":material/lock:")
+            return
+        token = sessao.token
     st.title("Nova solicitação")
     st.write(
         "Peça orientação ou uma conferência preliminar de documentos. O cenário inicial é a "
         "conferência de documentos para a matrícula de 2027 (SED10). A efetivação da matrícula "
         "é feita pela Secretaria Escolar."
     )
-    mostrar_confirmacao()
+    if confirmada := st.session_state.get(CHAVE_CONFIRMADA):
+        mostrar_confirmacao(confirmada)
+        return
     chave = st.session_state.setdefault(PREFIXO + "chave", regras.nova_chave_idempotencia())
+    progresso = st.session_state.get(PREFIXO + "parcial")
+    parcial = progresso.solicitacao if progresso else None
+    if parcial:
+        st.warning(
+            f"Protocolo **{parcial.protocolo}** registrado. "
+            f"{st.session_state[PREFIXO + 'aviso_anexo']} Confira os arquivos para continuar.",
+            icon=":material/warning:",
+        )
+        mostrar_recebidos(progresso)
+        nomes = ", ".join(regras.texto_seguro(item[0]) for item in progresso.pendentes)
+        st.caption(f"Aguardando confirmação de {nomes}.")
 
     st.subheader("1. Seu pedido")
+    categorias = list(regras.ROTULO_CATEGORIA)
     categoria = st.selectbox(
-        "Serviço", list(regras.ROTULO_CATEGORIA), format_func=regras.ROTULO_CATEGORIA.get, key=PREFIXO + "categoria",
+        "Serviço", categorias, format_func=regras.ROTULO_CATEGORIA.get, key=PREFIXO + "categoria",
+        index=categorias.index(parcial.categoria) if parcial else 0, disabled=parcial is not None,
     )
     if categoria in regras.CATEGORIAS_COM_ANO:
         ano = st.selectbox("Ano letivo", [regras.ANO_LETIVO_ATIVO], key=PREFIXO + "ano_obrigatorio",
-                           help="2027 é o único ciclo ativo neste protótipo.")
+                           help="2027 é o único ciclo ativo neste protótipo.", disabled=parcial is not None)
     else:
-        ano = st.selectbox("Ano letivo", [None, regras.ANO_LETIVO_ATIVO], key=PREFIXO + "ano_opcional",
+        anos = [None, regras.ANO_LETIVO_ATIVO]
+        ano = st.selectbox("Ano letivo", anos, key=PREFIXO + "ano_opcional",
+                           index=anos.index(parcial.ano_letivo) if parcial else 0, disabled=parcial is not None,
                            format_func=lambda valor: "Não se aplica" if valor is None else str(valor))
-    vinculo = st.radio("Seu vínculo com o estudante", list(regras.ROTULO_VINCULO),
-                       format_func=regras.ROTULO_VINCULO.get, index=None, key=PREFIXO + "vinculo")
+    vinculos = list(regras.ROTULO_VINCULO)
+    vinculo = st.radio("Seu vínculo com o estudante", vinculos,
+                       format_func=regras.ROTULO_VINCULO.get, key=PREFIXO + "vinculo",
+                       index=vinculos.index(parcial.vinculo) if parcial else None, disabled=parcial is not None)
     titular = st.text_input("Código do estudante", max_chars=128, key=PREFIXO + "titular",
+                            value=parcial.titular_id if parcial else "", disabled=parcial is not None,
                             placeholder="EST-TESTE-001",
                             help="Use o código fictício do estudante. Não informe nome, CPF ou outros dados reais.")
     mensagem = st.text_area("Descreva o seu pedido", key=PREFIXO + "mensagem",
+                            value=parcial.mensagem if parcial else "", disabled=parcial is not None,
                             placeholder="Ex.: Solicito conferência dos documentos para a matrícula de 2027.",
                             help="O texto digitado aqui é o formato Texto digitado.")
 
     st.subheader("2. Documentos (opcional)")
     mostrar_formatos()
+    st.caption(
+        "Para transcrição automática, o formato previsto é WAV PCM de até 10 minutos "
+        "(8 a 48 kHz, 1 ou 2 canais). MP3 e M4A são aceitos como anexos para conferência humana."
+    )
     aceitos, recusados = selecionar_anexos(
         PREFIXO, "Anexar documentos",
         "Selecione um ou mais arquivos. Um arquivo recusado não remove os demais nem os campos acima.",
@@ -149,30 +193,43 @@ def pagina_nova_solicitacao() -> None:
 
     st.subheader("3. Registrar")
     st.caption("O número de protocolo só aparece depois que a API confirmar o registro.")
-    if not st.button("Registrar solicitação", type="primary", icon=":material/send:"):
+    anexos, erros_anexos = regras.preparar_anexos(aceitos)
+    removidos = progresso.removidos(anexos) if progresso else ()
+    registrar = st.button("Registrar solicitação", type="primary", icon=":material/send:", disabled=bool(removidos))
+    confirmar_remocao = False
+    if removidos:
+        nomes = ", ".join(regras.texto_seguro(item[0]) for item in removidos)
+        st.info(f"Arquivos retirados sem confirmação de recebimento: {nomes}. Volte a selecioná-los ou confirme a nova seleção.")
+        confirmar_remocao = st.button("Concluir com a seleção atual", icon=":material/check:")
+    if not (confirmar_remocao or (registrar and not removidos)):
         return
     solicitacao, erros = regras.montar_solicitacao(
         titular_id=titular or "", solicitante_id=usuario.id, vinculo=vinculo, mensagem=mensagem or "",
         categoria=categoria, ano_letivo=ano, chave_idempotencia=chave,
     )
-    anexos, erros_anexos = regras.preparar_anexos(aceitos)
     erros += erros_anexos
     erros += [f"Remova o arquivo recusado «{regras.texto_seguro(item.nome)}»." for item in recusados]
     if erros:
         st.error("Ainda não é possível registrar:\n\n" + "\n".join("- " + item for item in erros), icon=":material/error:")
         return
-    registro = regras.criar_registro(config, ClienteAPI(config.api_url, config.api_timeout))
+    registro = regras.criar_registro(config, cliente, token=token)
     try:
-        confirmada = regras.confirmar_registro(solicitacao, registro.registrar(solicitacao, anexos))
+        confirmada = registro.registrar(
+            solicitacao, anexos, anterior=progresso, confirmar_remocao=confirmar_remocao,
+        )
     except regras.RegistroIndisponivel as aviso:
         st.info(str(aviso), icon=":material/info:")
         mostrar_previa(solicitacao, anexos)
         return
+    except regras.FalhaEnvioAnexo as erro:
+        st.session_state[PREFIXO + "parcial"] = erro.progresso
+        st.session_state[PREFIXO + "aviso_anexo"] = str(erro)
+        st.rerun()
     except FalhaConexao as erro:
         st.error(erro.texto() + " Seus dados continuam preenchidos.", icon=":material/cloud_off:")
         return
     except (ValidationError, ValueError):
-        st.error("A API não confirmou o registro. Nenhum protocolo foi gerado; seus dados continuam preenchidos.",
+        st.error("A API não confirmou o registro. Seus dados continuam preenchidos.",
                  icon=":material/error:")
         return
     limpar_formulario(st.session_state)

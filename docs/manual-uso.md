@@ -16,6 +16,16 @@ $env:EDUORIENTA_UI_PERFIS_DEMO = 'true'
 
 A opção **Conexão com a API** mostra o estado da API local. As jornadas deste manual usam os dados fictícios da interface, mesmo quando o teste de conexão retorna uma falha.
 
+## Entrar em uma jornada autenticada
+
+Use uma conta de teste provisionada na API06 e a opção **Login**. A instância do Streamlit precisa apontar para a API que atende a conta. A geração automática de minutas depende do agendamento do despachante no n8n. Use contas e anexos fictícios na homologação. [Configuração da composição](compatibilidade-pr70-pr73.md)
+
+| Perfil | Jornada com a API |
+| --- | --- |
+| Cidadão | Em **Nova solicitação**, confira o protocolo e os arquivos confirmados pela API. Em **Minhas solicitações**, consulte o andamento e envie um complemento no mesmo protocolo. A resposta aparece depois que o revisor libera a versão aprovada. |
+| Revisor individual | Abra **Fila de revisão individual** e escolha o protocolo. Confira originais, extrações e fontes. Registre a decisão da versão exibida. Depois de aprovar, use **Entregar resposta aprovada** para disponibilizar a resposta ao titular. |
+| Gestor | Em **Dashboard gerencial**, confira o recorte, solicite e envie a geração da minuta. Atualize o andamento. Em **Revisão do relatório**, abra a versão persistida, registre a decisão e publique a versão vigente quando estiver aprovada. |
+
 ## Cidadão
 
 ### Preparar uma nova solicitação
@@ -45,6 +55,10 @@ O limite é de 10 MB por arquivo. Os originais de teste estão em [tests/qa01/or
 3. Confira o mesmo número de protocolo, os dois arquivos em **Anexos enviados** e a pendência **Complemento enviado · aguardando conferência**. A seção **Resposta** mostra a resposta quando ela é liberada.
 4. Na mesma sessão, abra **Assistente virtual** e pergunte “Qual o andamento do protocolo LAB-EDU-0001?”. O chat mostra a pendência atualizada. Para testar uma orientação com fonte, escolha o acervo **QA-C13** e pergunte “Qual é o valor de QA-COR em 2027?”.
 5. Para verificar a separação entre cidadãos, abra outra sessão como **Cidadão B (fictício)**. Seu protocolo é `LAB-EDU-0002`. A consulta do protocolo de A no assistente recebe a mensagem **Não encontrei entre as suas solicitações**.
+
+### Consultar uma orientação geral
+
+Na sessão autenticada, abra **Assistente virtual**, selecione o **Serviço para orientação geral** e escreva a dúvida sobre o ciclo de 2027 sem incluir dados pessoais. Confira o documento, a versão e a página ou trecho das respostas fundamentadas. Quando faltar uma fonte ou houver divergência entre fontes, a tela indica a necessidade de análise humana. Em caso de falha de conexão, **Tentar novamente** reenvia a pergunta.
 
 ## Revisor individual
 

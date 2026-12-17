@@ -1,0 +1,81 @@
+{
+  "name": "EduOrienta · IA09 Minuta gerencial",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6b34ab5d-78f6-5203-872b-7db2c6811114",
+      "name": "Solicitação registrada",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "a686798d-63c6-5e0b-b749-052a4cd68994",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eduorienta/minutas-gerenciais",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Entrada de eventos"
+        }
+      }
+    },
+    {
+      "id": "752ccb5f-de7a-5c76-8816-bc5181bd555a",
+      "name": "Gerar pela API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/api/v1/interno/workflows/minutas-gerenciais",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "execucao_id",
+              "value": "={{ $json.body.execucao_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "EduOrienta · Serviço de atendimento"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Solicitação registrada": {
+      "main": [
+        [
+          {
+            "node": "Gerar pela API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

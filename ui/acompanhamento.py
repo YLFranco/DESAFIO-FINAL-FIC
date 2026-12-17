@@ -1,22 +1,19 @@
-"""UI03 (#20): consulta de protocolos e complemento, sem dependencia do Streamlit.
-
-A API ainda nao oferece rotas de consulta ou complemento (#8). Enquanto isso, o
-modo local usa os casos ficticios da QA01 (QA-C09) em memoria da sessao. A
-interface apenas filtra o que exibe; a autorizacao do titular, a persistencia e
-a confirmacao do processamento pertencem a API.
-"""
+"""UI03 (#20): consulta e complemento autenticados, com demonstração local da QA01."""
 
 from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Literal, MutableMapping, Protocol, Self
+from typing import MutableMapping, Protocol
+from urllib.parse import quote
 
-from pydantic import model_validator
+from pydantic import TypeAdapter
 
-from app.contracts.v1 import AnexoV1, RespostaPublicaV1, SolicitacaoV1
-from app.contracts.v1.base import DataHora, Identificador, ModeloEstrito, Texto
+from app.contracts.v1 import AnexoV1, SolicitacaoV1
+from app.contracts.v1.acompanhamento import ProtocoloCidadao, PendenciaCidadao
 from app.contracts.v1.enums import FormatoEntrada, Situacao
+from ui.conexao import ClienteAPI, FalhaConexao
+from ui.sessao import CHAVE_SESSAO_API, SessaoAPI
 from ui.solicitacao import AnexoEnvio
 
 # Cuiaba nao adota horario de verao; o offset fixo evita depender de tzdata no Windows.
@@ -49,72 +46,16 @@ ORIENTACAO_PENDENCIA = {
 }
 
 
-class EventoCidadao(ModeloEstrito):
-    """Item do historico com texto destinado ao cidadao (sem dados de revisao interna)."""
-
-    instante: DataHora
-    descricao: Texto
-    referencia: Identificador | None = None
-
-
-class PendenciaCidadao(ModeloEstrito):
-    id: Identificador
-    descricao: Texto
-    anexo_id: Identificador | None = None
-    situacao: Literal["aberta", "complemento_enviado", "resolvida"]
-
-
-class ProtocoloCidadao(ModeloEstrito):
-    """Visao do cidadao sobre um protocolo. Modelo da interface ate a #2 definir o contrato de consulta."""
-
-    solicitacao: SolicitacaoV1
-    anexos: list[AnexoV1]
-    historico: list[EventoCidadao]
-    pendencias: list[PendenciaCidadao]
-    resposta: RespostaPublicaV1 | None = None
-
-    @model_validator(mode="after")
-    def conferir_vinculos(self) -> Self:
-        protocolo = self.solicitacao.protocolo
-        if any(anexo.protocolo != protocolo for anexo in self.anexos):
-            raise ValueError("anexo de outro protocolo")
-        if self.resposta is not None and self.resposta.protocolo != protocolo:
-            raise ValueError("resposta de outro protocolo")
-        instantes = [evento.instante for evento in self.historico]
-        if instantes != sorted(instantes):
-            raise ValueError("histórico fora de ordem")
-        return self
-
-    @property
-    def protocolo(self) -> str:
-        return self.solicitacao.protocolo
-
-    @property
-    def aceita_complemento(self) -> bool:
-        return (self.solicitacao.situacao == Situacao.AGUARDANDO_COMPLEMENTACAO
-                and any(item.situacao == "aberta" for item in self.pendencias))
-
-    @property
-    def resposta_liberada(self) -> RespostaPublicaV1 | None:
-        if self.resposta is not None and self.resposta.situacao == Situacao.RESPONDIDA:
-            return self.resposta
-        return None
-
-
 def do_cidadao(itens: list[ProtocoloCidadao], usuario_id: str) -> list[ProtocoloCidadao]:
     """Defesa da interface: descarta protocolos de outra pessoa, mesmo que cheguem na resposta."""
-    return [item for item in itens if item.solicitacao.solicitante_id == usuario_id]
+    return [item for item in itens if usuario_id in {item.solicitacao.solicitante_id, item.solicitacao.titular_id}]
 
 
 def _identidade(anexo: AnexoV1 | AnexoEnvio) -> tuple:
     return (anexo.nome_original, FormatoEntrada(anexo.formato), anexo.tipo_mime, anexo.tamanho_bytes, anexo.sha256)
 
 
-def confirmar_complemento(
-    antes: ProtocoloCidadao, resposta: object, enviados: list[AnexoEnvio],
-) -> ProtocoloCidadao:
-    """Aceita o retorno somente se mantem protocolo, titular, vinculo, anexos e historico e inclui os novos."""
-    depois = resposta if isinstance(resposta, ProtocoloCidadao) else ProtocoloCidadao.model_validate(resposta)
+def _conferir_preservacao(antes: ProtocoloCidadao, depois: ProtocoloCidadao) -> None:
     if depois.protocolo != antes.protocolo:
         raise ValueError("O complemento voltou associado a outro protocolo.")
     if depois.solicitacao.solicitante_id != antes.solicitacao.solicitante_id:
@@ -128,6 +69,14 @@ def confirmar_complemento(
         raise ValueError("Os anexos anteriores não foram preservados.")
     if depois.historico[:len(antes.historico)] != antes.historico:
         raise ValueError("O histórico anterior não foi preservado.")
+
+
+def confirmar_complemento(
+    antes: ProtocoloCidadao, resposta: object, enviados: list[AnexoEnvio],
+) -> ProtocoloCidadao:
+    """Aceita o retorno somente se mantem o protocolo e inclui os arquivos novos."""
+    depois = resposta if isinstance(resposta, ProtocoloCidadao) else ProtocoloCidadao.model_validate(resposta)
+    _conferir_preservacao(antes, depois)
     # Cada arquivo enviado precisa de um anexo novo proprio: um ID ja existente no protocolo nao
     # confirma nada, e um mesmo ID novo repetido na resposta conta uma unica vez.
     ids_anteriores = {anexo.id for anexo in antes.anexos}
@@ -144,7 +93,7 @@ def confirmar_complemento(
 
 
 class ConsultaIndisponivel(Exception):
-    """A API ainda nao oferece a consulta ou o complemento de protocolos."""
+    """Não há sessão autorizada para a consulta operacional."""
 
 
 class AcessoNegado(Exception):
@@ -162,17 +111,68 @@ class ConsultaProtocolos(Protocol):
 
 
 class ConsultaPendente:
-    """Ponto de integracao: substituir pelas chamadas reais quando a #8 publicar as rotas."""
-
     def listar(self, usuario_id: str) -> list[ProtocoloCidadao]:
-        raise ConsultaIndisponivel(
-            "A API ainda não oferece a consulta de protocolos (Issue #8). Nenhum dado foi consultado."
-        )
+        raise ConsultaIndisponivel("Entre com uma sessão de cidadão para consultar seus protocolos.")
 
     def complementar(self, protocolo, usuario_id, anexos, chave_idempotencia) -> ProtocoloCidadao:
-        raise ConsultaIndisponivel(
-            "A API ainda não oferece o envio de complemento (Issue #8). Nada foi enviado nem gravado."
-        )
+        raise ConsultaIndisponivel("Entre com uma sessão de cidadão para enviar o complemento.")
+
+
+def pendencia_de_complemento(item: ProtocoloCidadao) -> PendenciaCidadao | None:
+    if item.solicitacao.situacao != Situacao.AGUARDANDO_COMPLEMENTACAO:
+        return None
+    return next((p for p in reversed(item.pendencias) if p.situacao != "resolvida"), None)
+
+
+class ConsultaAPI:
+    def __init__(self, cliente: ClienteAPI, sessao: SessaoAPI):
+        self.cliente, self.sessao = cliente, sessao
+
+    def _autorizar_usuario(self, usuario_id: str) -> None:
+        if usuario_id != self.sessao.usuario_id:
+            raise AcessoNegado("A sessão pertence a outra pessoa.")
+
+    def listar(self, usuario_id: str) -> list[ProtocoloCidadao]:
+        self._autorizar_usuario(usuario_id)
+        resposta = self.cliente.obter_lista_json("/api/v1/solicitacoes?como_cidadao=true", token=self.sessao.token)
+        pedidos = TypeAdapter(list[SolicitacaoV1]).validate_python(resposta)
+        return [ProtocoloCidadao(solicitacao=pedido, anexos=[], historico=[], pendencias=[]) for pedido in pedidos]
+
+    def detalhar(self, protocolo: str, usuario_id: str) -> ProtocoloCidadao:
+        self._autorizar_usuario(usuario_id)
+        rota = f"/api/v1/solicitacoes/{quote(protocolo, safe='')}/andamento"
+        try:
+            dados = self.cliente.obter_json(rota, token=self.sessao.token)
+        except FalhaConexao as erro:
+            if erro.status_http == 404:
+                raise AcessoNegado("Este protocolo não está disponível para o seu usuário.") from None
+            raise
+        item = ProtocoloCidadao.model_validate(dados)
+        if item.protocolo != protocolo or not do_cidadao([item], usuario_id):
+            raise AcessoNegado("Este protocolo não está disponível para o seu usuário.")
+        return item
+
+    def complementar(
+        self, protocolo: str, usuario_id: str, anexos: list[AnexoEnvio], chave_idempotencia: str,
+    ) -> ProtocoloCidadao:
+        antes = self.detalhar(protocolo, usuario_id)
+        pendencia = pendencia_de_complemento(antes)
+        if pendencia is None or not anexos:
+            raise ValueError("O protocolo precisa de uma pendência de complemento e de arquivos selecionados.")
+        ocorrencias = Counter()
+        confirmados = {}
+        for anexo in anexos:
+            identidade = _identidade(anexo)
+            ocorrencias[identidade] += 1
+            escopo = f"complemento:{pendencia.id}:{ocorrencias[identidade]}"
+            recebido = self.cliente.enviar_anexo(protocolo, anexo, token=self.sessao.token, escopo_reenvio=escopo)
+            confirmados[recebido.id] = recebido
+        depois = self.detalhar(protocolo, usuario_id)
+        _conferir_preservacao(antes, depois)
+        registrados = {anexo.id: anexo for anexo in depois.anexos}
+        if len(confirmados) != len(anexos) or any(registrados.get(id_anexo) != item for id_anexo, item in confirmados.items()):
+            raise ValueError("A API não confirmou todos os arquivos deste complemento.")
+        return depois
 
 
 # --- Simulacao local com os casos ficticios da QA01 -----------------------------------------
@@ -296,10 +296,14 @@ CHAVE_SIMULACAO = "ui03_simulacao"
 
 
 def criar_consulta(config, usuario, estado: MutableMapping) -> ConsultaProtocolos:
-    """Simulacao apenas com perfil ficticio em ambiente local; nos demais casos, o ponto de integracao."""
+    """Seleciona a consulta da sessão autenticada ou da demonstração local."""
     if usuario.origem == "demo" and config.perfis_demo and config.app_env == "local":
         simulacao = estado.get(CHAVE_SIMULACAO)
         if not isinstance(simulacao, SimulacaoLocal):
             simulacao = estado[CHAVE_SIMULACAO] = SimulacaoLocal()
         return simulacao
+    sessao = estado.get(CHAVE_SESSAO_API)
+    if (usuario.origem == "api" and usuario.area == "cidadao" and isinstance(sessao, SessaoAPI)
+            and sessao.usuario_id == usuario.id and sessao.base_url == config.api_url):
+        return ConsultaAPI(ClienteAPI(config.api_url, config.api_timeout), sessao)
     return ConsultaPendente()

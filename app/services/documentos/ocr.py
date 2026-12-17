@@ -31,14 +31,34 @@ def problema(tipo, mensagem, pagina=None, codigo=ErroCodigo.EXTRACAO_INCOMPLETA,
 
 
 @lru_cache(maxsize=2)
-def verificar_tesseract(executavel=None):
+def _verificar_tesseract_sem_prazo(executavel):
+    return _verificar_tesseract(executavel, None)
+
+
+def verificar_tesseract(executavel=None, *, prazo=None):
     executavel = executavel or pytesseract.pytesseract.tesseract_cmd
+    if prazo is None:
+        return _verificar_tesseract_sem_prazo(executavel)
+    return _verificar_tesseract(executavel, prazo)
+
+
+def _verificar_tesseract(executavel, prazo):
     try:
-        versao, idiomas = (
-            subprocess.run([executavel, arg], capture_output=True, text=True, check=True, timeout=20).stdout
-            for arg in ("--version", "--list-langs")
-        )
+        saidas = []
+        for arg in ("--version", "--list-langs"):
+            timeout = 20 if prazo is None else min(20, prazo - monotonic())
+            if timeout <= 0:
+                raise TimeoutError("Prazo de verificação do OCR excedido.")
+            saidas.append(subprocess.run([executavel, arg], capture_output=True, text=True,
+                                         check=True, timeout=timeout).stdout)
+        versao, idiomas = saidas
         return versao.splitlines()[0].strip(), "por" in idiomas.splitlines()
+    except subprocess.TimeoutExpired:
+        if prazo is not None and monotonic() >= prazo:
+            raise TimeoutError("Prazo de verificação do OCR excedido.") from None
+        return "indisponível", False
+    except TimeoutError:
+        raise
     except (OSError, subprocess.SubprocessError, IndexError):
         return "indisponível", False
 
@@ -231,8 +251,7 @@ def executar_regiao(pagina, regiao, limites, prazo):
     preferido, problemas, sinal_primario = [], [], False
     with original:
         for i in range(limites.tentativas_ocr_regiao):
-            timeout = min(limites.timeout_ocr_s, prazo - monotonic())
-            if timeout <= 0:
+            if monotonic() >= prazo:
                 problemas.append(problema("timeout_ocr", "Orçamento de OCR esgotado.", n))
                 break
             scan = regiao.selecao == "pagina_sem_texto_nativo"
@@ -243,6 +262,10 @@ def executar_regiao(pagina, regiao, limites, prazo):
             with preparada as imagem:
                 dpi_tess = min(400, max(72, round(imagem.width * 72 / (regiao.bbox[2] - regiao.bbox[0]))))
                 preparo = ("jpeg_embutido_" if embutida else f"render_pdf_{dpi}dpi_") + preparo
+                timeout = min(limites.timeout_ocr_s, prazo - monotonic())
+                if timeout <= 0:
+                    problemas.append(problema("timeout_ocr", "Orçamento de OCR esgotado no preparo.", n))
+                    break
                 tentativa = TentativaOCR(psm=psm, dpi=dpi_tess, pixels=imagem.size, preparo=preparo)
                 regiao.tentativas.append(tentativa)
                 try:

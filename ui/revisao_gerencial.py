@@ -1,20 +1,28 @@
-"""Revisão gerencial simulada a partir das prévias da UI06."""
+"""Revisão gerencial na API07 e demonstração local com prévias fictícias."""
 
 from dataclasses import dataclass, replace
 from datetime import datetime
+from hashlib import sha256
+import json
 from threading import Lock
 from typing import MutableMapping
+from urllib.parse import quote
 
 from pydantic import ValidationError
 
 from app.contracts.v1 import IndicadoresV1, RelatorioGerencialV1, RevisaoGerencialV1
+from app.contracts.v1.consulta_gerencial import (
+    HistoricoRelatorioGerencial, LeituraVersaoGerencial, ListaRelatoriosGerenciais, ResumoRelatorioGerencial,
+)
 from app.contracts.v1.enums import DecisaoRevisao, Perfil
 from ui import dashboard as painel
 from ui.acompanhamento import FICTICIO, FUSO_CUIABA
+from ui.conexao import ClienteAPI
 from ui.config import UISettings
-from ui.sessao import Usuario
+from ui.sessao import CHAVE_SESSAO_API, SessaoAPI, Usuario
 
 CHAVE_FILA = "ui07_fila_gerencial"
+ROTA_GERENCIAL = "/api/v1/revisoes/gerencial"
 EXEMPLO_RELATORIO = painel.ARQUIVO_GERAL.with_name("relatorio_gerencial.json")
 ESTADO_DECISAO = {
     DecisaoRevisao.APROVADA: "aprovada",
@@ -26,7 +34,7 @@ ROTULO_ESTADO = {
     "aprovada": "Aprovada",
     "reprovada": "Reprovada",
     "em_correcao": "Em correção",
-    "publicada": "Publicada em simulação",
+    "publicada": "Publicada",
 }
 # Serializa as operações locais sobre cada histórico. Os dados ficam na sessão.
 _ATUALIZACAO = Lock()
@@ -36,14 +44,14 @@ class RevisaoGerencialErro(ValueError):
     """Ação recusada sem alteração no relatório."""
 
 
-class IntegracaoGerencialPendente(RevisaoGerencialErro):
-    """As operações autenticadas dependem das rotas da API07."""
+class SessaoGerencialInvalida(RevisaoGerencialErro):
+    """A fila exige uma sessão gerencial válida."""
 
 
 @dataclass(frozen=True)
 class EdicaoGerencial:
     editor_id: str
-    justificativa: str
+    justificativa: str | None
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,7 @@ class VersaoGerencial:
     edicao: EdicaoGerencial | None = None
     publicada_em: datetime | None = None
     publicada_por: str | None = None
+    sha256: str | None = None
 
     def copiar(self) -> "VersaoGerencial":
         return replace(self, relatorio=self.relatorio.model_copy(deep=True))
@@ -205,13 +214,82 @@ class FilaGerencial:
             return item.copiar()
 
 
-def fila_da_sessao(config: UISettings | None, usuario: Usuario | None, estado: MutableMapping) -> FilaGerencial:
+class FilaGerencialAPI:
+    def __init__(self, cliente: ClienteAPI, sessao: SessaoAPI):
+        self._cliente = cliente
+        self._token = sessao.token
+
+    def listar(self) -> list[ResumoRelatorioGerencial]:
+        resposta = self._cliente.obter_json(ROTA_GERENCIAL, token=self._token)
+        return ListaRelatoriosGerenciais.model_validate(resposta).relatorios
+
+    def versoes(self, identificador: str) -> tuple[VersaoGerencial, ...]:
+        resposta = self._cliente.obter_json(
+            f"{ROTA_GERENCIAL}/{quote(identificador, safe='')}", token=self._token,
+        )
+        registros = HistoricoRelatorioGerencial.model_validate(resposta).versoes
+        if any(registro.artefato.id != identificador for registro in registros):
+            raise RevisaoGerencialErro("O histórico retornado pertence a outro relatório.")
+        return tuple(
+            VersaoGerencial(
+                registro.artefato, "API09 · instantâneo registrado na minuta", "Workflow gerencial",
+                edicao=EdicaoGerencial(registro.editor_id, registro.justificativa_edicao) if registro.editor_id else None,
+                publicada_em=registro.publicada_em, publicada_por=registro.publicada_por, sha256=registro.sha256,
+            )
+            for registro in registros
+        )
+
+    def _comando(self, acao: str, item: VersaoGerencial, **campos) -> dict:
+        rel = item.relatorio
+        rota = f"{ROTA_GERENCIAL}/{quote(rel.id, safe='')}/{rel.versao}/{acao}"
+        dados = dict(campos, esperado_sha256=item.sha256)
+        # O mesmo comando pode ser reenviado após uma interrupção da conexão.
+        chave = sha256(json.dumps([rota, dados], sort_keys=True).encode("utf-8")).hexdigest()
+        resposta = self._cliente.enviar_json(
+            rota, dict(dados, chave_idempotencia=chave), token=self._token, status_esperado=200,
+        )
+        confirmacao = resposta.get("dados")
+        if not isinstance(confirmacao, dict):
+            raise RevisaoGerencialErro("A API não confirmou o comando. Consulte a versão antes de repetir.")
+        return confirmacao
+
+    def editar(self, item: VersaoGerencial, texto: str, justificativa: str) -> int:
+        if not texto.strip() or not justificativa.strip():
+            raise RevisaoGerencialErro("Informe o texto e o motivo da edição.")
+        resposta = self._comando("edicao", item, texto=texto.strip(), justificativa=justificativa.strip())
+        versao = LeituraVersaoGerencial.model_validate(resposta).artefato
+        if (versao.id, versao.versao) != (item.relatorio.id, item.relatorio.versao + 1):
+            raise RevisaoGerencialErro("A API devolveu outra versão. Confira o histórico.")
+        return versao.versao
+
+    def decidir(self, item: VersaoGerencial, decisao: DecisaoRevisao | None, justificativa: str) -> int:
+        if decisao not in ESTADO_DECISAO or not justificativa.strip():
+            raise RevisaoGerencialErro("Selecione uma decisão e informe a justificativa.")
+        resposta = self._comando("decisao", item, decisao=decisao, justificativa=justificativa.strip())
+        revisao = RevisaoGerencialV1.model_validate(resposta)
+        if (revisao.artefato_id, revisao.versao, revisao.decisao) != (item.relatorio.id, item.relatorio.versao, decisao):
+            raise RevisaoGerencialErro("A API devolveu outra decisão. Confira o histórico.")
+        return revisao.versao
+
+    def publicar(self, item: VersaoGerencial) -> int:
+        resposta = self._comando("liberacao", item)
+        publicada = RelatorioGerencialV1.model_validate(resposta.get("relatorio"))
+        if (publicada.id, publicada.versao, publicada.situacao) != (item.relatorio.id, item.relatorio.versao, "publicada"):
+            raise RevisaoGerencialErro("A API devolveu outra publicação. Confira o histórico.")
+        return publicada.versao
+
+
+def fila_da_sessao(
+    config: UISettings | None, usuario: Usuario | None, estado: MutableMapping,
+) -> FilaGerencial | FilaGerencialAPI:
     if usuario is None or usuario.perfil != Perfil.GESTOR:
         raise PermissionError("A revisão gerencial está disponível para o perfil gestor.")
+    sessao = estado.get(CHAVE_SESSAO_API)
+    if (usuario.origem == "api" and config is not None and isinstance(sessao, SessaoAPI)
+            and sessao.usuario_id == usuario.id and sessao.base_url == config.api_url):
+        return FilaGerencialAPI(ClienteAPI(config.api_url, config.api_timeout), sessao)
     if usuario.origem != "demo" or config is None or not config.perfis_demo or config.app_env != "local":
-        raise IntegracaoGerencialPendente(
-            "A revisão e a publicação pela API dependem da #13. A geração da minuta depende da #27."
-        )
+        raise SessaoGerencialInvalida("Entre com uma sessão válida de gestor para abrir a fila gerencial.")
     fila = estado.get(CHAVE_FILA)
     if not isinstance(fila, FilaGerencial) or fila.gestor_id != usuario.id:
         fila = estado[CHAVE_FILA] = FilaGerencial(usuario.id)
