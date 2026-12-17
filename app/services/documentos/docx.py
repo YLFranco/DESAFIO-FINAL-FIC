@@ -470,10 +470,10 @@ def extrair_docx(caminho, anexo, *, limites=None):
 
 # --------------------------------------------------------------------------- contrato v1
 
-def _localizar(doc, elemento):
+def _localizar(elementos, elemento):
     achado = re.fullmatch(r"(t[1-9][0-9]*):l([1-9][0-9]*):c([1-9][0-9]*)", elemento)
     alvo = achado[1] if achado else elemento
-    el = next((e for e in doc.elementos if e.id == alvo), None)
+    el = elementos.get(alvo)
     if el is None:
         raise ValueError("Elemento de origem inexistente.")
     if not achado:
@@ -488,9 +488,10 @@ def _localizar(doc, elemento):
 def adaptar_anexo_docx(doc, anexo, campos=()):
     sem_hash, divergente = conferir_vinculo(doc, anexo, FormatoEntrada.DOCX, VERSAO_EXTRACAO_DOCX,
                                             vazio=not doc.elementos)
+    elementos = {elemento.id: elemento for elemento in doc.elementos}
 
     def adaptar(c):
-        texto, localizador = _localizar(doc, c.elemento)
+        texto, localizador = _localizar(elementos, c.elemento)
         if c.estado == EstadoCampo.APRESENTADO_LEGIVEL and str(c.valor) not in texto:
             raise ValueError("Valor declarado não consta no elemento de origem.")
         return campo_v1(c, OrigemExtracaoV1(anexo_id=anexo.id, formato=FormatoEntrada.DOCX,
@@ -499,6 +500,16 @@ def adaptar_anexo_docx(doc, anexo, campos=()):
     convertidos = [adaptar(c) for c in campos] if doc.estado != "falha" else []
     return montar_extracao(doc, anexo, "docx: zipfile + xml.etree (stdlib)", convertidos, doc.alertas,
                            sem_hash, divergente)
+
+
+def extrair_docx_para_revisao(caminho, anexo):
+    """Preserva a leitura literal do corpo e das tabelas com o localizador de cada bloco."""
+    doc = extrair_docx(caminho, anexo)
+    campos = (
+        CampoMidia(elemento.id, elemento.texto_tratado, EstadoCampo.APRESENTADO_LEGIVEL, elemento.id)
+        for elemento in doc.elementos if elemento.texto_tratado
+    )
+    return adaptar_anexo_docx(doc, anexo, campos)
 
 
 def campos_docx_qa01(doc):
@@ -520,4 +531,6 @@ def campos_docx_qa01(doc):
     return list(encontrados.values())
 
 
-__all__ = ["adaptar_anexo_docx", "campos_docx_qa01", "extrair_docx", "xml_seguro", "ErroCodigo"]
+__all__ = [
+    "adaptar_anexo_docx", "campos_docx_qa01", "extrair_docx", "extrair_docx_para_revisao", "xml_seguro", "ErroCodigo",
+]
