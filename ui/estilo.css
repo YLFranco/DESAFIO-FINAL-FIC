@@ -156,6 +156,35 @@
   content: "";
 }
 
+.st-key-edu-form-conta {
+  padding: clamp(12px, 2.5vw, 24px);
+  border-radius: var(--edu-raio);
+  background: var(--edu-brand);
+}
+
+.st-key-edu-form-conta :is(h3, [data-testid="stWidgetLabel"] p, [data-testid="stTooltipIcon"]) {
+  color: var(--edu-surface);
+}
+
+.st-key-edu-form-conta [data-testid="stFormSubmitButton"] button {
+  border-color: var(--edu-surface);
+  background: var(--edu-surface);
+  color: var(--edu-brand-deep);
+}
+
+.st-key-edu-form-conta [data-testid="stFormSubmitButton"] button:hover {
+  background: var(--edu-brand-light);
+}
+
+.st-key-edu-form-conta :focus-visible {
+  outline-color: var(--edu-surface) !important;
+}
+
+.st-key-edu-cadastrar button {
+  min-height: 2.875rem;
+  padding-inline: 1.25rem;
+}
+
 .st-key-edu-inicio {
   padding: clamp(16px, 3vw, 34px);
   border: 1px solid var(--edu-line);

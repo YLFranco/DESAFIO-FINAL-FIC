@@ -37,11 +37,14 @@ class Login(BaseModel):
     senha: SecretStr
 
 
-class CadastroUsuario(ModeloEstrito):
+class CadastroCidadao(ModeloEstrito):
     usuario_id: Identificador
     nome: Texto
-    perfil: Literal[Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL]
     senha: SecretStr = Field(min_length=12, max_length=1024)
+
+
+class CadastroUsuario(CadastroCidadao):
+    perfil: Literal[Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL]
     estudante_maior_verificado: StrictBool = False
 
 
@@ -84,6 +87,19 @@ async def login(request: Request, response: Response, db=Depends(database)):
 
 @router.get("/auth/me")
 def minha_identidade(response: Response, pessoa=Depends(actor)):
+    response.headers["Cache-Control"] = "no-store"
+    return identidade(pessoa)
+
+
+@router.post("/auth/cadastro-cidadao", status_code=201, openapi_extra={"requestBody": {
+    "required": True, "content": {"application/json": {"schema": CadastroCidadao.model_json_schema()}},
+}})
+async def cadastrar_cidadao(request: Request, response: Response, db=Depends(database)):
+    entrada = await ler_json(request, CadastroCidadao)
+    pessoa = await run_in_threadpool(
+        auth.cadastrar_cidadao, db, entrada.usuario_id, entrada.nome, entrada.senha.get_secret_value(),
+        request.client.host if request.client else "sem-origem",
+    )
     response.headers["Cache-Control"] = "no-store"
     return identidade(pessoa)
 

@@ -14,7 +14,7 @@ if str(RAIZ) not in sys.path:
 import streamlit as st  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
-from ui.conexao import ClienteAPI, EstadoAPI, FalhaConexao  # noqa: E402
+from ui.conexao import ClienteAPI, FalhaConexao  # noqa: E402
 from ui.config import UISettings, read_ui_settings  # noqa: E402
 from ui.estilo import ARQUIVOS, CSS, RODAPE, cabecalho  # noqa: E402
 from ui.sessao import (  # noqa: E402
@@ -28,15 +28,7 @@ from ui.tela_dashboard import pagina_dashboard  # noqa: E402
 from ui.tela_revisao_gerencial import pagina_revisao_gerencial  # noqa: E402
 from ui.tela_revisao import pagina_fila_revisao  # noqa: E402
 from ui.tela_solicitacao import pagina_nova_solicitacao  # noqa: E402
-from ui.tela_usuarios import pagina_cadastro_usuarios  # noqa: E402
-
-
-@st.cache_data(ttl=30, show_spinner="Verificando a conexão com a API…")
-def consultar_api(base_url: str, timeout: float) -> tuple[EstadoAPI | None, str | None]:
-    try:
-        return ClienteAPI(base_url, timeout).estado(), None
-    except FalhaConexao as erro:
-        return None, erro.texto()
+from ui.tela_usuarios import formulario_cadastro_cidadao, pagina_cadastro_usuarios  # noqa: E402
 
 
 def configuracao() -> UISettings | None:
@@ -47,20 +39,6 @@ def configuracao() -> UISettings | None:
         for item in erro.errors():
             st.markdown("- " + str(item["msg"]).removeprefix("Value error, "))
         return None
-
-
-def mostrar_estado_api(config: UISettings) -> None:
-    estado, falha = consultar_api(config.api_url, config.api_timeout)
-    if falha:
-        st.error(falha, icon=":material/cloud_off:")
-    elif not estado.contratos_compativeis:
-        st.warning(
-            f"A API usa contratos {estado.versao_contratos}, diferentes dos esperados por esta interface. "
-            "Algumas telas podem não funcionar.",
-            icon=":material/warning:",
-        )
-    else:
-        st.success(f"API disponível · contratos {estado.versao_contratos}", icon=":material/cloud_done:")
 
 
 def enviar_login(config: UISettings) -> None:
@@ -78,13 +56,13 @@ def enviar_login(config: UISettings) -> None:
 def pagina_entrar() -> None:
     config: UISettings = st.session_state["_config"]
     st.title("Entrar")
-    st.write("Acesse a área correspondente ao seu perfil: cidadão, revisor ou gestor.")
     aviso = st.session_state.pop(CHAVE_AVISO_SESSAO, None)
     if aviso:
         st.warning(aviso, icon=":material/info:")
-    mostrar_estado_api(config)
+    if st.session_state.pop("_cadastro_concluido", False):
+        st.success("Conta criada. Entre com seu usuário e sua senha.")
 
-    with st.form("login", clear_on_submit=True, enter_to_submit=True):
+    with st.container(key="edu-form-conta"), st.form("login", clear_on_submit=True, enter_to_submit=True, border=False):
         st.subheader("Login")
         st.text_input("Usuário", autocomplete="username", key="_login_usuario")
         st.text_input("Senha", type="password", autocomplete="current-password", key="_login_senha")
@@ -93,6 +71,10 @@ def pagina_entrar() -> None:
     falha = st.session_state.pop("_login_falha", None)
     if falha:
         st.error(falha, icon=":material/error:")
+
+    st.markdown("#### Não tem conta? Faça o cadastro")
+    if st.button("Cadastrar", key="edu-cadastrar", type="primary", icon=":material/person_add:"):
+        st.switch_page(PAGINAS["cadastro_cidadao"])
 
     if config.perfis_demo:
         with st.form("login_demo"):
@@ -111,8 +93,32 @@ def pagina_entrar() -> None:
                 st.rerun()
 
 
+def pagina_cadastro_cidadao() -> None:
+    st.title("Cadastro")
+    st.caption("Para abrir solicitações, a equipe precisa validar seu vínculo com o estudante.")
+    with st.container(key="edu-form-conta"):
+        identificador = formulario_cadastro_cidadao(st.session_state["_config"])
+    if identificador is not None:
+        st.session_state["_login_usuario"] = identificador
+        st.session_state["_cadastro_concluido"] = True
+        st.switch_page(PAGINAS["entrar"])
+    if st.button("Voltar para o login", icon=":material/arrow_back:"):
+        st.switch_page(PAGINAS["entrar"])
+
+
 # Paginas registradas na execucao atual, para links internos (st.page_link).
 PAGINAS = {}
+
+CSS_SEM_MENU = """
+<style>
+[data-testid="stSidebar"],
+[data-testid="stExpandSidebarButton"],
+[data-testid="stLogo"],
+[data-testid="stLogoLink"] {
+    display: none !important;
+}
+</style>
+"""
 
 
 def area(titulo: str, descricao: str, area_esperada: str, recursos: list[tuple[str, str, str]]) -> None:
@@ -220,7 +226,6 @@ def barra_lateral(usuario: Usuario, cliente: ClienteAPI) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="EduOrienta MT", page_icon=":material/school:", layout="wide")
-    st.logo(ARQUIVOS / "eduorienta-mt.svg", icon_image=ARQUIVOS / "eduorienta-icone.svg", size="large")
     st.html(CSS)
     topo = st.empty()
     config = configuracao()
@@ -242,8 +247,13 @@ def main() -> None:
 
     PAGINAS.clear()
     if usuario is None:
-        paginas = [st.Page(pagina_entrar, title="Entrar", icon=":material/login:", default=True)]
+        st.html(CSS_SEM_MENU)
+        PAGINAS["entrar"] = st.Page(pagina_entrar, title="Entrar", icon=":material/login:", default=True)
+        PAGINAS["cadastro_cidadao"] = st.Page(pagina_cadastro_cidadao, title="Cadastro", url_path="cadastro",
+                                             icon=":material/person_add:")
+        paginas = list(PAGINAS.values())
     else:
+        st.logo(ARQUIVOS / "eduorienta-mt.svg", icon_image=ARQUIVOS / "eduorienta-icone.svg", size="large")
         barra_lateral(usuario, cliente)
         definicoes = PAGINAS_AREA.get(usuario.area, [("inicio", "Início", pagina_sem_area, ":material/person:")])
         for indice, (chave, titulo, funcao, icone) in enumerate(definicoes):
@@ -251,7 +261,7 @@ def main() -> None:
                 continue
             PAGINAS[chave] = st.Page(funcao, title=titulo, icon=icone, default=indice == 0)
         paginas = {"Atendimento": list(PAGINAS.values())}
-    pagina = st.navigation(paginas)
+    pagina = st.navigation(paginas, position="hidden" if usuario is None else "sidebar")
     topo.markdown(cabecalho(pagina.title), unsafe_allow_html=True)
     pagina.run()
     st.html(RODAPE)

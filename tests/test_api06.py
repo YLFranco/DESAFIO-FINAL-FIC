@@ -32,7 +32,7 @@ from app.operational.files import ArquivoInvalido, ArquivosPrivados, LIMITE_BYTE
 from app.operational.permissions import autorizar_solicitacao
 from app.persistence import Database
 from app.persistence.models import (
-    Anexo, CredencialUsuario, Evento, Idempotencia, PapelUsuario, SessaoAutenticada, Solicitacao, Usuario,
+    Anexo, CredencialUsuario, Evento, Idempotencia, LimiteLogin, PapelUsuario, SessaoAutenticada, Solicitacao, Usuario,
     VinculoUsuario, utc_now,
 )
 from app.persistence.repository import RepositorioOperacional
@@ -475,6 +475,45 @@ class Api06HTTPTests(unittest.TestCase):
         status, corpo, _ = self.chamada("/auth/login", dados={"usuario_id": identificador, "senha": SENHA_TESTE})
         self.assertEqual(status, 200, corpo)
         return json.loads(corpo)["access_token"]
+
+    def test_autocadastro_permite_login_sem_conceder_vinculo_ou_perfil_privilegiado(self):
+        rota = "/auth/cadastro-cidadao"
+        identificador = "QA-AUTOCADASTRO"
+        dados = {"usuario_id": identificador, "nome": "Cidadão fictício", "senha": SENHA_TESTE}
+        self.assertEqual(self.chamada(rota, dados=dict(dados, perfil="gestor"))[0], 422)
+        self.assertEqual(self.chamada(rota, dados=dict(dados, estudante_maior_verificado=True))[0], 422)
+        status, corpo, cabecalhos = self.chamada(rota, dados=dados)
+        self.assertEqual(status, 201, corpo)
+        self.assertEqual(cabecalhos["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corpo), {"id": identificador, "nome": dados["nome"], "perfis": ["cidadao"]})
+        self.assertEqual(self.chamada(rota, dados=dict(dados, senha=SENHA_TESTE + "-nova"))[0], 409)
+        self.assertEqual(self.chamada(rota, dados=dict(dados, usuario_id="QA-ATOR-G"))[0], 409)
+        cidadao = self.login(identificador)
+        self.assertEqual(self.chamada(f"/solicitacoes/{self.protocolo}", token=cidadao)[0], 404)
+        pedido = dict(titular_id=identificador, solicitante_id=identificador, vinculo="estudante_maior",
+                      categoria="SED04", ano_letivo=None, mensagem="Pedido fictício sem vínculo.",
+                      chave_idempotencia=str(uuid4()))
+        self.assertEqual(self.chamada("/solicitacoes", token=cidadao, dados=pedido)[0], 404)
+        with self.db.session() as session:
+            self.assertIsNone(session.get(VinculoUsuario, (identificador, identificador, Vinculo.ESTUDANTE_MAIOR)))
+            evento, = session.scalars(select(Evento).where(
+                Evento.tipo == "cidadao_autocadastrado", Evento.ator_id == identificador,
+            ))
+            self.assertEqual(evento.detalhes, {})
+
+    def test_limite_de_autocadastro_nao_compartilha_as_tentativas_de_login(self):
+        dados = {"usuario_id": "QA-CADASTRO-LIMITADO", "nome": "Conta de teste", "senha": SENHA_TESTE}
+        chave = hashlib.sha256(b"cadastro:127.0.0.1").hexdigest()
+        with self.db.transaction() as session:
+            session.merge(LimiteLogin(chave=chave, falhas=29, janela_em=utc_now()))
+        try:
+            rota = "/auth/cadastro-cidadao"
+            self.assertEqual(self.chamada(rota, dados=dict(dados, usuario_id="QA-ATOR-A"))[0], 409)
+            self.assertEqual(self.chamada(rota, dados=dados)[0], 429)
+            self.assertEqual(self.chamada("/auth/me", token=self.login("QA-ATOR-A"))[0], 200)
+        finally:
+            with self.db.transaction() as session:
+                session.execute(delete(LimiteLogin).where(LimiteLogin.chave == chave))
 
     def test_gestor_cadastra_cidadao_com_vinculo_proprio_e_auditoria(self):
         gestor = self.login("QA-ATOR-G")

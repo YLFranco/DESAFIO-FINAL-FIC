@@ -14,6 +14,45 @@ PERFIL_CADASTRADO = {
 }
 
 
+def formulario_cadastro_cidadao(config) -> str | None:
+    with st.form("cadastro_cidadao_login", border=False):
+        nome = st.text_input("Nome de exibição", key="_cadastro_nome")
+        identificador = st.text_input("Usuário de acesso", max_chars=128, autocomplete="username",
+                                      key="_cadastro_usuario")
+        senha = st.text_input("Crie uma senha", type="password", max_chars=1024, autocomplete="new-password",
+                              key="_cadastro_senha", help="Use pelo menos 12 caracteres.")
+        confirmacao = st.text_input("Confirme a senha", type="password", max_chars=1024,
+                                    autocomplete="new-password", key="_cadastro_confirmacao")
+        enviado = st.form_submit_button("Criar conta", type="primary")
+    if not enviado:
+        return None
+    identificador = identificador.strip()
+    nome = nome.strip()
+    if not identificador or not nome:
+        st.error("Informe o nome de exibição e o usuário de acesso.")
+        return None
+    if len(senha) < 12 or senha != confirmacao:
+        st.error("Digite uma senha com pelo menos 12 caracteres e repita a mesma senha.")
+        return None
+    try:
+        cliente = ClienteAPI(config.api_url, config.api_timeout)
+        dados = cliente.enviar_json(
+            "/api/v1/auth/cadastro-cidadao",
+            {"usuario_id": identificador, "nome": nome, "senha": senha}, status_esperado=201,
+        )
+        conta = IdentidadeAPI.model_validate(dados)
+        if conta.id != identificador or conta.perfis != {Perfil.CIDADAO}:
+            raise ValueError("Confirmação incompatível.")
+    except FalhaConexao as erro:
+        st.error("Esse usuário já está cadastrado. Escolha outro identificador."
+                 if erro.status_http == 409 else erro.texto())
+        return None
+    except ValueError:
+        st.error("A API retornou uma confirmação inesperada. Confira o cadastro antes de tentar novamente.")
+        return None
+    return conta.id
+
+
 def pagina_cadastro_usuarios() -> None:
     st.title("Cadastro de usuários")
     usuario = usuario_atual(st.session_state)
