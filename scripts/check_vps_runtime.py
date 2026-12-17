@@ -352,7 +352,8 @@ class RuntimeCheck:
                 expected = item["environment"]
                 if (any(actual.get(key) != value for key, value in expected.items())
                         or any(key in actual and key not in expected for key in
-                               ("OPENAI_API_KEY", "EDUORIENTA_N8N_CHAVE_API", "N8N_ENCRYPTION_KEY"))):
+                               ("OPENAI_API_KEY", "EDUORIENTA_N8N_CHAVE_API", "EDUORIENTA_N8N_CHAVE_EVENTO",
+                                "EDUORIENTA_N8N_ORIENTACAO_URL", "N8N_ENCRYPTION_KEY"))):
                     raise ValueError
             except (AttributeError, KeyError, TypeError, ValueError, RuntimeCheckError):
                 raise RuntimeCheckError(f"Configuracao de {name} diverge do Compose. Operacao bloqueada.") from None

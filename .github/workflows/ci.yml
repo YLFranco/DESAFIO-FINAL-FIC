@@ -83,6 +83,8 @@ jobs:
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12'
+      - name: Conferir politica com Compose real e segredo sintetico
+        run: /usr/bin/python3 -B scripts/check_compose_policy_runtime.py
       - name: Preparar caminho externo do segredo ficticio
         shell: bash
         run: printf '%s\n' "N8N_ENV_FILE=$RUNNER_TEMP/eduorienta-n8n-ci.env" >> "$GITHUB_ENV"
@@ -150,18 +152,21 @@ jobs:
           PY
           env_file="$RUNNER_TEMP/compose-vps-ci.env"
           umask 077
+          printf 'API_IMAGE=eduorienta-api:%s\nUI_IMAGE=eduorienta-ui:%s\n' "$APP_COMMIT" "$APP_COMMIT" > "$env_file"
+          printf '%s\n' 'OPENAI_API_KEY=QA-SEM-PROVEDOR' 'EDUORIENTA_N8N_CHAVE_API=QA-FICTICIA-SEM-ACESSO-A-SERVICOS-EXTERNOS' 'EDUORIENTA_N8N_CHAVE_EVENTO=QA-FICTICIA-ENTRADA-SEM-ACESSO-EXTERNO' >> "$env_file"
           for name in APP_ENV APP_COMMIT API_PORT UI_PORT N8N_PORT N8N_IMAGE N8N_ENV_FILE SHARED_DIR; do
             printf '%s=%s\n' "$name" "${!name}" >> "$env_file"
             unset "$name"
           done
-          compose=(docker compose --env-file "$env_file" --project-name eduorienta-homologacao -f deploy/compose.yml -f deploy/compose.vps.yml)
+          compose=(docker compose --env-file "$env_file" --project-name eduorienta-homologacao
+                   -f deploy/compose.yml -f deploy/compose.vps.yml -f scripts/deploy_stack.images.yml)
           "${compose[@]}" config --quiet
           "${compose[@]}" build ui
           "${compose[@]}" pull n8n
           "${compose[@]}" run --rm --no-deps -T api python scripts/manage_database.py migrate
           "${compose[@]}" up -d --no-build --wait --wait-timeout 180
           smoke=(python scripts/check_vps_runtime.py --env-file "$env_file" --project-name eduorienta-homologacao
-                 -f deploy/compose.yml -f deploy/compose.vps.yml --timeout 180 --exercise-persistence)
+                 -f deploy/compose.yml -f deploy/compose.vps.yml -f scripts/deploy_stack.images.yml --timeout 180 --exercise-persistence)
           if API_PORT=18002 "${smoke[@]}"; then
             echo 'Verificador aceitou porta divergente'
             exit 1
@@ -179,6 +184,33 @@ jobs:
           sudo systemctl stop nginx
           sudo -E "$(command -v python)" -B scripts/check_https_runtime.py \
             --ui-port "$UI_PORT" --api-port "$API_PORT" --commit "$APP_COMMIT" --environment "$APP_ENV"
+      - name: Validar publicacao e recuperacao dos tres servicos
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/srv/eduorienta-homologacao
+          sudo install -d -o 0 -g 0 -m 700 "$root/secrets"
+          sudo install -o 0 -g 0 -m 600 "$N8N_ENV_FILE" "$root/secrets/n8n.env"
+          sudo -E /usr/bin/python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          root = Path('/srv/eduorienta-homologacao')
+          config = {name.lower(): int(os.environ[name]) for name in ('API_PORT', 'UI_PORT', 'N8N_PORT')}
+          config['n8n_image'] = os.environ['N8N_IMAGE']
+          for name, line in [('openai.env', 'OPENAI_API_KEY=QA-SEM-PROVEDOR'),
+                             ('n8n-api.env', 'EDUORIENTA_N8N_CHAVE_API=QA-FICTICIA-SEM-ACESSO-A-SERVICOS-EXTERNOS'),
+                             ('n8n-evento.env', 'EDUORIENTA_N8N_CHAVE_EVENTO=QA-FICTICIA-ENTRADA-SEM-ACESSO-EXTERNO')]:
+              private = root / 'secrets' / name
+              private.write_text(line + '\n', encoding='ascii')
+              private.chmod(0o600)
+          path = root / 'secrets/deploy.json'
+          path.write_text(json.dumps(config), encoding='utf-8')
+          path.chmod(0o600)
+          (root / '.api04-runtime-fixture').write_text('eduorienta-api04-runtime-fixture\n', encoding='ascii')
+          PY
+          sudo -E /usr/bin/python3 -B scripts/check_stack_deploy_runtime.py \
+            --root "$root" --environment "$APP_ENV" --commit "$APP_COMMIT"
       - name: Encerrar simulacao
         if: always()
         shell: bash

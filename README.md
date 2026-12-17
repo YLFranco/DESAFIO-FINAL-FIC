@@ -116,6 +116,6 @@ docs/               contexto, decisões e integração entre as frentes
 
 Abra PRs de tarefa para `release`. Os checks **Testes e validacoes** e **Container e persistencia** verificam o candidato à integração. A promoção de `release` para `main` segue a homologação e a revisão por outro integrante conforme a [política do CI](docs/ci.md).
 
-O [guia de deploy](docs/deploy.md) descreve preparação da VPS, variáveis de ativação por ambiente, publicação do SHA validado, volumes persistentes, verificação de saúde e rollback. Configure os segredos no GitHub Environment conforme o guia. A verificação de HTTPS externo, jornadas integradas e restauração em VPS pertence ao [aceite da #32](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/32).
+O [guia de deploy](docs/deploy.md) descreve a preparação da VPS e a publicação de API, Streamlit e n8n. O CD confere a saúde dos três serviços e permite voltar aos IDs das imagens anteriores preservando os volumes persistentes. Configure os segredos no GitHub Environment conforme o guia. A verificação de HTTPS externo, jornadas integradas e restauração em VPS pertence ao [aceite da #32](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/32).
 
 Detalhes: [API01 e decisões de contrato](docs/api01.md) · [agente coordenador e ferramentas](docs/ia06.md) · [integração com QA01](docs/api01-qa01.md).
