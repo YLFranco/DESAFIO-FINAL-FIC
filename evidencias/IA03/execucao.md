@@ -276,7 +276,7 @@ A QA01 autorizou a publicação da candidata Piper Faber para escuta. A autoriza
 | Geração local | `piper-tts==1.9.2`, CPU, texto UTF-8 de `QA-EXP-02`, `--length-scale 2.0 --noise-scale 0.5 --noise-w-scale 0.333 --sentence-silence 0.55 --volume 0.80` |
 | Conversão local | FFmpeg 7.1.6, de 22.050 Hz para WAV PCM mono de 16 bits a 16.000 Hz, filtro `adelay=280,apad=pad_dur=0.4` |
 | Medidas do WAV | 140.424 amostras, 8,7765 s, pico de 0,800049 da escala, zero amostras saturadas. Pausa interna de cerca de 1,56 s por medição da energia do sinal |
-| Gabarito | `QA-EXP-12`, localizador em 0,0–8,7765 s e os mesmos conceitos. `QA-C02-COMP` permanece como `Não executado` |
+| Gabarito | `QA-EXP-12`, localizador em 0,0–8,7765 s e os mesmos conceitos |
 
 Crédito pelas gravações de Faber a Nabu Casa e OHF-Voice (CC0). Crédito pelo conjunto Hi-Fi TTS, usado no modelo base, a E. Bakhturina, V. Lavrukhin, B. Ginsburg e Y. Zhang (CC BY 4.0). O Piper sintetizou a frase fictícia e o FFmpeg converteu o sinal para o formato da fixture. [Ficha da voz na revisão usada](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/pt/pt_BR/faber/medium/MODEL_CARD) · [Gravações Faber](https://github.com/OHF-Voice/voice-datasets) · [Hi-Fi TTS](https://www.openslr.org/109/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
@@ -308,11 +308,24 @@ EDUORIENTA_ASR_EXTERNO=fixtures_ficticias python -m unittest tests.test_ia03_aud
 
 A QA01 aceitou os registros de escuta do Dev 2 e do Dev 1/QA01. O SHA-256 `8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171` foi autorizado exclusivamente para `TestQAENT12Real`. O registro de teste contém apenas esse hash. A fixture anterior permanece no registro habitual. [Autorização da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7807180045)
 
-O modelo previsto é `whisper-1`. **Resultado real nesta rodada de preparação: ignorado por credencial ausente no ambiente.** Transcrição, intervalos e resultado real frente ao `QA-EXP-12` continuam pendentes. Zero chamadas ao provedor.
+Na preparação, a credencial estava ausente e o teste ficou ignorado, com zero chamadas ao provedor. O resultado da rodada autorizada está abaixo.
+
+#### Ensaio real aprovado em 17/12/2026
+
+Yasmine Lino (QA01) executou `TestQAENT12Real` no Windows, com Python 3.12, no commit `18b32d7d7daee81062bef61eef5339fa09eff260`. O teste utilizou a política `fixtures_ficticias` e o registro exclusivo do hash autorizado. [Saída sanitizada](transcricao-real-qa-ent-12.json) · [Autorização da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7807180045)
+
+| Item | Resultado |
+|---|---|
+| SHA-256 do WAV | `8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171` |
+| Modelo e SDK | `whisper-1` com `openai==3.69.1`, uma tentativa, português e intervalos por segmento |
+| Resultado do teste | 1 aprovado em 14,851 s, incluindo a execução do teste |
+| Extração | `concluida`, sem diagnósticos, com um segmento de 0,00 a 7,92 s e origem no mesmo WAV |
+| `QA-EXP-12` | Reconheceu matrícula e 2027 na mesma transcrição. Os campos permaneceram `a_confirmar` e o estudante ficou ausente. |
+
+A execução da amostra complementar atende ao `QA-EXP-12`. Os resultados históricos da QA-ENT-02 continuam registrados separadamente. [Matriz de aceite](../../tests/qa01/matriz_aceite.csv)
 
 ## 9. Pendências
 
-- A candidata Piper da QA-ENT-12 tem autorização para o ensaio real e aguarda a credencial no ambiente autorizado (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
-- Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
+- Orquestração da extração após o upload e exibição do resultado, em revisão no [PR #81](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/81). O áudio particular segue para escuta do revisor com envio externo desabilitado.
 - Nova tentativa após falha persistida, metadados técnicos e disparo da extração dependem do alinhamento com o Dev 3 (`docs/extracao-audio-docx.md`, seção 7). O aviso de formatos da UI02 foi integrado no [PR #62](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/62).
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").

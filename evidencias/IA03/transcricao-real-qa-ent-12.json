@@ -1,0 +1,44 @@
+{
+  "fixture": "QA-ENT-12",
+  "sha256": "8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171",
+  "commit_testado": "18b32d7d7daee81062bef61eef5339fa09eff260",
+  "data_execucao": "2026-12-17",
+  "ambiente": "Windows, Python 3.12",
+  "teste": "tests.test_ia03_audio.TestQAENT12Real.test_transcricao_real_complementar",
+  "gabarito": "QA-EXP-12",
+  "resultado_teste": "Aprovado",
+  "tempo_teste_s": 14.851,
+  "estado": "concluida",
+  "duracao_local_s": 8.7765,
+  "parametros": {
+    "model": "whisper-1",
+    "response_format": "verbose_json",
+    "language": "pt",
+    "temperature": 0.0,
+    "timestamp_granularities": ["segment"]
+  },
+  "sdk": "3.69.1",
+  "tentativas": 1,
+  "idioma_detectado": "portuguese",
+  "diagnosticos": [],
+  "texto": "Caso de teste, solicito matrícula para 2027.",
+  "segmentos": [
+    {
+      "id": "s1",
+      "inicio_s": 0.0,
+      "fim_s": 7.920000076293945,
+      "texto": "Caso de teste, solicito matrícula para 2027.",
+      "qualidade": "reconhecivel",
+      "confirmacao": "a_confirmar",
+      "metricas": {
+        "avg_logprob": -0.4460184872150421,
+        "no_speech_prob": 0.058197442442178726,
+        "compression_ratio": 0.849056601524353
+      }
+    }
+  ],
+  "conceitos": {
+    "servico_mencionado": "matrícula",
+    "ciclo": 2027
+  }
+}
