@@ -5036,6 +5036,77 @@
         ]
       }
     },
+    "/api/v1/usuarios": {
+      "post": {
+        "operationId": "cadastrar_usuario_api_v1_usuarios_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "estudante_maior_verificado": {
+                    "default": false,
+                    "title": "Estudante Maior Verificado",
+                    "type": "boolean"
+                  },
+                  "nome": {
+                    "minLength": 1,
+                    "title": "Nome",
+                    "type": "string"
+                  },
+                  "perfil": {
+                    "enum": [
+                      "cidadao",
+                      "revisor_individual"
+                    ],
+                    "title": "Perfil",
+                    "type": "string"
+                  },
+                  "senha": {
+                    "format": "password",
+                    "maxLength": 1024,
+                    "minLength": 12,
+                    "title": "Senha",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "usuario_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Usuario Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "usuario_id",
+                  "nome",
+                  "perfil",
+                  "senha"
+                ],
+                "title": "CadastroUsuario",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cadastrar Usuario",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
     "/api/v1/workflows/atendimentos": {
       "post": {
         "operationId": "registrar_api_v1_workflows_atendimentos_post",
