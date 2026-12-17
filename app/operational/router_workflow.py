@@ -19,6 +19,8 @@ from app.operational.auth import autenticar_em_sessao, referencia_sessao
 from app.operational.dependencies import database, token
 from app.persistence.models import Anexo, Idempotencia
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, canonico
+from app.services.documentos.audio import PoliticaProcessamentoExterno, adaptar_anexo_audio, transcrever_anexo
+from app.services.documentos.docx import extrair_docx_para_revisao
 from .atendimento import OPERACAO, _conferir_pedido, preparar_atendimento
 from .fila_workflows import (
     ATENDIMENTOS, Despacho, FalhaHTTPWorkflow, buscar_registro, executar_registro, progresso, registrar_progresso,
@@ -152,6 +154,11 @@ def _solicitar_documentos(contexto, evento, conferir_registro):
     return ComplementoPendente(**resultado.dados, repetida=resultado.repetida)
 
 
+def _validar_audio_privado(caminho, anexo):
+    doc = transcrever_anexo(caminho, anexo, politica=PoliticaProcessamentoExterno(), ambiente={})
+    return adaptar_anexo_audio(doc, anexo)
+
+
 def executar_atendimento(db, arquivos, execucao_id, conector_rag, *, automatico=False):
     with executar_registro(db, ATENDIMENTOS, execucao_id, automatico=automatico) as dados:
         registro = RegistroWorkflow.model_validate(dados)
@@ -162,6 +169,7 @@ def executar_atendimento(db, arquivos, execucao_id, conector_rag, *, automatico=
 
         contexto = Contexto(
             db, arquivos, None, rag=conector_rag, correlacao_id=registro.execucao_id,
+            extrair_docx=extrair_docx_para_revisao, extrair_audio=_validar_audio_privado,
             referencia_sessao=registro.sessao,
             encaminhar=partial(
                 preparar_atendimento, conferir_registro=conferir_registro, anexo_novo=registro.anexo_novo,

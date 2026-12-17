@@ -9,7 +9,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 from sqlalchemy import select
 
 from app.agente import AtendimentoEncaminhado, AtendimentoRegistrado, Contexto, Recusa, executar
-from app.contracts.v1.enums import Categoria, ErroCodigo, Situacao
+from app.contracts.v1.enums import Categoria, ErroCodigo, FormatoEntrada, Situacao
 from app.contracts.v1.models import ExtracaoV1, MinutaIndividualV1, VerificacaoDocumentoV1
 from app.persistence.models import Anexo, Extracao, Idempotencia, VersaoIndividual
 from app.persistence.repository import ConflitoPersistencia, RepositorioOperacional, agora
@@ -62,6 +62,12 @@ def _conferir_pedido(session, pedido, evento, *, anexo_novo=None):
         anexo.recebido_em >= pedido.atualizada_em for anexo in anexos
     ):
         raise ConflitoPersistencia("O complemento exige um anexo posterior à pendência.")
+
+
+def _audio_para_escuta(extracao):
+    return extracao.formato == FormatoEntrada.AUDIO and extracao.erro is not None and any(
+        detalhe.tipo == "processamento_externo_desabilitado" for detalhe in extracao.erro.detalhes
+    )
 
 
 def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, limites=None,
@@ -157,13 +163,20 @@ def preparar_atendimento(contexto: Contexto, evento: AtendimentoRegistrado, *, l
             processamento.transicionar_na_sessao(
                 session, pedido.protocolo, pedido.versao, Situacao.EM_PROCESSAMENTO, anexo_novo=anexo_novo,
             )
+        pendencias = []
         for extracao in extracoes:
+            if _audio_para_escuta(extracao):
+                # O WAV passou pelas barreiras locais. A política deste fluxo
+                # encaminha o original ao revisor sem ocupar a versão da extração.
+                pendencias.append(f"O áudio do anexo {extracao.anexo_id} precisa de escuta pelo revisor.")
+                continue
             if extracao.anexo_id not in prontas:
                 repo.salvar_extracao_na_sessao(session, extracao)
+            if extracao.estado != "concluida":
+                pendencias.append(f"A extração do anexo {extracao.anexo_id} requer conferência.")
         ultima = session.scalar(select(VersaoIndividual).where(VersaoIndividual.protocolo == evento.protocolo)
                                .order_by(VersaoIndividual.versao.desc()).limit(1))
         texto = "A documentação foi processada. Confira os campos e suas origens na revisão."
-        pendencias = [f"A extração do anexo {e.anexo_id} requer conferência." for e in extracoes if e.estado != "concluida"]
         fontes = []
         if anexos_excedentes:
             pendencias.append("O protocolo tem mais anexos que o limite do processamento automático. Confira os demais originais.")
