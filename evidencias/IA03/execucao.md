@@ -282,9 +282,7 @@ Crédito pelas gravações de Faber a Nabu Casa e OHF-Voice (CC0). Crédito pelo
 
 #### Ajuste de escuta solicitado para esta rodada
 
-Por disponibilidade da equipe, o responsável pela IA03 solicita uma única escuta humana do WAV Piper, registrada por André Nunes na Issue #12. André registra o SHA-256 do arquivo, o que ouviu, os trechos incertos e se já conhecia a frase ou o gabarito. [Issue #12](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12)
-
-A QA01 avalia se o relato único atende à conferência humana desta rodada e registra a decisão sobre o ajuste e a autorização do SHA-256 antes da inclusão no registro de envio externo. O teste simulado valida os conceitos com origem e confirma o bloqueio do envio para um hash sem aprovação.
+A QA01 aceitou um único relato de escuta nesta rodada. André Nunes registra na Issue #12 o SHA-256 do WAV, o que ouviu, os trechos incertos e se já conhecia a frase ou o gabarito. A QA01 confere o relato antes de autorizar formalmente o envio do hash. [Decisão sobre a escuta](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7805204495)
 
 Após a autorização da QA01 e a inclusão do hash no servidor, o ensaio do commit candidato usa o adaptador `whisper-1`, com uma tentativa e credencial autorizada no ambiente. O teste registra o hash da fixture e a saída sanitizada, mesmo quando o gabarito reprova.
 
@@ -292,9 +290,23 @@ Após a autorização da QA01 e a inclusão do hash no servidor, o ensaio do com
 EDUORIENTA_ASR_EXTERNO=fixtures_ficticias python -m unittest tests.test_ia03_audio.TestQAENT12Real -v
 ```
 
+#### Preparação do ensaio em 17/12/2026
+
+| Item | Registro |
+|---|---|
+| Commit verificado | `aae5dddc293c806d133b90f66e28f32e165ec3be` |
+| SHA-256 observado | `8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171` |
+| Formato verificado | WAV PCM mono, 16 bits, 16 kHz, 8,7765 s |
+| Modelo previsto | `whisper-1` |
+| Escuta e autorização | Aguardando o relato de André e a autorização formal da QA01. O SHA-256 está fora de `FIXTURES_FICTICIAS`. |
+| Testes locais | 78 aprovações em 80 casos. O teste com provedor simulado confirmou o bloqueio do hash e conferiu os conceitos e os intervalos. Os dois testes reais ficaram ignorados. As seis verificações offline da QA01 passaram. |
+| Resultado de `TestQAENT12Real` | **Ignorado.** Zero chamadas ao provedor. |
+| Transcrição e intervalos reais | Sem resultado de transcrição ou intervalos para registrar. |
+| Gabarito `QA-EXP-12` | Verificado na simulação. Resultado real pendente para matrícula e 2027 na mesma transcrição, com intervalos vinculados à amostra. |
+
 ## 9. Pendências
 
-- A candidata Piper da QA-ENT-12 aguarda o relato de escuta do André, a decisão da QA01 sobre o ajuste e o hash, e o ensaio real (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
+- A candidata Piper da QA-ENT-12 aguarda o relato de escuta do André, a autorização formal do hash pela QA01 e o ensaio real (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
 - Nova tentativa após falha persistida, metadados técnicos e disparo da extração dependem do alinhamento com o Dev 3 (`docs/extracao-audio-docx.md`, seção 7). O aviso de formatos da UI02 foi integrado no [PR #62](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/62).
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").
