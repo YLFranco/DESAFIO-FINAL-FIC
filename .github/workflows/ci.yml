@@ -47,6 +47,9 @@ jobs:
         run: python scripts/check_repository.py
       - name: Executar testes
         run: python -m unittest discover -s tests -v
+      - name: Conferir jornadas API08 integradas
+        if: hashFiles('app/operational/router_despacho.py') != ''
+        run: python -m unittest -v tests.aceite_api08
       - name: Conferir contratos versionados
         run: python scripts/export_contracts.py --check
       - name: Conferir fixtures QA01
