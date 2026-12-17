@@ -284,7 +284,7 @@ Crédito pelas gravações de Faber a Nabu Casa e OHF-Voice (CC0). Crédito pelo
 
 A QA01 aceitou um único relato nesta rodada e indicou André no pedido original. O Dev 2 informou que já tem os relatos do Dev 1 e do Dev 2 e solicitou que a QA01 use esses registros. O relato do Dev 2 e a conferência preliminar da QA01 constam da Issue #12. O relato do Dev 1 foi informado pelo Dev 2 e aguarda vínculo ao SHA-256 na issue. A QA01 decide sobre os relatos e autoriza formalmente o envio do hash antes do ensaio real. [Relato do Dev 2](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7791840191) · [Conferência preliminar](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7793347720)  [Decisão sobre a escuta](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7805204495)
 
-Após a autorização da QA01 e a inclusão do hash no servidor, o ensaio do commit candidato usa o adaptador `whisper-1`, com uma tentativa e credencial autorizada no ambiente. O teste registra o hash da fixture e a saída sanitizada, mesmo quando o gabarito reprova.
+Com o hash autorizado no registro exclusivo de teste e a credencial configurada, o ensaio do commit candidato usa o adaptador `whisper-1`, com uma tentativa e credencial autorizada no ambiente. O teste registra o hash da fixture e a saída sanitizada, mesmo quando o gabarito reprova.
 
 ```sh
 EDUORIENTA_ASR_EXTERNO=fixtures_ficticias python -m unittest tests.test_ia03_audio.TestQAENT12Real -v
@@ -304,9 +304,15 @@ EDUORIENTA_ASR_EXTERNO=fixtures_ficticias python -m unittest tests.test_ia03_aud
 | Transcrição e intervalos reais | Sem resultado de transcrição ou intervalos para registrar. |
 | Gabarito `QA-EXP-12` | Verificado na simulação. Resultado real pendente para matrícula e 2027 na mesma transcrição, com intervalos vinculados à amostra. |
 
+#### Autorização e preparação do ensaio real em 17/12/2026
+
+A QA01 aceitou os registros de escuta do Dev 2 e do Dev 1/QA01. O SHA-256 `8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171` foi autorizado exclusivamente para `TestQAENT12Real`. O registro de teste contém apenas esse hash. A fixture anterior permanece no registro habitual. [Autorização da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7807180045)
+
+O modelo previsto é `whisper-1`. **Resultado real nesta rodada de preparação: ignorado por credencial ausente no ambiente.** Transcrição, intervalos e resultado real frente ao `QA-EXP-12` continuam pendentes. Zero chamadas ao provedor.
+
 ## 9. Pendências
 
-- A candidata Piper da QA-ENT-12 aguarda a decisão da QA01 sobre os relatos do Dev 1 e do Dev 2, a autorização formal do hash e o ensaio real (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
+- A candidata Piper da QA-ENT-12 tem autorização para o ensaio real e aguarda a credencial no ambiente autorizado (seção 8). A migração do modelo continua em avaliação (`docs/extracao-audio-docx.md`, seção "Depreciação").
 - Orquestração da extração após o upload e exibição do resultado. Envio de anexos reais desabilitado.
 - Nova tentativa após falha persistida, metadados técnicos e disparo da extração dependem do alinhamento com o Dev 3 (`docs/extracao-audio-docx.md`, seção 7). O aviso de formatos da UI02 foi integrado no [PR #62](https://github.com/YLFranco/DESAFIO-FINAL-FIC/pull/62).
 - Substituição futura do `whisper-1` (ver `docs/extracao-audio-docx.md`, seção "Depreciação").

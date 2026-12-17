@@ -174,7 +174,7 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   **Resultado em 15/12/2026: reprovado nas duas execuções com `whisper-1`.** Detalhes em `evidencias/IA03/execucao.md`, seções 6 e 8. O critério não foi afrouxado e o gabarito
   não foi enviado como `prompt`. O teste agora registra texto, segmentos, métricas e parâmetros antes das asserções.
 
-- **Real controlado (QA-ENT-12)**. A QA01 aceitou um único relato nesta rodada. O Dev 2 solicitou usar os relatos disponíveis do Dev 1 e do Dev 2. Na Issue #12, a QA01 confirma se aceita esses relatos e autoriza formalmente o hash. Cada relato precisa identificar o WAV e informar o que foi ouvido, as incertezas e se a frase ou o gabarito já eram conhecidos. A IA03 só então atualiza `FIXTURES_FICTICIAS` e o teste `test_registro_do_servidor_corresponde_a_fixture`. [Decisão da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7805204495)
+- **Real controlado (QA-ENT-12)**. A QA01 aceitou os dois registros de escuta e autorizou o SHA-256 exato exclusivamente para `TestQAENT12Real`. O registro desse ensaio está em `tests/test_ia03_audio.py`. [Autorização da QA01](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7807180045)
 
   Com a política `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias`, a credencial autorizada já configurada no ambiente e o SDK instalado, rode o ensaio no commit candidato ao merge.
 
@@ -182,7 +182,7 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   python -m unittest -v tests.test_ia03_audio.TestQAENT12Real
   ```
 
-  O teste é ignorado até o hash estar autorizado. O ensaio faz uma tentativa com `whisper-1`, confere os conceitos do `QA-EXP-12`, as origens com intervalos e a ausência de identificação do estudante. Registre em `evidencias/IA03/execucao.md` o SHA-256, o commit, a configuração, os diagnósticos e o resultado sanitizado, inclusive em caso de reprovação. A evidência da QA-ENT-02 fica no histórico.
+  O teste falha se o WAV divergir do hash autorizado. A execução externa depende da política habilitada, da credencial configurada no ambiente e do SDK instalado. O ensaio faz uma tentativa com `whisper-1`, confere os conceitos do `QA-EXP-12`, as origens com intervalos e a ausência de identificação do estudante. Registre em `evidencias/IA03/execucao.md` o SHA-256, o commit, a configuração, os diagnósticos e o resultado sanitizado, inclusive em caso de reprovação. A evidência da QA-ENT-02 fica no histórico.
 
 - **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
   armazenamento privado reais em diretório temporário, com as fixtures QA-ENT-02 e QA-ENT-05. O provedor é simulado e a
@@ -277,7 +277,7 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
   O SDK só é importado na chamada real.
 
 ## 9. Pendências de integração
-- A QA-ENT-12 aguarda a decisão da QA01 sobre os relatos do Dev 1 e do Dev 2 e a autorização formal do SHA-256. [Origem e estado do ensaio](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
+- A QA-ENT-12 aguarda a execução real com credencial autorizada. [Origem e estado do ensaio](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
 - Alinhamento sobre nova tentativa após falha persistida e metadados da transcrição (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.

@@ -29,7 +29,11 @@ from app.services.documentos.modelos_midia import LimitesAudio
 QA = Path(__file__).resolve().parent / "qa01"
 WAV_QA = QA / "originais" / "QA-ENT-02_audio_sintetico.wav"
 WAV_QA_COMPLEMENTAR = QA / "originais" / "QA-ENT-12_audio_sintetico.wav"
-SEGREDO = "sk-teste-nao-real-0123456789"
+# Autorização da QA01 na Issue #12, comentário 7807180045, exclusiva para TestQAENT12Real.
+REGISTRO_ENSAIO_QA_ENT_12 = {
+    "8e405c746d50a8bf0fe4be0bd4c6ad8e1066a1b788cc46170c00a174c7002171": "QA-ENT-12",
+}
+SEGREDO = "credencial-ficticia-qa01"
 
 
 def wav(segundos=2.0, taxa=16000):
@@ -383,6 +387,9 @@ class TestBarreirasAntesDaChamada(BaseAudio):
     def test_registro_do_servidor_corresponde_a_fixture(self):
         sha = hashlib.sha256(WAV_QA.read_bytes()).hexdigest()
         self.assertEqual(audio.FIXTURES_FICTICIAS, {sha: "QA-ENT-02"})
+        sha_complementar = hashlib.sha256(WAV_QA_COMPLEMENTAR.read_bytes()).hexdigest()
+        self.assertEqual(REGISTRO_ENSAIO_QA_ENT_12, {sha_complementar: "QA-ENT-12"})
+        self.assertNotIn(sha_complementar, audio.FIXTURES_FICTICIAS)
         politica = PoliticaProcessamentoExterno.do_ambiente({"EDUORIENTA_ASR_EXTERNO": "fixtures_ficticias"})
         self.assertEqual(politica.autorizar(sha), "QA-ENT-02")
         for valor in ("1", "true", "anexos_reais", "FIXTURES"):
@@ -579,11 +586,11 @@ class TestQAENT12Real(unittest.TestCase):
     def test_transcricao_real_complementar(self):
         dados = WAV_QA_COMPLEMENTAR.read_bytes()
         anexo = anexo_de(dados, nome=WAV_QA_COMPLEMENTAR.name, id="QA-ENT-12")
-        politica = PoliticaProcessamentoExterno.do_ambiente()
-        if politica.registro.get(anexo.sha256) != "QA-ENT-12":
-            self.skipTest("QA-ENT-12 exige aprovação da QA01 e inclusão do SHA-256 autorizado.")
+        self.assertEqual(REGISTRO_ENSAIO_QA_ENT_12.get(anexo.sha256), "QA-ENT-12",
+                         "O SHA-256 do WAV diverge da autorização da QA01.")
         if not ASR_REAL_CONFIGURADO:
             self.skipTest("Execução real exige política habilitada, credencial autorizada e SDK openai.")
+        politica = PoliticaProcessamentoExterno(fixtures_ficticias=True, registro=REGISTRO_ENSAIO_QA_ENT_12)
         print("SHA256_QA_ENT_12", anexo.sha256, file=sys.stderr, flush=True)
         doc = transcrever_anexo(WAV_QA_COMPLEMENTAR, anexo, politica=politica, limites=LimitesAudio(tentativas=1))
         conferir_transcricao_qa(self, doc, anexo, sys.stderr, fixture="QA-ENT-12")
