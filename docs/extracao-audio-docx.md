@@ -174,6 +174,16 @@ credencial, nome original, protocolo ou hash (verificado em teste).
   **Resultado em 15/12/2026: reprovado nas duas execuções com `whisper-1`.** Detalhes em `evidencias/IA03/execucao.md`, seções 6 e 8. O critério não foi afrouxado e o gabarito
   não foi enviado como `prompt`. O teste agora registra texto, segmentos, métricas e parâmetros antes das asserções.
 
+- **Real controlado (QA-ENT-12)**. Pela orientação da QA01 na [#12](https://github.com/YLFranco/DESAFIO-FINAL-FIC/issues/12#issuecomment-7778652986), duas pessoas que ainda não conheçam a frase escutam o mesmo WAV e registram separadamente o que ouviram e os pontos incertos. A QA01 confere os relatos e autoriza formalmente o SHA-256 correspondente. A IA03 só então atualiza `FIXTURES_FICTICIAS` e o teste `test_registro_do_servidor_corresponde_a_fixture`.
+
+  Com a política `EDUORIENTA_ASR_EXTERNO=fixtures_ficticias`, a credencial autorizada já configurada no ambiente e o SDK instalado, rode o ensaio no commit candidato ao merge.
+
+  ```sh
+  python -m unittest -v tests.test_ia03_audio.TestQAENT12Real
+  ```
+
+  O teste é ignorado até o hash estar autorizado. O ensaio faz uma tentativa com `whisper-1`, confere os conceitos do `QA-EXP-12`, as origens com intervalos e a ausência de identificação do estudante. Registre em `evidencias/IA03/execucao.md` o SHA-256, o commit, a configuração, os diagnósticos e o resultado sanitizado, inclusive em caso de reprovação. A evidência da QA-ENT-02 fica no histórico.
+
 - **Integração com a API06 (CI)**: `python -m unittest tests.test_ia03_api06`. Usa Uvicorn, login, upload HTTP, SQLite e
   armazenamento privado reais em diretório temporário, com as fixtures QA-ENT-02 e QA-ENT-05. O provedor é simulado e a
   construção do cliente real da OpenAI derruba o teste. A sequência autorizar, conferir, extrair e gravar é composta pelo próprio
@@ -267,7 +277,7 @@ decisão 7.1, porque um disparo automático com a regra atual fixaria a primeira
   O SDK só é importado na chamada real.
 
 ## 9. Pendências de integração
-- Para a candidata Piper da QA-ENT-12, o ajuste desta rodada pede uma escuta registrada por André. A QA01 avalia o relato e autoriza o SHA-256 antes do ensaio real com o adaptador do PR. [Registro da candidata](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
+- A QA-ENT-12 aguarda os relatos independentes e a autorização formal do SHA-256 pela QA01. Uma exceção ao procedimento de escuta requer decisão da QA01 registrada na #12. [Origem da candidata e histórico da proposta](../evidencias/IA03/execucao.md#candidata-piper-e-escuta-da-qa01)
 - Orquestrador ou rota que execute a extração após o upload, com responsável a definir, e a exibição do resultado nas telas.
 - Alinhamento sobre nova tentativa após falha persistida e metadados da transcrição (seção 7).
 - Avaliação institucional antes de enviar anexos reais a provedor externo.
