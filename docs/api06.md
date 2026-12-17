@@ -1,6 +1,6 @@
 # API06 (#8) — autenticação, autorização e originais privados
 
-O servidor oferece login, encerramento de sessão, cadastro autenticado de cidadãos e revisores, solicitações e anexos privados. A administração local provisiona o gestor inicial. Cada conta tem credenciais próprias.
+O servidor oferece login, encerramento de sessão, cadastro de cidadãos e revisores, solicitações e anexos privados. A administração local provisiona o gestor inicial. Cada conta tem credenciais próprias.
 
 ## Preparar o banco e contas fictícias
 
@@ -18,6 +18,10 @@ O comando `criar` pede a senha duas vezes sem eco no terminal. Para revisor e ge
 
 ## Cadastro na interface
 
+Na tela **Entrar**, **Criar conta de cidadão** abre o autocadastro. A pessoa escolhe usuário, nome de exibição e senha e pode entrar com as credenciais assim que o servidor confirma a criação. O servidor atribui o perfil cidadão. A conta é independente de vínculos escolares, que seguem a verificação administrativa.
+
+O autocadastro registra a própria conta como autora do evento `usuario_cadastrado` e identifica a origem como `autocadastro`. Os limites são dez tentativas por origem da conexão e sessenta no total por minuto. Esses limites são aplicados antes da derivação da senha e têm contadores independentes do login.
+
 Abra **Cadastro de usuários** na área autenticada. O gestor cadastra cidadãos. Um revisor individual ativo cadastra outros revisores autorizados pela equipe. O provisionamento local continua responsável pelas contas de gestor e pelos vínculos verificados de responsáveis e representantes.
 
 Para um cidadão com vínculo próprio de estudante maior verificado, marque a opção correspondente. A conta usa seu identificador como código do próprio estudante. Para testar o isolamento em homologação, cadastre uma segunda conta cidadã com identificador fictício distinto. Entregue a senha inicial por um canal protegido e use a segunda conta em uma sessão separada.
@@ -28,6 +32,7 @@ O cadastro confere a sessão e o perfil dentro da transação, rejeita identific
 
 | Método e rota | Entrada / controle |
 | --- | --- |
+| `POST /api/v1/auth/cadastro-cidadao` | Autocadastro. JSON `usuario_id`, `nome` e `senha`; resposta 201 com identidade cidadã, 409 para usuário existente e 429 para limite de tentativas |
 | `POST /api/v1/auth/login` | JSON `usuario_id`, `senha`; devolve `access_token`, `token_type`, `expira_em`, `usuario` com id/nome/perfis |
 | `GET /api/v1/auth/me` | Identidade e perfis atuais, conferidos no banco |
 | `POST /api/v1/auth/logout` | Revoga o token apresentado; resposta 204 |
