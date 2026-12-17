@@ -1,6 +1,7 @@
 """Leitura pontual da listagem de editais da SEDUC-MT."""
 
 import asyncio
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 import re
@@ -34,26 +35,45 @@ TERMOS_GENERICOS = frozenset({
 })
 
 
+@dataclass(frozen=True)
+class _EditalListado:
+    publicacao: PublicacaoSeduc
+    secao: str = ""
+
+
 class _ListaEditaisHTML(HTMLParser):
-    """Extrai apenas data de listagem e texto dos links de editais."""
+    """Associa cada edital ao cabeçalho da sua seção na listagem."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.publicacoes: list[PublicacaoSeduc] = []
+        self.publicacoes: list[_EditalListado] = []
         self._ignorado: list[str] = []
         self._contexto = ""
         self._link: str | None = None
         self._titulo = ""
         self._data: date | None = None
+        self._nivel_div = 0
+        self._nivel_artigo: int | None = None
+        self._cabecalho: str | None = None
+        self._secao = ""
 
     def handle_starttag(self, tag, attrs):
         if tag in IGNORADOS_HTML:
             self._ignorado.append(tag)
         if self._ignorado:
             return
+        if tag == "div":
+            self._nivel_div += 1
+            if self._nivel_artigo is None and "journal-content-article" in (dict(attrs).get("class") or "").split():
+                self._nivel_artigo = self._nivel_div
+            elif self._nivel_artigo is not None and self._nivel_div == self._nivel_artigo + 1:
+                # O portal usa um div de texto antes dos parágrafos de cada seção.
+                self._cabecalho = ""
+                self._secao = ""
         if tag in BLOCOS_HTML and self._link is None:
             self._contexto = ""
         if tag == "a":
+            self._cabecalho = None
             data = DATA_ANTES_DO_LINK.search(self._contexto)
             self._data = None
             self._titulo = ""
@@ -71,6 +91,8 @@ class _ListaEditaisHTML(HTMLParser):
     def handle_data(self, data):
         if self._ignorado:
             return
+        if self._cabecalho is not None:
+            self._cabecalho = (self._cabecalho + data)[:321]
         if self._link is None:
             self._contexto = (self._contexto + data)[-64:]
         else:
@@ -85,8 +107,18 @@ class _ListaEditaisHTML(HTMLParser):
             titulo = "".join(" " if unicodedata.category(c).startswith("C") else c for c in self._titulo)
             titulo = " ".join(titulo.split())
             if len(titulo) <= 320 and TITULO_DE_EDITAL.search(titulo):
-                self.publicacoes.append(PublicacaoSeduc(titulo=titulo, link=self._link, data_listagem=self._data))
+                publicacao = PublicacaoSeduc(titulo=titulo, link=self._link, data_listagem=self._data)
+                self.publicacoes.append(_EditalListado(publicacao, self._secao))
             self._link = None
+        if tag == "div":
+            if self._nivel_artigo is not None and self._nivel_div == self._nivel_artigo + 1:
+                if self._cabecalho is not None and len(self._cabecalho) <= 320:
+                    self._secao = " ".join(self._cabecalho.split())
+                self._cabecalho = None
+            elif self._nivel_div == self._nivel_artigo:
+                self._nivel_artigo = None
+                self._secao = ""
+            self._nivel_div = max(0, self._nivel_div - 1)
         if tag in BLOCOS_HTML or tag == "a":
             self._contexto = ""
 
@@ -99,16 +131,18 @@ def _palavras(texto: str) -> set[str]:
             for palavra in re.findall(r"[a-z0-9]+", normalizado)}
 
 
-def _selecionar(publicacoes: list[PublicacaoSeduc], pergunta: str, hoje: date) -> list[PublicacaoSeduc]:
+def _selecionar(publicacoes: list[_EditalListado], pergunta: str, hoje: date) -> list[PublicacaoSeduc]:
     palavras = _palavras(pergunta)
     termos = palavras - TERMOS_GENERICOS
     filtradas = {}
-    for item in sorted(publicacoes, key=lambda p: p.data_listagem or date.min, reverse=True):
+    for edital in sorted(publicacoes, key=lambda p: p.publicacao.data_listagem or date.min, reverse=True):
+        item = edital.publicacao
         if "hoje" in palavras and item.data_listagem != hoje:
             continue
         if "ontem" in palavras and item.data_listagem != hoje - timedelta(days=1):
             continue
-        texto = item.titulo + (f" {item.data_listagem.year}" if item.data_listagem else "")
+        ano_listagem = item.data_listagem.year if item.data_listagem else ""
+        texto = f"{item.titulo} {edital.secao} {ano_listagem}"
         if termos <= _palavras(texto):
             filtradas.setdefault(item.link, item)
         if len(filtradas) == LIMITE_PUBLICACOES:
@@ -116,7 +150,7 @@ def _selecionar(publicacoes: list[PublicacaoSeduc], pergunta: str, hoje: date) -
     return list(filtradas.values())
 
 
-async def _ler_listagem() -> list[PublicacaoSeduc]:
+async def _ler_listagem() -> list[_EditalListado]:
     # O destino é fixo. A pergunta só é usada na comparação local de títulos.
     async with asyncio.timeout(PRAZO_PORTAL_S), httpx.AsyncClient(
         timeout=PRAZO_PORTAL_S, follow_redirects=False, trust_env=False,
@@ -148,7 +182,7 @@ class PortalSeduc:
         self._lock = asyncio.Lock()
         self._expira_em = 0.0
         self._consultado_em: datetime | None = None
-        self._publicacoes: list[PublicacaoSeduc] = []
+        self._publicacoes: list[_EditalListado] = []
 
     async def consultar(self, pergunta: str) -> RespostaPortalSeducV1:
         async with self._lock:
