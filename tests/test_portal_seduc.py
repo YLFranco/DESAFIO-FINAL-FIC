@@ -23,6 +23,18 @@ Retificação do <strong>Edital 021/2026</strong> – CEAE</a></p>
 <p><a href="https://formularios.example/ceae">Formulário de inscrição</a></p>
 <template><p>19/11/2026 - <a href="/documents/d/seduc/modelo">Edital de modelo</a></p></template>
 </body></html>"""
+PAGINA_COM_SECOES = """<div class="journal-content-article ">
+<div><p><strong><span>Processo Seletivo EE Agrícola Jaraguá - 2027</span></strong></p></div>
+<hr>
+<p>21/07/2026 -&nbsp;<a href="/documents/d/seduc/edital-jaragua">Edital 01-2026 EE Agrícola Jaraguá</a></p>
+<p><a href="https://formularios.example/inscricao">Formulário de inscrições</a></p>
+<div><p><strong>Processo Seletivo EE Agrícola Terra Nova - 2028</strong></p></div>
+<hr>
+<p>22/07/2026 -&nbsp;<a href="/documents/d/seduc/edital-terra-nova">Edital 01-2026 EE Agrícola Terra Nova</a></p>
+</div>
+<div class="journal-content-article">
+<p>23/07/2026 -&nbsp;<a href="/documents/d/seduc/edital-matricula">Edital de matrícula</a></p>
+</div>"""
 ROTA = "/api/v1/assistente/editais"
 
 
@@ -52,6 +64,27 @@ class LinksEditaisTests(unittest.TestCase):
         self.assertEqual(encontrados[0].data_listagem, hoje)
         self.assertEqual(portal_seduc._selecionar(parser.publicacoes, "edital agrícola", hoje), [])
         self.assertEqual(len(parser.publicacoes), 2)
+
+    def test_seleciona_pelo_ano_do_processo_e_mantem_a_data_do_edital(self):
+        parser = portal_seduc._ListaEditaisHTML()
+        parser.feed(PAGINA_COM_SECOES)
+        parser.close()
+        hoje = date(2026, 7, 21)
+        encontrados = portal_seduc._selecionar(
+            parser.publicacoes, "Processo Seletivo EE Agrícola Jaraguá - 2027", hoje,
+        )
+        self.assertEqual(encontrados, [PublicacaoSeduc(
+            titulo="Edital 01-2026 EE Agrícola Jaraguá",
+            link="/documents/d/seduc/edital-jaragua",
+            data_listagem=hoje,
+        )])
+        self.assertEqual(
+            portal_seduc._selecionar(parser.publicacoes, "Processo Seletivo EE Agrícola Jaraguá 2027 hoje", hoje),
+            encontrados,
+        )
+        for pergunta in ("Processo Seletivo EE Agrícola Jaraguá 2027 ontem", "Edital Terra Nova 2027", "Edital matrícula 2028"):
+            with self.subTest(pergunta=pergunta):
+                self.assertEqual(portal_seduc._selecionar(parser.publicacoes, pergunta, hoje), [])
 
 
 class ConsultaPortalTests(unittest.IsolatedAsyncioTestCase):
@@ -124,7 +157,7 @@ class AutorizacaoPortalTests(unittest.TestCase):
         app.dependency_overrides[actor] = lambda: SimpleNamespace(perfis=[Perfil.CIDADAO])
         publicacao = PublicacaoSeduc(titulo="Edital de matrícula", link="/documents/d/seduc/edital-matricula")
         with TestClient(app) as client, mock.patch.object(
-            portal_seduc, "_ler_listagem", return_value=[publicacao],
+            portal_seduc, "_ler_listagem", return_value=[portal_seduc._EditalListado(publicacao, "Seção interna")],
         ):
             resposta = client.post(ROTA, json={"pergunta": "Qual o último edital?"})
         self.assertEqual(resposta.status_code, 200)
@@ -132,3 +165,4 @@ class AutorizacaoPortalTests(unittest.TestCase):
         self.assertEqual(resposta.json()["publicacoes"][0]["link"], publicacao.link)
         self.assertIsNotNone(resposta.json()["consultado_em"])
         self.assertNotIn("fontes", resposta.json())
+        self.assertNotIn("secao", resposta.json()["publicacoes"][0])
