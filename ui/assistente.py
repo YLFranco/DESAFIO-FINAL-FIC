@@ -6,11 +6,8 @@ Duas finalidades separadas:
 - consulta de protocolo: dados da conta, que no fluxo real so a API devolve depois de
   autorizar o titular no servidor (#8), limitados ao que ja foi liberado.
 
-Enquanto essas integracoes nao existem, o modo local responde com os casos ficticios da
-QA01 (QA-C12 a QA-C15). A classificacao local e deterministica e serve apenas a simulacao.
-A consulta de protocolo le a mesma instancia de acompanhamento da UI03 (ui/acompanhamento.py)
-guardada na sessao: um complemento enviado em Minhas solicitacoes aparece no chat. A orientacao
-geral nunca recebe essa instancia nem a identidade do usuario.
+A consulta de protocolo usa o acompanhamento da UI03 na sessão autenticada. A orientação
+geral consulta o acervo pelo n8n. O modo local usa os casos fictícios da QA01 (QA-C12 a QA-C15).
 """
 
 from __future__ import annotations
@@ -21,12 +18,12 @@ from typing import Literal, MutableMapping, Protocol
 import unicodedata
 
 from app.contracts.v1 import FonteV1, RespostaRAGV1
-from app.contracts.v1.enums import EstadoFonte, Situacao
+from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Categoria, Situacao
+from app.contracts.v1.rag_publico import validar_rag
 from ui import acompanhamento as acp
 from ui.conexao import ClienteAPI
 from ui.solicitacao import ROTULO_CATEGORIA
 
-ANO_LETIVO_ATIVO = 2027  # D05
 FICTICIO = "DADO FICTÍCIO — SEM VALIDADE."
 
 Tipo = Literal["orientacao", "protocolo", "esclarecimento", "fora_do_escopo", "falha"]
@@ -66,11 +63,11 @@ class ProtocoloResumo:
     resposta_liberada: str | None
 
 
-def resumir_protocolo(item: acp.ProtocoloCidadao) -> ProtocoloResumo:
+def resumir_protocolo(item: acp.ProtocoloCidadao, *, ficticio: bool = True) -> ProtocoloResumo:
     """Recorte do protocolo da UI03 para o chat: sem titular, anexos nem historico."""
     liberada = item.resposta_liberada
     return ProtocoloResumo(
-        protocolo=item.protocolo, referencia_qa=acp.REFERENCIA_QA.get(item.protocolo),
+        protocolo=item.protocolo, referencia_qa=acp.REFERENCIA_QA.get(item.protocolo) if ficticio else None,
         servico=ROTULO_CATEGORIA.get(item.solicitacao.categoria, str(item.solicitacao.categoria)),
         situacao=item.solicitacao.situacao, pendencias=tuple(item.pendencias),
         resposta_liberada=liberada.texto if liberada else None,
@@ -176,47 +173,65 @@ def responder_classificacao(classificacao: Classificacao) -> Resposta | None:
 # --- Integracao ---------------------------------------------------------------------------
 
 class AssistenteIndisponivel(Exception):
-    """A rota do RAG/n8n ou da consulta autorizada ainda nao existe."""
+    """A operação precisa de uma sessão ou do recorte da orientação."""
 
 
 class Assistente(Protocol):
-    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
-        """Orientacao geral: nao recebe a identidade do usuario."""
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
+        """Consulta geral com o serviço da pergunta e sem dados de protocolo."""
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         """Somente protocolos que o servidor autorizar para o usuario, com dados liberados."""
 
 
 class AssistentePendente:
-    """Ponto de integracao: confere a conexao e informa a rota pendente."""
+    """Informa que o cidadão precisa de uma sessão autenticada."""
 
     def __init__(self, cliente: ClienteAPI):
         self.cliente = cliente
 
-    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
         self.cliente.estado()
-        raise AssistenteIndisponivel(
-            "A API está disponível, mas o assistente ainda não está ligado ao RAG (Issue #16) "
-            "nem ao workflow do n8n (Issue #18). Nenhuma resposta foi gerada."
-        )
+        raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para pedir orientação geral.")
 
     def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
         self.cliente.estado()
-        raise AssistenteIndisponivel(
-            "A API está disponível, mas a consulta de protocolos com autorização do titular "
-            "ainda não existe (Issue #8). Nenhum dado foi consultado."
+        raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para consultar seus protocolos.")
+
+
+class AssistenteAPI(AssistentePendente):
+    def __init__(self, cliente: ClienteAPI, consulta: acp.ConsultaAPI):
+        super().__init__(cliente)
+        self._consulta = consulta
+
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
+        if categoria is None:
+            raise AssistenteIndisponivel("Selecione o serviço escolar da pergunta e tente novamente.")
+        ano = classificacao.anos[0] if classificacao.anos else ANO_LETIVO_ATIVO
+        dados = self.cliente.enviar_json(
+            "/api/v1/assistente/orientacoes",
+            {"pergunta": pergunta, "categoria": categoria, "ano_letivo": ano},
+            token=self._consulta.sessao.token, status_esperado=200,
         )
+        return validar_rag(dados)
 
-
-def validar_rag(resposta: object) -> RespostaRAGV1:
-    """Valida a resposta publica, inclusive fontes de conflitos destinados ao cidadao."""
-    dados = resposta.model_dump() if isinstance(resposta, RespostaRAGV1) else resposta
-    rag = RespostaRAGV1.model_validate(dados)
-    # O contrato interno permite fontes ainda nao autorizadas em conflitos.
-    # Rejeitar tudo: o proprio texto pode reproduzir o conteudo dessas fontes.
-    if any(fonte.estado != EstadoFonte.APROVADO for fonte in rag.fontes):
-        raise ValueError("A resposta contem fonte nao autorizada para exibicao ao cidadao.")
-    return rag
+    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+        pedidos = acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)
+        if not protocolos:
+            return [resumir_protocolo(item, ficticio=False) for item in pedidos]
+        detalhes = []
+        for item in pedidos:
+            if item.protocolo in protocolos:
+                try:
+                    confirmado = self._consulta.detalhar(item.protocolo, usuario_id)
+                except acp.AcessoNegado:
+                    # A permissão pode mudar entre a listagem e a consulta.
+                    continue
+                detalhes.append(resumir_protocolo(confirmado, ficticio=False))
+        return detalhes
 
 
 def montar_resposta_rag(rag: RespostaRAGV1) -> Resposta:
@@ -266,7 +281,8 @@ class SimulacaoAssistente:
         self.cenario = cenario
         self._consulta = consulta if consulta is not None else acp.SimulacaoLocal()
 
-    def orientar(self, pergunta: str, classificacao: Classificacao) -> RespostaRAGV1:
+    def orientar(self, pergunta: str, classificacao: Classificacao, *,
+                 categoria: Categoria | None = None) -> RespostaRAGV1:
         marcadores = set(classificacao.marcadores)
         anos = set(classificacao.anos)
         if marcadores == {"QA-COR"} and anos <= {ANO_LETIVO_ATIVO}:
@@ -306,13 +322,12 @@ class SimulacaoAssistente:
 def criar_assistente(
     config, usuario, cliente: ClienteAPI, cenario: str = "QA-C13", estado: MutableMapping | None = None,
 ) -> Assistente:
-    """Simulacao apenas com perfil ficticio em ambiente local; nos demais casos, o ponto de integracao.
-
-    Com `estado` (o session_state), a simulacao usa a mesma instancia de acompanhamento da UI03.
-    """
+    """Seleciona o cenário local ou a consulta dos protocolos da conta autenticada."""
+    consulta = acp.criar_consulta(config, usuario, estado) if estado is not None else None
     if usuario.origem == "demo" and config.perfis_demo and config.app_env == "local":
-        consulta = acp.criar_consulta(config, usuario, estado) if estado is not None else None
         return SimulacaoAssistente(cenario, consulta)
+    if isinstance(consulta, acp.ConsultaAPI):
+        return AssistenteAPI(cliente, consulta)
     return AssistentePendente(cliente)
 
 
@@ -327,6 +342,7 @@ class Mensagem:
     texto: str
     resposta: Resposta | None = None
     simulacao: bool = False
+    categoria: Categoria | None = None
 
 
 @dataclass

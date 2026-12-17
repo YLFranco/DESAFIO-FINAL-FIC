@@ -75,13 +75,16 @@ class ConectorRAG(Protocol):
     def responder(self, pergunta: PerguntaRAG) -> RespostaRAGV1: ...
 
 
+LIMITE_ANEXOS_ATENDIMENTO = 8
+
+
 # Estes dois modelos também aparecem no OpenAPI da IA07. Um docstring mudaria o contrato exportado.
 class AtendimentoRegistrado(ModeloEstrito):
     # Versão de um pedido já registrado. Não leva decisão, texto da minuta nem identidade.
     protocolo: Protocolo
     versao_solicitacao: Versao
     chave_idempotencia: Identificador
-    anexos: list[Identificador] = Field(default_factory=list, max_length=8)
+    anexos: list[Identificador] = Field(default_factory=list, max_length=LIMITE_ANEXOS_ATENDIMENTO)
     pergunta_geral: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1,
                                                      max_length=2000)] | None = None
 

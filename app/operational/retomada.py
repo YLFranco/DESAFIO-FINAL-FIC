@@ -4,7 +4,6 @@ O n8n não espera a revisão. Cada decisão gravada pela API07 é um evento, e a
 atende só lê e confere. Decidir, editar e liberar continuam nas rotas humanas.
 """
 
-from collections import Counter
 from hashlib import sha256
 from itertools import islice
 
@@ -43,21 +42,17 @@ def execucao_da_retomada(evento_id: int) -> str:
     return f"RETOMADA-{evento_id}"
 
 
-def decisoes_pendentes(database, *, tentativas: int, limite: int) -> list[int]:
-    """Decisões sem conferência concluída. As que já falharam ``tentativas`` vezes saem do disparo automático."""
+def decisoes_pendentes(database, *, limite: int) -> list[int]:
+    """Retorna decisões sem conferência ou divergência registrada na auditoria."""
     detalhe = Evento.detalhes
     with database.session() as session:
-        concluidas, falhas = set(), Counter()
-        for execucao, resultado in session.execute(
-                select(detalhe["execucao_id"].as_string(), detalhe["resultado"].as_string())
-                .where(Evento.tipo == TIPO_EVENTO, detalhe["etapa"].as_string() == ETAPA)):
-            if resultado == "concluida":
-                concluidas.add(execucao)
-            else:
-                falhas[execucao] += 1
+        # A retomada só verifica a decisão persistida. Falha do callback indica
+        # divergência a conferir; indisponibilidade do banco não grava checkpoint.
+        conferidas = set(session.scalars(select(detalhe["execucao_id"].as_string()).where(
+            Evento.tipo == TIPO_EVENTO, detalhe["etapa"].as_string() == ETAPA,
+        )))
         ids = session.scalars(select(Evento.id).where(Evento.tipo.in_(REGISTROS)).order_by(Evento.id))
-        return list(islice((i for i in ids if execucao_da_retomada(i) not in concluidas
-                            and falhas[execucao_da_retomada(i)] < tentativas), limite))
+        return list(islice((i for i in ids if execucao_da_retomada(i) not in conferidas), limite))
 
 
 def _conferir(session, evento):

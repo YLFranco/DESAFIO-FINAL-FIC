@@ -18,7 +18,8 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
-from app.contracts.v1.enums import ErroCodigo, EstadoFonte, FormatoEntrada, Perfil, Situacao
+from app.contracts.v1.enums import ErroCodigo, FormatoEntrada, Perfil, Situacao
+from app.contracts.v1.rag_publico import FonteNaoAutorizada, validar_rag
 from app.contracts.v1.models import AnexoV1, ErroV1, ExtracaoV1, IndicadoresV1, RecorteV1, RespostaRAGV1
 from app.core.errors import validation_details
 from app.indicators.engine import HistoricoInsuficiente
@@ -156,12 +157,10 @@ def consultar_rag(contexto: Contexto, pessoa: Actor, entrada: PerguntaRAG) -> Re
         resposta = com_prazo(entrada, contexto.prazo)
     else:
         resposta = contexto.rag.responder(entrada)
-    resposta = RespostaRAGV1.model_validate(
-        resposta.model_dump() if isinstance(resposta, RespostaRAGV1) else resposta)
-    # RespostaRAGV1 admite fonte não aprovada em conflitos; o texto pode reproduzi-la.
-    if any(fonte.estado != EstadoFonte.APROVADO for fonte in resposta.fontes):
-        raise Recusa(503, ErroCodigo.FONTE_INDISPONIVEL, "A resposta citou fonte não autorizada e foi recusada.")
-    return resposta
+    try:
+        return validar_rag(resposta)
+    except FonteNaoAutorizada:
+        raise Recusa(503, ErroCodigo.FONTE_INDISPONIVEL, "A resposta citou fonte não autorizada e foi recusada.") from None
 
 
 def encaminhar_atendimento(contexto: Contexto, pessoa: Actor, entrada: AtendimentoRegistrado) -> AtendimentoEncaminhado:
@@ -258,7 +257,10 @@ def executar(nome: str, argumentos: dict, contexto: Contexto) -> RespostaFerrame
     except TimeoutError:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Prazo da ferramenta excedido."
         detalhes = [{"local": ["workflow"], "tipo": "prazo_excedido", "mensagem": mensagem}]
-    except (FalhaTransitoria, LimiteWorkflow):
+    except FalhaTransitoria as erro:
+        status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Atendimento interrompido durante o processamento."
+        detalhes = [{"local": ["workflow"], "tipo": erro.codigo, "mensagem": mensagem}]
+    except LimiteWorkflow:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "Atendimento interrompido durante o processamento."
     except DatabaseBusy:
         status, codigo, mensagem = 503, ErroCodigo.ERRO_INTERNO, "O serviço operacional está ocupado."

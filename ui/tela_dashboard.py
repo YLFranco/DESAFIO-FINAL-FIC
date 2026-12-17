@@ -201,15 +201,47 @@ def mostrar_visao(visao: dsh.Visao, filtros: dsh.Filtros) -> None:
 
 # --- Solicitacao de minuta ------------------------------------------------------------------
 
-def mostrar_solicitacoes() -> None:
+def mostrar_andamento_minuta(fonte: dsh.IndicadoresAPI, item, envio) -> None:
+    st.caption(f"Solicitação recebida · execução {envio.execucao_id}")
+    try:
+        andamento = fonte.consultar_minuta(item, envio)
+    except FalhaConexao as erro:
+        st.warning(erro.texto(), icon=":material/warning:")
+        return
+    if andamento.estado == "aguardando_revisao" and andamento.minuta is not None:
+        st.success(
+            f"Minuta {andamento.minuta.id} · versão {andamento.minuta.versao} · Aguardando revisão gerencial.",
+            icon=":material/task_alt:",
+        )
+    elif andamento.estado == "falha":
+        mensagens = {
+            "sessao_encerrada": "A sessão que solicitou a minuta expirou ou foi encerrada.",
+            "versao_divergente": "A versão dos indicadores mudou. Atualize o painel e confira uma nova prévia.",
+            "limite_tentativas": "O processamento atingiu o limite de tentativas.",
+        }
+        st.error(mensagens.get(andamento.motivo, "A geração da minuta falhou. Consulte a auditoria da execução."))
+    elif andamento.estado == "em_processamento":
+        st.info("Geração da minuta em andamento.")
+    else:
+        st.info("Aguardando processamento pelo n8n.")
+
+
+def mostrar_solicitacoes(fonte) -> None:
     solicitacoes = st.session_state.get(dsh.CHAVE_SOLICITACOES, [])
     if not solicitacoes:
         return
+    envios = st.session_state.setdefault(dsh.CHAVE_ENVIOS, {})
     st.markdown("#### Prévias de solicitação de minuta")
+    if envios:
+        st.button("Atualizar andamento", icon=":material/refresh:")
     for item in reversed(solicitacoes):
         with st.container(border=True, key=f"edu-previa-{item.numero}"):
             st.markdown(f"**Prévia nº {item.numero} · {item.rotulo}** · solicitada em {data_hora(item.solicitada_em)}")
-            st.warning(item.situacao_envio, icon=":material/science:" if item.simulacao else ":material/schedule:")
+            envio = envios.get(item.chave_envio)
+            if envio is not None and isinstance(fonte, dsh.IndicadoresAPI):
+                mostrar_andamento_minuta(fonte, item, envio)
+            else:
+                st.warning(item.situacao_envio, icon=":material/science:" if item.simulacao else ":material/schedule:")
             st.markdown(
                 f"- Origem dos dados: {item.origem}\n"
                 f"- Recorte: {item.descricao_recorte}\n"
@@ -219,6 +251,14 @@ def mostrar_solicitacoes() -> None:
             )
             with st.expander("Cópia dos indicadores exibidos"):
                 st.json(item.indicadores, expanded=False)
+            if envio is None and not item.simulacao and isinstance(fonte, dsh.IndicadoresAPI):
+                if st.button("Enviar para gerar minuta", key=f"edu-enviar-{item.numero}", icon=":material/send:"):
+                    try:
+                        envios[item.chave_envio] = fonte.enviar_minuta(item)
+                    except FalhaConexao as erro:
+                        st.error(erro.texto(), icon=":material/error:")
+                    else:
+                        st.rerun()
 
 
 CHAVE_AVISO_MINUTA = PREFIXO + "aviso_minuta"
@@ -252,8 +292,7 @@ def botao_minuta(usuario, filtros, ind, simulacao: bool) -> None:
         else:
             st.error(mensagem, icon=":material/error:")
     if not disponivel:
-        st.caption("Disponível quando os indicadores do recorte estiverem carregados e conferidos. "
-                   "O envio real depende da geração da minuta (#27).")
+        st.caption("Disponível quando os indicadores do recorte estiverem carregados e conferidos.")
 
 
 # --- Pagina ---------------------------------------------------------------------------------
@@ -333,4 +372,4 @@ def pagina_dashboard() -> None:
                         mostrar_visao(visao, filtros)
             with st.container(key="edu-tempos"):
                 mostrar_visao(tempos, filtros)
-    mostrar_solicitacoes()
+    mostrar_solicitacoes(fonte)
