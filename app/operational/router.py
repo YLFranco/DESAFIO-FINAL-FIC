@@ -45,6 +45,12 @@ class CadastroUsuario(ModeloEstrito):
     estudante_maior_verificado: StrictBool = False
 
 
+class CadastroCidadao(ModeloEstrito):
+    usuario_id: Identificador
+    nome: Texto = Field(max_length=120)
+    senha: SecretStr = Field(min_length=12, max_length=1024)
+
+
 async def ler_corpo(request, limite):
     partes, total = [], 0
     async for parte in request.stream():
@@ -67,6 +73,18 @@ async def ler_json(request, contrato):
 
 def identidade(pessoa):
     return dict(id=pessoa.id, nome=pessoa.nome, perfis=sorted(pessoa.perfis))
+
+
+@router.post("/auth/cadastro-cidadao", status_code=201, openapi_extra={"requestBody": {"required": True, "content": {
+    "application/json": {"schema": CadastroCidadao.model_json_schema()}}}})
+async def autocadastrar_cidadao(request: Request, response: Response, db=Depends(database)):
+    entrada = await ler_json(request, CadastroCidadao)
+    nova_conta = await run_in_threadpool(
+        auth.cadastrar_cidadao, db, entrada.usuario_id, entrada.nome, entrada.senha.get_secret_value(),
+        request.client.host if request.client else "sem-origem",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return identidade(nova_conta)
 
 
 @router.post("/auth/login", openapi_extra={"requestBody": {"required": True, "content": {

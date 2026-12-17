@@ -18,6 +18,9 @@ from app.persistence.repository import ConflitoPersistencia
 
 RODADAS = 600_000
 IDENTIFICADOR = TypeAdapter(Identificador)
+JANELA_CADASTRO = timedelta(minutes=1)
+CADASTROS_POR_ORIGEM = 10
+CADASTROS_TOTAIS = 60
 PERFIL_QUE_CADASTRA = {
     Perfil.CIDADAO: Perfil.GESTOR,
     Perfil.REVISOR_INDIVIDUAL: Perfil.REVISOR_INDIVIDUAL,
@@ -76,7 +79,7 @@ def _criar_conta(session, usuario_id, nome, perfis, senha_hash):
 
 
 def provisionar(database, usuario_id, nome, perfis, senha):
-    """Administracao local confiavel, sem rota publica de cadastro/elevacao."""
+    """Provisiona credenciais e perfis pela administração local."""
     usuario_id = IDENTIFICADOR.validate_python(usuario_id)
     perfis = frozenset(Perfil(p) for p in perfis)
     if not perfis or not isinstance(nome, str) or not nome.strip():
@@ -133,6 +136,43 @@ def cadastrar_usuario(database, token, usuario_id, nome, perfil, senha, *, estud
     return Actor(usuario_id, nome, perfis)
 
 
+def _limite_por_chave(session, chave, instante, janela):
+    limite = session.get(LimiteLogin, chave)
+    if limite is None:
+        limite = LimiteLogin(chave=chave, falhas=0, janela_em=instante)
+        session.add(limite)
+    elif instante - limite.janela_em >= janela:
+        limite.falhas, limite.janela_em = 0, instante
+    return limite
+
+
+def cadastrar_cidadao(database, usuario_id, nome, senha, origem, *, agora=utc_now):
+    """Registra uma conta cidadã independente dos vínculos escolares."""
+    instante = agora()
+    chave_origem = hashlib.sha256(f"cadastro-cidadao-origem:{origem}".encode()).hexdigest()
+    chave_global = hashlib.sha256(b"cadastro-cidadao-total").hexdigest()
+    with database.transaction() as session:
+        por_origem = _limite_por_chave(session, chave_origem, instante, JANELA_CADASTRO)
+        total = _limite_por_chave(session, chave_global, instante, JANELA_CADASTRO)
+        if por_origem.falhas >= CADASTROS_POR_ORIGEM or total.falhas >= CADASTROS_TOTAIS:
+            raise AcessoRecusado("Aguarde um minuto antes de tentar cadastrar novamente.", 429)
+        # Reserva a tentativa antes da derivação e a contabiliza mesmo em caso de duplicidade.
+        por_origem.falhas += 1
+        total.falhas += 1
+
+    senha_hash = derivar_senha(senha)
+    perfis = frozenset({Perfil.CIDADAO})
+    with database.transaction() as session:
+        if session.get(Usuario, usuario_id) is not None:
+            raise ConflitoPersistencia("Identificador ja cadastrado")
+        _criar_conta(session, usuario_id, nome, perfis, senha_hash)
+        session.add(Evento(
+            tipo="usuario_cadastrado", ator_id=usuario_id,
+            detalhes={"usuario_id": usuario_id, "perfil": Perfil.CIDADAO.value, "origem": "autocadastro"},
+        ))
+    return Actor(usuario_id, nome, perfis)
+
+
 def entrar(database, usuario_id, senha, origem, *, agora=utc_now, duracao=timedelta(hours=8)):
     instante = agora()
     # Nao confia em X-Forwarded-For. O proxy deve limitar conexoes antes da API.
@@ -140,12 +180,7 @@ def entrar(database, usuario_id, senha, origem, *, agora=utc_now, duracao=timede
     token, pessoa, expiracao = None, None, None
     bloqueado = False
     with database.transaction() as session:
-        limite = session.get(LimiteLogin, chave)
-        if limite is None:
-            limite = LimiteLogin(chave=chave, falhas=0, janela_em=instante)
-            session.add(limite)
-        elif instante - limite.janela_em >= timedelta(minutes=15):
-            limite.falhas, limite.janela_em = 0, instante
+        limite = _limite_por_chave(session, chave, instante, timedelta(minutes=15))
         bloqueado = limite.falhas >= 8
         if not bloqueado:
             credencial = session.get(CredencialUsuario, usuario_id)
