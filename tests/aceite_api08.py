@@ -5,6 +5,7 @@ import json
 import os
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from sqlalchemy import func, select
@@ -14,6 +15,7 @@ from app.operational.auth import provisionar
 from app.operational.review import ServicoProcessamento
 from app.persistence.database import DatabaseBusy
 from app.persistence.models import EntregaGerencial, EntregaIndividual, Extracao, VersaoGerencial, VersaoIndividual
+from app.persistence.repository import RepositorioOperacional
 from app.services.indice.embeddings import EmbeddingSimulado
 from app.services.indice.indice import IndiceAcervo
 from app.services.rag import OrientacaoRAG
@@ -199,6 +201,90 @@ class AceiteAPI08(suporte.AmbienteWorkflows, unittest.TestCase):
         self.assertEqual(falha["entrada_sha256"], geracoes[-1]["entrada_sha256"])
         self.liberar_duas_vezes(rota, liberar, "G")
         self.assertEqual((1, 1), self.contar(VersaoGerencial, EntregaGerencial))
+
+    def test_auditoria_da_minuta_reune_falha_e_conclusao_apos_novo_login(self):
+        comando, _ = self.comando_minuta()
+        recorte_alterado = {**comando["recorte"], "categoria": "SED02"}
+        status, painel = self.api("/indicadores?" + urlencode(recorte_alterado), ator="G")
+        self.assertEqual(200, status)
+        alterado = {**comando, "recorte": painel["recorte"], "versao_dados": painel["versao_dados"]}
+        status, primeira = self.api(suporte.MINUTA, comando, ator="G")
+        self.assertEqual(202, status)
+        self.assertEqual((202, primeira), self.api(suporte.MINUTA, comando, ator="G"))
+        original, = self.pendentes()
+        self.assertEqual({"fluxo": "minutas-gerenciais", **primeira}, original)
+        checkpoint = RepositorioOperacional._checkpoint
+        detalhe_privado = "Detalhe privado fictício da falha depois do checkpoint"
+
+        def interromper(repositorio, session, nome):
+            checkpoint(repositorio, session, nome)
+            if nome == "apos_idempotencia":
+                # Neste ponto a minuta, a conclusão e seu recibo já foram preparados.
+                raise DatabaseBusy(detalhe_privado)
+
+        with patch.object(RepositorioOperacional, "_checkpoint", side_effect=interromper, autospec=True):
+            status, erro = self.api(suporte.FILA, original, interno=True)
+        self.assertEqual(503, status)
+        self.assertNotIn(detalhe_privado, json.dumps(erro, ensure_ascii=False))
+        self.assertEqual((0, 0), self.contar(VersaoGerencial, EntregaGerencial))
+        status, historico = self.api(f"/auditoria/relatorios/{primeira['execucao_id']}/1", ator="G")
+        self.assertEqual(200, status)
+        falha, = [e["detalhes"] for e in historico["eventos"]]
+        self.assertEqual(("falha", "FALHA_ETAPA"), (falha["resultado"], falha["erro_codigo"]))
+
+        def entrar_de_novo():
+            anterior = self.tokens["G"]
+            with urlopen(Request(
+                self.base + "/api/v1/auth/logout", method="POST",
+                headers={"Authorization": "Bearer " + anterior},
+            ), timeout=10) as resposta:
+                self.assertEqual(204, resposta.status)
+            self.assertEqual(401, self.api(suporte.MINUTA, comando, ator="G")[0])
+            status, login = self.api("/auth/login", {"usuario_id": "G", "senha": suporte.SENHA_FICTICIA})
+            self.assertEqual(200, status)
+            self.tokens["G"] = login["access_token"]
+            self.assertNotEqual(anterior, self.tokens["G"])
+
+        entrar_de_novo()
+        self.assertEqual(403, self.api(suporte.MINUTA, comando, ator="R")[0])
+        self.assertEqual(409, self.api(suporte.MINUTA, alterado, ator="G")[0])
+        status, segunda = self.api(suporte.MINUTA, comando, ator="G")
+        self.assertEqual(202, status)
+        self.assertNotEqual(primeira, segunda)
+        self.assertEqual((202, segunda), self.api(suporte.MINUTA, comando, ator="G"))
+        self.assertEqual(401, self.api(suporte.FILA, original, interno=True)[0])
+        evento, = self.pendentes()
+        self.assertEqual({"fluxo": "minutas-gerenciais", **segunda}, evento)
+
+        minuta = self.executar(evento)["minuta"]
+        self.assertEqual({**minuta, "repetida": True}, self.executar(evento)["minuta"])
+        self.assertEqual((1, 0), self.contar(VersaoGerencial, EntregaGerencial))
+        for referencia in (primeira, segunda):
+            andamento = self.andamento(referencia)
+            self.assertEqual("aguardando_revisao", andamento["estado"])
+            self.assertEqual(minuta["id"], andamento["minuta"]["id"])
+
+        trilha = f"/auditoria/relatorios/{minuta['id']}/1"
+        self.assertEqual(401, self.api(trilha)[0])
+        self.assertEqual(403, self.api(trilha, ator="R")[0])
+        status, historico = self.api(trilha, ator="G")
+        self.assertEqual(200, status)
+        self.assertNotIn(detalhe_privado, json.dumps(historico, ensure_ascii=False))
+        geracoes = [e["detalhes"] for e in historico["eventos"]]
+        self.assertEqual(
+            [(primeira["execucao_id"], "falha"), (segunda["execucao_id"], "concluida")],
+            [(d["execucao_id"], d["resultado"]) for d in geracoes],
+        )
+        self.assertEqual({falha["entrada_sha256"]}, {d["entrada_sha256"] for d in geracoes})
+
+        entrar_de_novo()
+        self.assertEqual(409, self.api(suporte.MINUTA, alterado, ator="G")[0])
+        status, terceira = self.api(suporte.MINUTA, comando, ator="G")
+        self.assertEqual(202, status)
+        self.assertEqual("aguardando_revisao", self.andamento(terceira)["estado"])
+        self.assertEqual(minuta["id"], self.andamento(terceira)["minuta"]["id"])
+        self.assertEqual([], self.pendentes())
+        self.assertEqual((1, 0), self.contar(VersaoGerencial, EntregaGerencial))
 
     def test_auditoria_preserva_gestor_com_id_operacional_fora_do_formato_tecnico(self):
         ator = "Gestor fictício legado"
