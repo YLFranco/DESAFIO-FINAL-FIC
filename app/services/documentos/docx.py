@@ -268,6 +268,10 @@ def _excluido(el, propriedades, marca):
     return el.find(f"{W}{propriedades}/{W}{marca}") is not None
 
 
+def _grade_tem_texto(grade):
+    return any(celula.texto_tratado for linha in grade for celula in linha)
+
+
 def _texto_celula(tc, ctx, local):
     partes = []
     for el in _filhos_bloco(tc):
@@ -276,8 +280,10 @@ def _texto_celula(tc, ctx, local):
         elif el.tag == W + "tbl":
             ctx.aninhadas += 1
             grade, _ = _tabela(el, f"{local}, tabela aninhada", ctx)
-            linhas = [" | ".join(c.texto_bruto for c in linha if c.texto_bruto is not None) for linha in grade if linha]
-            partes.append("\n".join(linhas))
+            if _grade_tem_texto(grade):
+                linhas = [" | ".join(c.texto_bruto for c in linha if c.texto_bruto is not None)
+                          for linha in grade if linha]
+                partes.append("\n".join(linhas))
         elif el.tag in NAO_SUPORTADOS:
             ctx.nao_suportado(NAO_SUPORTADOS[el.tag], local)
     return "\n".join(partes)
@@ -373,8 +379,8 @@ def _ler_corpo(doc, raiz, ctx):
         elif el.tag == W + "tbl":
             tabelas += 1
             grade, alertas = _tabela(el, f"corpo, tabela {tabelas}", ctx)
-            if grade and not any(grade):
-                continue  # todas as linhas foram excluídas por revisão; o índice da tabela é mantido
+            if not _grade_tem_texto(grade):
+                continue  # O índice físico da próxima tabela é preservado.
             ordem += 1
             bruto = "\n".join(" | ".join(c.texto_bruto or "" for c in linha) for linha in grade if linha)
             doc.elementos.append(ElementoDocx(id=f"t{tabelas}", tipo="tabela", ordem=ordem, indice_tipo=tabelas,
