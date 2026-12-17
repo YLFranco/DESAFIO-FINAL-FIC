@@ -5,10 +5,8 @@ existe uma tela. Ele guarda as versoes da minuta, aplica a edicao e as decisoes
 e devolve objetos validados pelos contratos da #2 (MinutaIndividualV1,
 RevisaoIndividualV1, RespostaPublicaV1). A tela apenas desenha o resultado.
 
-A API ainda nao oferece a fila nem os endpoints de revisao (#13) e o workflow
-que encaminha a minuta (#18). Enquanto isso, o modo local usa o caso ficticio
-QA-C17 da QA01 em memoria da sessao. Nada e entregue ao titular: a projecao
-publica serve para conferir o que poderia ser entregue.
+A sessão autenticada consulta e registra as versões pela API07. O modo
+local usa o caso fictício QA-C17 em memória da sessão.
 """
 
 from __future__ import annotations
@@ -19,15 +17,21 @@ from importlib.resources import files
 import json
 from pathlib import Path
 from typing import MutableMapping, Protocol, Self
+from urllib.parse import quote
 
 from pydantic import model_validator
 
 from app.contracts.v1 import (
     AnexoV1, ExtracaoV1, MinutaIndividualV1, RespostaPublicaV1, RevisaoIndividualV1, SolicitacaoV1,
 )
-from app.contracts.v1.base import DataHora, Identificador, ModeloEstrito, Texto
+from app.contracts.v1.base import ModeloEstrito
+from app.contracts.v1.consulta_individual import (
+    ConsultaRevisaoIndividual, EventoRevisao, LeituraVersaoIndividual, ListaRevisaoIndividual, ResumoRevisaoIndividual,
+)
 from app.contracts.v1.enums import DecisaoRevisao, EstadoFonte, Perfil, Situacao
 from ui.acompanhamento import FUSO_CUIABA, REFERENCIA_QA, PendenciaCidadao, casos_qa01
+from ui.conexao import ClienteAPI, FalhaConexao
+from ui.sessao import CHAVE_SESSAO_API, SessaoAPI
 
 RAIZ = Path(__file__).resolve().parents[1]
 ORIGINAIS_QA01 = RAIZ / "tests" / "qa01" / "originais"
@@ -57,23 +61,15 @@ ROTULO_SITUACAO_VERSAO = {
     "em_correcao": "Em correção",
 }
 SUBSTITUIDA = "Substituída sem decisão"
+ROTA_INDIVIDUAL = "/api/v1/revisoes/individual"
 
 
 def _exemplo(nome: str) -> dict:
     return json.loads(files("app.examples").joinpath("v1", nome + ".json").read_text(encoding="utf-8"))
 
 
-class EventoRevisao(ModeloEstrito):
-    """Trilha interna da revisao: quem fez o que e quando (nao e exibida ao cidadao)."""
-
-    instante: DataHora
-    descricao: Texto
-    referencia: Identificador | None = None
-    autor_id: Identificador | None = None
-
-
 class ItemRevisao(ModeloEstrito):
-    """Protocolo na fila do revisor. Modelo da interface ate a #13 definir o contrato da fila."""
+    """Protocolo e versões disponíveis para conferência."""
 
     solicitacao: SolicitacaoV1
     anexos: list[AnexoV1]
@@ -136,18 +132,21 @@ def _projetar_minuta(minuta: MinutaIndividualV1) -> RespostaPublicaV1:
         return RespostaPublicaV1.de_minuta(minuta)
     except ValueError as erro:
         # O contrato decide a validade. A fila explica o impedimento ao revisor.
-        for fonte in minuta.fontes:
-            if fonte.estado != EstadoFonte.APROVADO:
-                raise ProjecaoPublicaImpedida(
-                    f"A fonte {fonte.id} está com estado {fonte.estado}. "
-                    "A resposta pública exige fontes aprovadas."
-                ) from erro
-            if fonte.ano_letivo is not None and fonte.ano_letivo != minuta.ano_letivo:
-                ciclo = minuta.ano_letivo if minuta.ano_letivo is not None else "não informado"
-                raise ProjecaoPublicaImpedida(
-                    f"A fonte {fonte.id} tem ciclo {fonte.ano_letivo}, incompatível com o ciclo da minuta ({ciclo})."
-                ) from erro
+        _conferir_fontes(minuta)
         raise ProjecaoPublicaImpedida("O conteúdo da minuta não atende ao contrato da resposta pública.") from erro
+
+
+def _conferir_fontes(minuta: MinutaIndividualV1) -> None:
+    for fonte in minuta.fontes:
+        if fonte.estado != EstadoFonte.APROVADO:
+            raise ProjecaoPublicaImpedida(
+                f"A fonte {fonte.id} está com estado {fonte.estado}. A resposta pública exige fontes aprovadas."
+            )
+        if fonte.ano_letivo is not None and fonte.ano_letivo != minuta.ano_letivo:
+            ciclo = minuta.ano_letivo if minuta.ano_letivo is not None else "não informado"
+            raise ProjecaoPublicaImpedida(
+                f"A fonte {fonte.id} tem ciclo {fonte.ano_letivo}, incompatível com o ciclo da minuta ({ciclo})."
+            )
 
 
 def projecao_publica(item: ItemRevisao) -> RespostaPublicaV1:
@@ -163,7 +162,7 @@ def projecao_publica(item: ItemRevisao) -> RespostaPublicaV1:
 
 
 class FilaIndisponivel(Exception):
-    """A API ainda nao oferece a fila e os endpoints de revisao individual."""
+    """Não há contexto autenticado para consultar a fila."""
 
 
 class AcessoNegado(Exception):
@@ -200,10 +199,9 @@ class FilaRevisao(Protocol):
 
 
 class FilaPendente:
-    """Ponto de integracao: substituir pelas chamadas reais quando a #13 publicar as rotas."""
+    """Recusa a fila se a sessão da API06 estiver ausente ou incompatível."""
 
-    MENSAGEM = ("A API ainda não oferece a fila de revisão individual (Issues #13 e #18). "
-                "Nenhuma minuta foi consultada nem decidida.")
+    MENSAGEM = "Entre com uma sessão válida de revisor individual para acessar a fila."
 
     def listar(self, revisor) -> list[ItemRevisao]:
         raise FilaIndisponivel(self.MENSAGEM)
@@ -216,6 +214,111 @@ class FilaPendente:
 
     def decidir(self, protocolo, versao_examinada, decisao, justificativa, revisor) -> ItemRevisao:
         raise FilaIndisponivel(self.MENSAGEM)
+
+
+class FilaRevisaoAPI:
+    def __init__(self, cliente: ClienteAPI, sessao: SessaoAPI):
+        self._cliente = cliente
+        self._sessao = sessao
+        self._item: ItemRevisao | None = None
+        self._hashes: dict[int, str] = {}
+
+    def _autorizar(self, revisor) -> None:
+        _conferir_revisor(revisor)
+        if revisor.id != self._sessao.usuario_id or revisor.origem != "api":
+            raise AcessoNegado("A sessão da API pertence a outro perfil ou revisor.")
+
+    def listar(self, revisor) -> list[ResumoRevisaoIndividual]:
+        self._autorizar(revisor)
+        resposta = self._cliente.obter_json(ROTA_INDIVIDUAL, token=self._sessao.token)
+        return ListaRevisaoIndividual.model_validate(resposta).itens
+
+    def consultar(self, protocolo: str, revisor) -> ItemRevisao:
+        self._autorizar(revisor)
+        resposta = self._cliente.obter_json(
+            f"{ROTA_INDIVIDUAL}/{quote(protocolo, safe='')}", token=self._sessao.token,
+        )
+        consulta = ConsultaRevisaoIndividual.model_validate(resposta)
+        dados = consulta.model_dump(exclude={"versoes"})
+        item = ItemRevisao.model_validate(dict(dados, versoes=[v.artefato for v in consulta.versoes]))
+        if item.protocolo != protocolo:
+            raise ValueError("A API devolveu outro protocolo. Reabra a fila.")
+        self._item = item
+        self._hashes = {v.artefato.versao: v.sha256 for v in consulta.versoes}
+        return item
+
+    def _contexto(self, protocolo, revisor) -> ItemRevisao:
+        self._autorizar(revisor)
+        if self._item is None or self._item.protocolo != protocolo:
+            raise ValueError("Abra o protocolo antes de realizar esta operação.")
+        return self._item
+
+    def abrir_anexo(self, protocolo, anexo_id, revisor) -> bytes:
+        item = self._contexto(protocolo, revisor)
+        anexo = next((registro for registro in item.anexos if registro.id == anexo_id), None)
+        if anexo is None:
+            raise ValueError("O anexo não pertence a este protocolo.")
+        dados = self._cliente.baixar_anexo(anexo.id, token=self._sessao.token)
+        if len(dados) != anexo.tamanho_bytes or sha256(dados).hexdigest() != anexo.sha256:
+            raise ValueError("Tamanho ou SHA-256 do anexo diverge do original registrado.")
+        return dados
+
+    def _executar(self, acao, protocolo, numero, revisor, **campos) -> dict:
+        minuta = self._contexto(protocolo, revisor).versao(numero)
+        rota = f"{ROTA_INDIVIDUAL}/{protocolo}/{quote(minuta.id, safe='')}/{numero}/{acao}"
+        dados = dict(campos, esperado_sha256=self._hashes[numero])
+        chave = sha256(json.dumps([rota, dados], sort_keys=True).encode("utf-8")).hexdigest()
+        try:
+            resposta = self._cliente.enviar_json(
+                rota, dict(dados, chave_idempotencia=chave), token=self._sessao.token, status_esperado=200,
+            )
+        except FalhaConexao as erro:
+            if erro.status_http == 409:
+                atual = self.consultar(protocolo, revisor).atual
+                raise ConflitoVersao("Confira a versão e o estado atuais da minuta.", numero, atual) from None
+            raise
+        if not isinstance(resposta.get("dados"), dict):
+            raise ValueError("A API não confirmou o comando. Confira o histórico antes de repetir.")
+        return resposta["dados"]
+
+    def editar(self, protocolo, versao_base, texto, revisor) -> ItemRevisao:
+        base = self._contexto(protocolo, revisor).versao(versao_base)
+        if not texto.strip() or texto.strip() == base.texto:
+            raise ValueError("Informe um texto diferente para criar a nova versão.")
+        confirmacao = self._executar("edicao", protocolo, versao_base, revisor, texto=texto.strip())
+        editada = LeituraVersaoIndividual.model_validate(confirmacao).artefato
+        if (editada.protocolo, editada.id, editada.versao) != (protocolo, base.id, versao_base + 1):
+            raise ValueError("A API confirmou uma versão diferente. Confira o histórico.")
+        return self.consultar(protocolo, revisor)
+
+    def decidir(self, protocolo, versao_examinada, decisao, justificativa, revisor) -> ItemRevisao:
+        minuta = self._contexto(protocolo, revisor).versao(versao_examinada)
+        if decisao not in SITUACAO_POR_DECISAO or not justificativa.strip():
+            raise ValueError("Selecione uma decisão da fila e informe a justificativa.")
+        if decisao == DecisaoRevisao.APROVADA:
+            if not minuta.fontes:
+                raise ProjecaoPublicaImpedida("A aprovação exige ao menos uma fonte aprovada com localizador.")
+            _conferir_fontes(minuta)
+        confirmacao = self._executar("decisao", protocolo, versao_examinada, revisor,
+                                    decisao=decisao, justificativa=justificativa.strip())
+        revisao = RevisaoIndividualV1.model_validate(confirmacao)
+        if (revisao.protocolo, revisao.artefato_id, revisao.versao, revisao.decisao) != (
+            protocolo, minuta.id, versao_examinada, decisao,
+        ):
+            raise ValueError("A API confirmou outra decisão. Confira o histórico.")
+        item = self.consultar(protocolo, revisor)
+        if item.versao(versao_examinada).revisao != revisao:
+            raise ValueError("A decisão confirmada não aparece no histórico consultado.")
+        return item
+
+    def liberar(self, protocolo, numero, revisor) -> RespostaPublicaV1:
+        minuta = self._contexto(protocolo, revisor).versao(numero)
+        esperada = _projetar_minuta(minuta)
+        resultado = self._executar("liberacao", protocolo, numero, revisor)
+        publica = RespostaPublicaV1.model_validate(resultado.get("resposta"))
+        if resultado.get("versao") != numero or publica != esperada:
+            raise ValueError("A confirmação devolvida difere da versão examinada. Confira o histórico.")
+        return publica
 
 
 # --- Simulacao local com o caso ficticio QA-C17 da QA01 ---------------------------------------
@@ -415,14 +518,18 @@ class SimulacaoRevisao:
 CHAVE_SIMULACAO = "ui05_simulacao"
 
 
-def criar_fila(config, usuario, estado: MutableMapping) -> FilaRevisao:
-    """Simulacao apenas com o perfil ficticio de revisor em ambiente local; nos demais casos, a integracao."""
+def criar_fila(config, usuario, estado: MutableMapping) -> FilaRevisao | FilaRevisaoAPI:
+    """Usa a API07 com a sessão da API06, ou o caso fictício em ambiente local."""
     _conferir_revisor(usuario)
     if usuario.origem == "demo" and config.perfis_demo and config.app_env == "local":
         simulacao = estado.get(CHAVE_SIMULACAO)
         if not isinstance(simulacao, SimulacaoRevisao):
             simulacao = estado[CHAVE_SIMULACAO] = SimulacaoRevisao()
         return simulacao
+    sessao = estado.get(CHAVE_SESSAO_API)
+    if (usuario.origem == "api" and isinstance(sessao, SessaoAPI)
+            and sessao.usuario_id == usuario.id and sessao.base_url == config.api_url):
+        return FilaRevisaoAPI(ClienteAPI(config.api_url, config.api_timeout), sessao)
     return FilaPendente()
 
 

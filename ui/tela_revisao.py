@@ -6,12 +6,15 @@ versao examinada a esquerda e o campo editavel a direita, porque a conferencia
 humana acontece aqui.
 """
 
+from base64 import b64encode
+from html import escape
 import json
 
 import streamlit as st
 from pydantic import ValidationError
 
-from app.contracts.v1.enums import DecisaoRevisao
+from app.contracts.v1.consulta_individual import ResumoRevisaoIndividual
+from app.contracts.v1.enums import Situacao
 from ui import revisao as rv
 from ui import solicitacao as regras
 from ui.conexao import FalhaConexao
@@ -62,15 +65,42 @@ def origem_legivel(origem) -> str:
     return " · ".join(partes) + f" — {origem.localizador}"
 
 
-def mostrar_fila(itens: list[rv.ItemRevisao]) -> None:
+def mostrar_fila(itens: list[ResumoRevisaoIndividual]) -> None:
     linhas = "\n".join(
-        f"| {rv.nome_protocolo(item.protocolo)} | {regras.ROTULO_CATEGORIA[item.solicitacao.categoria]} | "
-        f"{regras.texto_seguro(item.atual.id)} | {item.atual.versao} | {item.rotulo_versao(item.atual)} | "
-        f"{data_hora(item.solicitacao.atualizada_em)} |"
+        f"| {rv.nome_protocolo(item.protocolo)} | {regras.ROTULO_CATEGORIA[item.categoria]} | "
+        f"{regras.texto_seguro(item.artefato_id)} | {item.versao} | {rv.ROTULO_SITUACAO_VERSAO[item.situacao]} | "
+        f"{data_hora(item.atualizada_em)} |"
         for item in itens
     )
     st.markdown("| Protocolo | Serviço | Minuta | Versão atual | Situação da versão | Última atualização |\n"
                 "| --- | --- | --- | --- | --- | --- |\n" + linhas)
+
+
+def mostrar_original(fila, usuario, item, anexo) -> None:
+    simulado = isinstance(fila, rv.SimulacaoRevisao)
+    if not simulado and not st.button("Preparar anexo", icon=":material/attach_file:",
+                                     key=chave(item.protocolo, f"preparar_{anexo.id}")):
+        return
+    try:
+        conteudo = fila.abrir_anexo(item.protocolo, anexo.id, usuario)
+    except (ValueError, rv.FilaIndisponivel, rv.AcessoNegado, FalhaConexao) as erro:
+        tratar_falha(erro)
+        return
+    if simulado:
+        st.download_button(
+            "Abrir anexo", conteudo, file_name=anexo.nome_original, mime=anexo.tipo_mime,
+            key=chave(item.protocolo, f"anexo_{anexo.id}"), icon=":material/attach_file:",
+            help="Tamanho e SHA-256 conferidos com o anexo registrado.", on_click="ignore",
+        )
+    else:
+        # Os bytes chegam apenas pelo canal desta sessão. O download não cria
+        # uma rota de mídia no Streamlit para o arquivo privado.
+        dados = b64encode(conteudo).decode("ascii")
+        nome = escape(anexo.nome_original, quote=True)
+        st.iframe(
+            f'<a download="{nome}" href="data:application/octet-stream;base64,{dados}">Baixar anexo conferido</a>',
+            height=34,
+        )
 
 
 def mostrar_material(fila, usuario, item: rv.ItemRevisao) -> None:
@@ -83,16 +113,7 @@ def mostrar_material(fila, usuario, item: rv.ItemRevisao) -> None:
                 f"{regras.ROTULO_FORMATO[anexo.formato]} · {tamanho_legivel(anexo.tamanho_bytes)} · "
                 f"recebido em {data_hora(anexo.recebido_em)}"
             )
-            try:
-                conteudo = fila.abrir_anexo(item.protocolo, anexo.id, usuario)
-            except (ValueError, rv.FilaIndisponivel, FalhaConexao) as erro:
-                st.caption(f"Não foi possível abrir o anexo: {erro}")
-            else:
-                st.download_button(
-                    "Abrir anexo", conteudo, file_name=anexo.nome_original, mime=anexo.tipo_mime,
-                    key=chave(item.protocolo, f"anexo_{anexo.id}"), icon=":material/attach_file:",
-                    help="Arquivo fictício da QA01; tamanho e SHA-256 conferidos com o anexo registrado.",
-                )
+            mostrar_original(fila, usuario, item, anexo)
             extracao = extracoes.get(anexo.id)
             if extracao is None:
                 st.caption("Sem extração registrada para este anexo.")
@@ -180,7 +201,7 @@ def tratar_falha(erro: Exception) -> None:
         st.error(erro.texto(), icon=":material/cloud_off:")
     else:
         st.error(str(erro) if isinstance(erro, ValueError) and not isinstance(erro, ValidationError)
-                 else "A operação não foi confirmada. A minuta continua como estava.", icon=":material/error:")
+                 else "A operação não foi confirmada. Consulte o histórico antes de repetir.", icon=":material/error:")
 
 
 def editar(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
@@ -193,16 +214,17 @@ def editar(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
     with depois:
         texto = st.text_area("Texto para conferência e ajuste", value=minuta.texto, height=200,
                              key=chave(item.protocolo, f"texto_v{minuta.versao}"))
-    if not st.button("Salvar como nova versão", icon=":material/save:", key=chave(item.protocolo, "salvar")):
+    if not st.button("Salvar como nova versão", icon=":material/save:",
+                     key=chave(item.protocolo, f"salvar_v{minuta.versao}")):
         return
     try:
-        depois_item = fila.editar(item.protocolo, minuta.versao, texto, usuario)
+        fila.editar(item.protocolo, minuta.versao, texto, usuario)
     except (rv.ConflitoVersao, rv.FilaIndisponivel, rv.AcessoNegado, FalhaConexao, ValueError) as erro:
         tratar_falha(erro)
         return
     limpar(st.session_state, item.protocolo, "versao", f"texto_v{minuta.versao}")
     st.session_state[CHAVE_AVISO] = (
-        f"Versão {depois_item.atual.versao} criada a partir da versão {minuta.versao}. "
+        f"Versão {minuta.versao + 1} criada a partir da versão {minuta.versao}. "
         "Ela aguarda revisão; nenhuma decisão anterior foi alterada."
     )
     st.rerun()
@@ -210,7 +232,7 @@ def editar(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
 
 def decidir(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
     st.markdown("#### Registrar decisão")
-    with st.form(chave(item.protocolo, "decisao_form")):
+    with st.form(chave(item.protocolo, f"decisao_v{minuta.versao}")):
         st.markdown(f"Versão examinada: **{minuta.versao}** ({regras.texto_seguro(minuta.id)})")
         decisao = st.radio("Decisão", list(rv.SITUACAO_POR_DECISAO), format_func=rv.ROTULO_ACAO.get,
                            index=None, key=chave(item.protocolo, "decisao"), horizontal=True)
@@ -236,10 +258,15 @@ def decidir(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
     st.rerun()
 
 
-def mostrar_projecao(item: rv.ItemRevisao) -> None:
+def mostrar_projecao(item: rv.ItemRevisao, simulado: bool) -> None:
     st.markdown("#### O que o titular poderia receber")
-    st.caption("Prévia pela projeção pública do contrato (RespostaPublicaV1). Nada é entregue nesta simulação; "
-               "a entrega real depende das Issues #13 e #18.")
+    if simulado:
+        st.caption("Prévia da resposta pública em simulação local.")
+    elif item.atual.situacao != "aprovada":
+        st.info("A entrega exige aprovação da versão vigente.", icon=":material/visibility_off:")
+        return
+    else:
+        st.caption("Projeção pública da versão vigente. A API registra a entrega ao titular.")
     try:
         publica = rv.projecao_publica(item)
     except rv.ProjecaoPublicaImpedida as erro:
@@ -260,6 +287,24 @@ def mostrar_projecao(item: rv.ItemRevisao) -> None:
     if item.atual.versao != aprovada.versao:
         st.caption(f"A versão {item.atual.versao} ({item.rotulo_versao(item.atual)}) não substitui a versão aprovada "
                    "enquanto não for aprovada.")
+
+
+def mostrar_entrega(fila: rv.FilaRevisaoAPI, usuario, item: rv.ItemRevisao, minuta) -> None:
+    st.markdown("#### Entrega ao titular")
+    if item.solicitacao.situacao == Situacao.RESPONDIDA:
+        st.success(f"Resposta da versão {item.atual.versao} entregue ao titular.", icon=":material/mark_email_read:")
+        return
+    pode_entregar = (minuta.versao == item.atual.versao and minuta.situacao == "aprovada"
+                     and item.solicitacao.situacao == Situacao.APROVADA)
+    if st.button("Entregar resposta aprovada", icon=":material/send:", disabled=not pode_entregar,
+                 key=chave(item.protocolo, f"entrega_v{minuta.versao}")):
+        try:
+            fila.liberar(item.protocolo, minuta.versao, usuario)
+        except (rv.ConflitoVersao, rv.FilaIndisponivel, rv.AcessoNegado, FalhaConexao, ValueError) as erro:
+            tratar_falha(erro)
+        else:
+            st.session_state[CHAVE_AVISO] = f"Resposta da versão {minuta.versao} liberada pela API."
+            st.rerun()
 
 
 def mostrar_trilha(item: rv.ItemRevisao) -> None:
@@ -286,6 +331,7 @@ def pagina_fila_revisao() -> None:
     except rv.AcessoNegado as erro:
         st.error(str(erro), icon=":material/block:")
         return
+    operacional = isinstance(fila, rv.FilaRevisaoAPI)
     if isinstance(fila, rv.SimulacaoRevisao):
         st.warning(
             "Simulação local: minuta fictícia da QA01 (caso QA-C17), sem consulta à API. "
@@ -307,13 +353,24 @@ def pagina_fila_revisao() -> None:
         st.info("Não há minutas na fila.", icon=":material/inbox:")
         return
 
-    mostrar_fila(itens)
     por_protocolo = {item.protocolo: item for item in itens}
+    resumos = itens if operacional else [
+        ResumoRevisaoIndividual(
+            protocolo=item.protocolo, categoria=item.solicitacao.categoria, artefato_id=item.atual.id,
+            versao=item.atual.versao, situacao=item.atual.situacao, atualizada_em=item.solicitacao.atualizada_em,
+        )
+        for item in itens
+    ]
+    mostrar_fila(resumos)
     escolhido = st.selectbox("Abrir protocolo", list(por_protocolo), index=None, format_func=rv.nome_protocolo,
                              key=PREFIXO + "protocolo", placeholder="Escolha um protocolo")
     if escolhido is None:
         return
-    item = por_protocolo[escolhido]
+    try:
+        item = fila.consultar(escolhido, usuario) if operacional else por_protocolo[escolhido]
+    except (rv.FilaIndisponivel, rv.AcessoNegado, FalhaConexao, ValueError) as erro:
+        tratar_falha(erro)
+        return
     solicitacao = item.solicitacao
     st.subheader(f"Protocolo {rv.nome_protocolo(item.protocolo)}")
     st.markdown(
@@ -340,5 +397,7 @@ def pagina_fila_revisao() -> None:
 
     editar(fila, usuario, item, minuta)
     decidir(fila, usuario, item, minuta)
-    mostrar_projecao(item)
+    mostrar_projecao(item, simulado=not operacional)
+    if operacional:
+        mostrar_entrega(fila, usuario, item, minuta)
     mostrar_trilha(item)

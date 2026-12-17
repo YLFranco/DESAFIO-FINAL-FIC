@@ -21,18 +21,18 @@ def autorizar_solicitacao(session, pessoa, protocolo, *, escrita=False, permitir
     raise AcessoRecusado("Recurso nao encontrado para este usuario.", 404)
 
 
-def listar_solicitacoes(database, pessoa):
+def listar_solicitacoes(database, pessoa, *, permitir_revisor=True):
     with database.session() as session:
         pessoa = _actor(session, pessoa.id)
         query = select(Solicitacao).order_by(Solicitacao.criada_em, Solicitacao.protocolo)
-        if Perfil.REVISOR_INDIVIDUAL not in pessoa.perfis:
+        if not permitir_revisor or Perfil.REVISOR_INDIVIDUAL not in pessoa.perfis:
             if Perfil.CIDADAO not in pessoa.perfis:
                 raise AcessoRecusado("Perfil sem acesso a solicitacoes individuais.", 403)
             query = query.where((Solicitacao.titular_id == pessoa.id) | (Solicitacao.solicitante_id == pessoa.id))
         resultados = []
         for row in session.scalars(query):
             try:
-                autorizar_solicitacao(session, pessoa, row.protocolo)
+                autorizar_solicitacao(session, pessoa, row.protocolo, permitir_revisor=permitir_revisor)
             except AcessoRecusado:
                 continue
             resultados.append(row.protocolo)

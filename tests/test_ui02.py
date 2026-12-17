@@ -1,17 +1,24 @@
 """UI02 (#19): tela Nova solicitacao com os originais ficticios da QA01."""
 
+from http.client import HTTPResponse
 import importlib.util
+from io import BytesIO
 import json
 import mimetypes
 import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError
 
-from app.contracts.v1 import SolicitacaoCriarV1, SolicitacaoV1
+from sqlalchemy import select
+
+from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Vinculo
+from app.persistence.models import Anexo, Solicitacao
 from ui import solicitacao as regras
-from ui.conexao import FalhaConexao
+from ui.conexao import ClienteAPI, FalhaConexao
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAIS = ROOT / "tests" / "qa01" / "originais"
@@ -170,11 +177,31 @@ class RegistroFalso:
     def __init__(self, resultado=None, erro=None):
         self.resultado, self.erro, self.chamadas = resultado, erro, []
 
-    def registrar(self, solicitacao, anexos):
+    def registrar(self, solicitacao, anexos, *, anterior=None, confirmar_remocao=False):
         self.chamadas.append((solicitacao, anexos))
         if self.erro:
             raise self.erro
-        return self.resultado(solicitacao) if callable(self.resultado) else self.resultado
+        resultado = self.resultado(solicitacao) if callable(self.resultado) else self.resultado
+        return regras.ProgressoRegistro(regras.confirmar_registro(solicitacao, resultado))
+
+
+def resposta_truncada(status: int) -> HTTPResponse:
+    class Conexao:
+        def makefile(self, modo):
+            return BytesIO(f"HTTP/1.1 {status} Teste\r\nContent-Length: 50\r\n\r\nabc123".encode("ascii"))
+
+    resposta = HTTPResponse(Conexao())
+    resposta.begin()
+    return resposta
+
+
+class RespostaTruncadaTests(unittest.TestCase):
+    def test_corpo_de_erro_truncado_preserva_o_status_http(self):
+        erro = HTTPError("http://127.0.0.1:9/health", 503, "Teste", {}, resposta_truncada(503))
+        cliente = ClienteAPI("http://127.0.0.1:9", 1, abrir=mock.Mock(side_effect=erro))
+        with self.assertRaises(FalhaConexao) as falha:
+            cliente.estado()
+        self.assertEqual(falha.exception.status_http, 503)
 
 
 @unittest.skipUnless(TEM_STREAMLIT, "instale requirements-ui.txt para os testes de interface")
@@ -232,7 +259,10 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
         tabela = self.textos(app.markdown)
         for nome, _ in regras.FORMATOS_ACEITOS:
             self.assertIn(nome, tabela)
-        self.assertIn("Limite de 10 MB por arquivo", self.textos(app.caption))
+        legendas = self.textos(app.caption)
+        self.assertIn("Limite de 10 MB por arquivo", legendas)
+        self.assertIn("WAV PCM de até 10 minutos (8 a 48 kHz, 1 ou 2 canais)", legendas)
+        self.assertIn("MP3 e M4A são aceitos como anexos para conferência humana", legendas)
 
     def test_oito_formatos_geram_previa_local_sem_protocolo(self):
         app = self.tipos_pdf(self.anexar(self.preencher(self.abrir()), list(ARQUIVOS)))
@@ -240,7 +270,7 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
         app = self.registrar(app)
         self.assertFalse(app.exception)
         self.assertIn("Teste local", self.textos(app.warning))
-        self.assertIn("Issue #8", self.textos(app.info))
+        self.assertIn("Perfil fictício de demonstração", self.textos(app.info))
         self.assertEqual(len(app.success), 0)
         self.assertNotIn("LAB-EDU", self.textos(app.markdown))
         enviado = json.loads(app.json[0].value)
@@ -292,7 +322,8 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
         solicitacao, anexos = falso.chamadas[0]
         self.assertEqual(solicitacao.solicitante_id, "QA-ATOR-A")
         self.assertEqual(anexos[0].conteudo, original("QA-ENT-06_entrada_estruturada.json"))
-        # Formulario limpo para um novo pedido, com nova chave de idempotencia.
+        self.assertFalse(app.text_input)
+        next(item for item in app.button if item.label == "Abrir outra solicitação").click().run()
         self.assertEqual(app.text_input(key="sol_titular").value, "")
         self.assertNotEqual(app.session_state["sol_chave"], solicitacao.chave_idempotencia)
 
@@ -310,6 +341,189 @@ class TelaNovaSolicitacaoTests(unittest.TestCase):
                 self.assertEqual(len(app.success), 0)
                 self.assertIn("continuam preenchidos", self.textos(app.error))
                 self.campos_preservados(app)
+
+    def abrir_api(self):
+        from streamlit.testing.v1 import AppTest
+
+        from app.core.config import Settings
+        from app.main import create_app
+        from app.persistence.repository import RepositorioOperacional
+        from tests.test_api06 import SENHA_TESTE, preparar
+        from tests.test_audit_http import servir
+        from ui.config import UISettings
+        from ui.conexao import ClienteAPI
+        from ui.sessao import entrar_api
+
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        api = create_app(Settings(database_path=Path(pasta.name) / "pedidos.sqlite3", private_path=Path(pasta.name) / "privado"))
+        db = api.state.operational_database
+        self.addCleanup(db.close)
+        db.migrate()
+        preparar(db)
+        preparar(db, "QA-ATOR-B")
+        preparar(db, "EST-TESTE-001")
+        RepositorioOperacional(db).registrar_vinculo(
+            "EST-TESTE-001", "QA-ATOR-A", Vinculo.RESPONSAVEL_LEGAL, verificado=True,
+        )
+        cliente = ClienteAPI(servir(self, api), 5)
+        estado = {}
+        entrar_api(estado, cliente, "QA-ATOR-A", SENHA_TESTE)
+        app = AppTest.from_function(roteiro_tela, default_timeout=20)
+        for chave, valor in estado.items():
+            app.session_state[chave] = valor
+        app.session_state["_config"] = UISettings(api_url=cliente.base_url)
+        return self.preencher(app.run()), api, db, cliente
+
+    def test_login_real_envia_sete_originais_e_reenvia_sem_duplicar(self):
+        from tests.test_api06 import SENHA_TESTE
+
+        app, api, db, cliente = self.abrir_api()
+        app = self.tipos_pdf(self.anexar(app, list(ARQUIVOS)))
+        chave_pedido = app.session_state["sol_chave"]
+        envio = ClienteAPI.enviar_anexo
+
+        def enviar_com_resposta_perdida(cliente, protocolo, anexo, *, token):
+            resultado = envio(cliente, protocolo, anexo, token=token)
+            if anexo.formato == FormatoEntrada.PDF_TEXTUAL:
+                raise FalhaConexao("A confirmação do envio não chegou.")
+            return resultado
+
+        with mock.patch.object(ClienteAPI, "enviar_anexo", enviar_com_resposta_perdida):
+            app = self.registrar(app)
+        self.assertFalse(app.exception)
+        self.assertFalse(app.success)
+        self.assertIn("Envio de «QA-ENT-03_pdf_textual.pdf» sem confirmação", self.textos(app.warning))
+        self.campos_preservados(app)
+        self.assertEqual(chave_pedido, app.session_state["sol_chave"])
+        progresso = app.session_state["sol_parcial"]
+        protocolo = progresso.solicitacao.protocolo
+        self.assertEqual([item.nome_original for item in progresso.recebidos], ["QA-ENT-02_audio_sintetico.wav"])
+        app = self.registrar(app)
+        self.assertFalse(app.exception)
+        self.assertIn(f"Protocolo **{protocolo}**", self.textos(app.success))
+        with db.session() as session:
+            self.assertEqual(list(session.scalars(select(Solicitacao.protocolo))), [protocolo])
+            salvos = [AnexoV1.model_validate(item.payload) for item in session.scalars(select(Anexo))]
+        self.assertEqual(len(salvos), len(ARQUIVOS))
+        token_b = cliente.entrar("QA-ATOR-B", SENHA_TESTE).access_token
+        for item in salvos:
+            self.assertEqual(item.protocolo, protocolo)
+            self.assertEqual(item.formato, ARQUIVOS[item.nome_original])
+            self.assertEqual(api.state.private_files.ler(item), original(item.nome_original))
+            with self.assertRaises(FalhaConexao) as outra_pessoa:
+                cliente.obter_json(f"/api/v1/anexos/{item.id}", token=token_b)
+            self.assertEqual(outra_pessoa.exception.status_http, 404)
+
+    def test_remover_arquivo_apos_falha_antes_da_gravacao_exige_confirmacao(self):
+        nome = "QA-ENT-06_entrada_estruturada.json"
+        app, _, db, _ = self.abrir_api()
+        app = self.anexar(app, [nome])
+        with mock.patch.object(ClienteAPI, "enviar_anexo", side_effect=FalhaConexao("Conexão interrompida.")):
+            app = self.registrar(app)
+        progresso = app.session_state["sol_parcial"]
+        self.assertEqual(progresso.pendentes[0][0], nome)
+        self.assertFalse(progresso.recebidos)
+        self.campos_preservados(app)
+
+        app.file_uploader(key="sol_arquivos").set_value([]).run()
+        enviar = next(item for item in app.button if item.label == "Registrar solicitação")
+        self.assertTrue(enviar.disabled)
+        self.assertFalse(app.success)
+        next(item for item in app.button if item.label == "Concluir com a seleção atual").click().run()
+        self.assertFalse(app.exception)
+        self.assertIn(progresso.solicitacao.protocolo, self.textos(app.success))
+        self.assertIn(f"sem confirmação para {nome}", self.textos(app.info))
+        self.assertNotIn("Arquivos com recebimento confirmado", self.textos(app.caption))
+        with db.session() as session:
+            self.assertEqual(list(session.scalars(select(Solicitacao.protocolo))), [progresso.solicitacao.protocolo])
+            self.assertFalse(list(session.scalars(select(Anexo))))
+
+    def test_substituicao_confirma_somente_o_arquivo_recebido(self):
+        original_pendente = "QA-ENT-06_entrada_estruturada.json"
+        substituto = "QA-ENT-08_registros.csv"
+        app, _, db, _ = self.abrir_api()
+        app = self.anexar(app, [original_pendente])
+        with mock.patch.object(ClienteAPI, "enviar_anexo", side_effect=FalhaConexao("Conexão interrompida.")):
+            app = self.registrar(app)
+        protocolo = app.session_state["sol_parcial"].solicitacao.protocolo
+        app = self.anexar(app, [substituto])
+        next(item for item in app.button if item.label == "Concluir com a seleção atual").click().run()
+        self.assertFalse(app.exception)
+        self.assertIn(protocolo, self.textos(app.success))
+        self.assertIn(f"sem confirmação para {original_pendente}", self.textos(app.info))
+        confirmada = app.session_state["ui02_confirmada"]
+        self.assertEqual([item.nome_original for item in confirmada.recebidos], [substituto])
+        with db.session() as session:
+            salvos = [AnexoV1.model_validate(payload) for payload in session.scalars(select(Anexo.payload))]
+        self.assertEqual([(item.protocolo, item.nome_original) for item in salvos], [(protocolo, substituto)])
+
+    def test_nova_solicitacao_com_falha_oculta_a_confirmacao_anterior(self):
+        app, _, db, _ = self.abrir_api()
+        app = self.registrar(app)
+        primeira = app.session_state["ui02_confirmada"].solicitacao.protocolo
+        self.assertIn("Solicitação de texto, sem anexos", self.textos(app.caption))
+        self.assertNotIn("Arquivos com recebimento confirmado", self.textos(app.caption))
+        self.assertFalse(app.text_area)
+        next(item for item in app.button if item.label == "Abrir outra solicitação").click().run()
+        app = self.preencher(app)
+        app.text_area(key="sol_mensagem").input("Segundo pedido fictício.").run()
+        with mock.patch.object(ClienteAPI, "enviar_json", side_effect=FalhaConexao("Conexão interrompida.")):
+            app = self.registrar(app)
+        self.assertIn("continuam preenchidos", self.textos(app.error))
+        self.assertNotIn(primeira, self.textos(app.success))
+        self.assertFalse(app.success)
+        self.assertEqual(app.text_area(key="sol_mensagem").value, "Segundo pedido fictício.")
+        with db.session() as session:
+            self.assertEqual(list(session.scalars(select(Solicitacao.protocolo))), [primeira])
+
+    def test_corpo_de_upload_truncado_reenvia_o_mesmo_original(self):
+        nome = "QA-ENT-06_entrada_estruturada.json"
+        app, api, db, _ = self.abrir_api()
+        app = self.anexar(app, [nome])
+        chave_pedido = app.session_state["sol_chave"]
+        chaves_anexo = []
+        iniciar = ClienteAPI.__init__
+
+        def iniciar_cliente(cliente, *args, **kwargs):
+            iniciar(cliente, *args, **kwargs)
+            abrir = cliente._abrir_protegido
+
+            def abrir_com_interrupcao(pedido, **opcoes):
+                resposta = abrir(pedido, **opcoes)
+                if "/anexos?" in pedido.full_url:
+                    chaves_anexo.append(dict(pedido.header_items())["Idempotency-key"])
+                    if len(chaves_anexo) == 1:
+                        resposta.close()
+                        return resposta_truncada(200)
+                return resposta
+
+            cliente._abrir_protegido = abrir_com_interrupcao
+
+        with mock.patch.object(ClienteAPI, "__init__", iniciar_cliente):
+            app = self.registrar(app)
+            self.assertFalse(app.exception)
+            self.assertFalse(app.success)
+            self.assertIn(f"Envio de «{nome}» sem confirmação", self.textos(app.warning))
+            self.campos_preservados(app)
+            self.assertEqual(app.session_state["sol_chave"], chave_pedido)
+            progresso = app.session_state["sol_parcial"]
+            self.assertEqual(progresso.pendentes[0][0], nome)
+            with db.session() as session:
+                self.assertEqual(len(list(session.scalars(select(Anexo.id)))), 1)
+            app = self.registrar(app)
+
+        self.assertFalse(app.exception)
+        self.assertIn(progresso.solicitacao.protocolo, self.textos(app.success))
+        self.assertIn("Arquivos com recebimento confirmado (1)", self.textos(app.caption))
+        self.assertEqual(len(chaves_anexo), 2)
+        self.assertEqual(chaves_anexo[0], chaves_anexo[1])
+        with db.session() as session:
+            pedidos = session.execute(select(Solicitacao.protocolo, Solicitacao.chave_idempotencia)).all()
+            salvos = [AnexoV1.model_validate(payload) for payload in session.scalars(select(Anexo.payload))]
+        self.assertEqual(pedidos, [(progresso.solicitacao.protocolo, chave_pedido)])
+        self.assertEqual(len(salvos), 1)
+        self.assertEqual(api.state.private_files.ler(salvos[0]), original(nome))
 
     def test_outros_perfis_nao_veem_o_formulario(self):
         app = self.abrir("QA-ATOR-R")

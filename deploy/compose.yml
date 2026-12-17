@@ -8,6 +8,11 @@ services:
     environment:
       EDUORIENTA_APP_ENV: ${APP_ENV:?ambiente obrigatorio}
       EDUORIENTA_APP_COMMIT: ${APP_COMMIT:?commit obrigatorio}
+      EDUORIENTA_N8N_CHAVE_API: ${EDUORIENTA_N8N_CHAVE_API:-}
+      # Orientação geral: sem índice ou chave do provedor, só essa consulta responde 503.
+      EDUORIENTA_INDEX_PATH: ${EDUORIENTA_INDEX_PATH:-data/indice}
+      EDUORIENTA_ACERVO_FICTICIO: ${EDUORIENTA_ACERVO_FICTICIO:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "127.0.0.1:${API_PORT:?porta obrigatoria}:8000"
     volumes:

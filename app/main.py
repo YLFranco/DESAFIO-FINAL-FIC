@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
+from app.agente.acervo import ConectorAcervo
 from app.api.v1.contracts import router
 from app.contracts.v1 import CONTRACTS, CONTRACT_VERSION
 from app.core.config import Settings, read_settings
@@ -21,11 +22,16 @@ from app.persistence import Database, DatabaseError
 from app.persistence.repository import ConflitoPersistencia, PermissaoPersistencia, RegistroNaoEncontrado, VinculoInvalido
 from app.operational.auth import AcessoRecusado
 from app.operational.files import ArquivoInvalido, ArquivosPrivados
+from app.operational.limites_workflow import FalhaTransitoria, LimiteWorkflow
 from app.operational.router import router as operational_router
 from app.operational.router_review import build_review_router
 from app.operational.dependencies import actor, database
 from app.indicators.router import build_indicators_router
+from app.indicators.router_workflow import build_minuta_workflow_router
 from app.operational.router_audit import build_audit_router
+from app.operational.router_despacho import build_despacho_router
+from app.operational.router_orientacao import build_orientacao_router
+from app.operational.router_workflow import build_workflow_router
 
 
 class HealthCheck(BaseModel):
@@ -37,15 +43,17 @@ class HealthCheck(BaseModel):
     commit: str
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, conector_rag=None) -> FastAPI:
     config = settings or read_settings()
     operational_database = Database(config.database_path)
+    acervo = ConectorAcervo(config)
 
     @asynccontextmanager
     async def lifespan(instance):
         try:
             yield
         finally:
+            acervo.fechar()
             operational_database.close()
 
     instance = FastAPI(
@@ -61,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     instance.state.settings = config
     instance.state.operational_database = operational_database
     instance.state.private_files = ArquivosPrivados(config.private_path)
+    instance.state.acervo = acervo
     instance.add_exception_handler(RequestValidationError, request_validation_handler)
     instance.add_exception_handler(HTTPException, http_error_handler)
     instance.add_exception_handler(Exception, unexpected_error_handler)
@@ -75,10 +84,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return error_response(request, 409, ErroCodigo.VERSAO_DIVERGENTE, "Operacao conflitante com o estado registrado.")
         if isinstance(exc, (PermissaoPersistencia, VinculoInvalido, RegistroNaoEncontrado)):
             return error_response(request, 404, ErroCodigo.VALIDACAO_CONTRATO, "Recurso nao encontrado para este usuario.")
+        if isinstance(exc, (FalhaTransitoria, LimiteWorkflow)):
+            return error_response(request, 503, ErroCodigo.ERRO_INTERNO, "Atendimento interrompido durante o processamento.")
         return error_response(request, 503, ErroCodigo.ERRO_INTERNO, "O servico operacional ainda nao esta disponivel.")
 
     for kind in (AcessoRecusado, ArquivoInvalido, ConflitoPersistencia,
-                 PermissaoPersistencia, VinculoInvalido, RegistroNaoEncontrado, DatabaseError):
+                 PermissaoPersistencia, VinculoInvalido, RegistroNaoEncontrado, DatabaseError,
+                 FalhaTransitoria, LimiteWorkflow):
         instance.add_exception_handler(kind, operational_error)
 
     @instance.middleware("http")
@@ -103,7 +115,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     instance.include_router(operational_router)
     instance.include_router(build_review_router(actor, database))
     instance.include_router(build_indicators_router(actor, database))
+    instance.include_router(build_minuta_workflow_router())
     instance.include_router(build_audit_router(actor, database))
+    instance.include_router(build_workflow_router(conector_rag or acervo))
+    instance.include_router(build_despacho_router(conector_rag or acervo))
+    instance.include_router(build_orientacao_router(conector_rag or acervo))
 
     def openapi_with_contracts():
         if instance.openapi_schema is None:

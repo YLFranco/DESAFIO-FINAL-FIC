@@ -2,6 +2,8 @@
 
 from enum import StrEnum
 
+ANO_LETIVO_ATIVO = 2027  # CTX01, D05
+
 
 class Categoria(StrEnum):
     SED01 = "SED01"

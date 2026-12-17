@@ -1,6 +1,6 @@
 """Rotas reais em servidor isolado; dependência de identidade simulada no teste."""
 
-from datetime import datetime
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -21,7 +21,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.contracts.v1.enums import Perfil
+from app.contracts.v1.enums import Categoria, Perfil, Situacao
 from app.core.errors import http_error_handler, request_validation_handler
 from app.indicators.router import build_indicators_router
 from app.persistence.database import Database
@@ -274,6 +274,30 @@ class Api09SessaoRealTests(unittest.TestCase):
                 self.assertEqual(dados[campo], visoes["indicadores"][campo])
         for visao in visoes["visoes"]:
             self.assertEqual(visao["tabela"], visao["grafico"]["data"]["values"])
+
+        from ui import dashboard
+        from ui.conexao import ClienteAPI
+        from ui.config import UISettings
+        from ui.sessao import entrar_api
+
+        config = UISettings(api_url=base.removesuffix("/api/v1"))
+        cliente = ClienteAPI(config.api_url, config.api_timeout)
+        estado = {}
+        gestor = entrar_api(estado, cliente, "G", senha)
+        fonte = dashboard.criar_fonte(config, gestor, estado)
+        inicio, ultimo = date(2026, 12, 11), date(2026, 12, 12)
+        exibido = dashboard.consultar(fonte, dashboard.Filtros.por_dias(inicio, ultimo))
+        self.assertEqual(exibido.model_dump(mode="json", exclude={"gerados_em"}),
+                         {campo: valor for campo, valor in dados.items() if campo != "gerados_em"})
+        filtrado = dashboard.consultar(
+            fonte, dashboard.Filtros.por_dias(inicio, ultimo, Categoria.SED10, Situacao.RESPONDIDA),
+        )
+        self.assertEqual(filtrado.protocolos_distintos, 1)
+        self.assertEqual(filtrado.tempo_total.valor, 240)
+        transicao = date(2018, 11, 4)  # meia-noite na transição do horário de verão em Cuiabá
+        historico = dashboard.consultar(fonte, dashboard.Filtros.por_dias(transicao, transicao))
+        self.assertEqual(historico.recorte.inicio, datetime.fromisoformat("2018-11-04T04:00:00+00:00"))
+        self.assertEqual(historico.protocolos_distintos, 0)
 
 
 if __name__ == "__main__":

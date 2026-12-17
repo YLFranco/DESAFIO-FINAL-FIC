@@ -11,12 +11,13 @@ from unittest import mock
 from pydantic import ValidationError
 
 from app.contracts.v1.enums import FormatoEntrada, Perfil
+from tests import test_api06
 from tests import test_ui03 as ui03
 from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
 from ui.config import UISettings
-from ui.sessao import PERFIS_DEMO, Usuario
+from ui.sessao import PERFIS_DEMO, Usuario, entrar_api
 
 ROOT = Path(__file__).resolve().parents[1]
 TEM_STREAMLIT = importlib.util.find_spec("streamlit") is not None
@@ -207,12 +208,12 @@ class IntegracaoTests(unittest.TestCase):
         self.assertIs(assistente._consulta, estado[acp.CHAVE_SIMULACAO])
         self.assertIs(acp.criar_consulta(local, PERFIS_DEMO[0], estado), estado[acp.CHAVE_SIMULACAO])
 
-    def test_fluxo_real_pendente_confere_conexao_e_nao_gera_resposta(self):
+    def test_fluxo_sem_sessao_confere_conexao_e_nao_gera_resposta(self):
         cliente = mock.Mock()
         pendente = regras.AssistentePendente(cliente)
-        with self.assertRaisesRegex(regras.AssistenteIndisponivel, "Issue #16"):
+        with self.assertRaisesRegex(regras.AssistenteIndisponivel, "sessão válida de cidadão"):
             pendente.orientar(PERGUNTA_COR, regras.classificar(PERGUNTA_COR))
-        with self.assertRaisesRegex(regras.AssistenteIndisponivel, "Issue #8"):
+        with self.assertRaisesRegex(regras.AssistenteIndisponivel, "sessão válida de cidadão"):
             pendente.consultar_protocolos("CID-API-1", ())
         self.assertEqual(cliente.estado.call_count, 2)
         cliente.estado.side_effect = FalhaConexao("Não foi possível conectar à API.")
@@ -342,13 +343,13 @@ class TelaAssistenteTests(unittest.TestCase):
         self.assertIn("QA-COR é ALFA", self.textos(app.markdown))
         self.assertEqual(self.textos(app.markdown).count(PERGUNTA_COR), 1)
 
-    def test_fluxo_real_pendente_informa_issues(self):
+    def test_fluxo_sem_sessao_pede_login(self):
         cliente = mock.Mock()
         with mock.patch.object(regras, "criar_assistente", return_value=regras.AssistentePendente(cliente)):
             app = self.perguntar(self.abrir(USUARIO_API), PERGUNTA_COR)
-            self.assertIn("Issue #16", self.textos(app.error))
+            self.assertIn("sessão válida de cidadão", self.textos(app.error))
             app = self.perguntar(app, "Qual o andamento do protocolo LAB-EDU-0001?")
-        self.assertIn("Issue #8", self.textos(app.error))
+        self.assertIn("sessão válida de cidadão", self.textos(app.error))
         self.assertEqual(len(app.warning), 0, "sem perfil fictício, a tela não se apresenta como simulação")
 
     def test_resposta_fora_do_contrato_nao_e_exibida(self):
@@ -523,6 +524,40 @@ class NavegacaoTests(unittest.TestCase):
             next(item for item in app.button if item.label == "Sair").click().run()
         self.assertFalse(app.exception)
         self.assertNotIn(regras.CHAVE_HISTORICO, app.session_state)
+
+
+@unittest.skipUnless(TEM_STREAMLIT, "instale requirements-ui.txt")
+class ConsultaChatAPITests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        test_api06.Api06HTTPTests.setUpClass.__func__(cls)
+        cls.addClassCleanup(test_api06.Api06HTTPTests.tearDownClass.__func__, cls)
+
+    def test_chat_mostra_andamento_so_ao_titular_autenticado(self):
+        from streamlit.testing.v1 import AppTest
+
+        config = UISettings(app_env="homologacao", api_url=self.base)
+        cliente = ClienteAPI(self.base, 5)
+        pergunta = f"Qual o andamento do protocolo {self.protocolo}?"
+        respostas = {}
+        for ator in ("QA-ATOR-A", "QA-ATOR-B"):
+            estado = {}
+            entrar_api(estado, cliente, ator, test_api06.SENHA_TESTE)
+            app = AppTest.from_function(roteiro_tela, default_timeout=30)
+            app.session_state["_config"] = config
+            for chave, valor in estado.items():
+                app.session_state[chave] = valor
+            app.run()
+            app.chat_input[0].set_value(pergunta).run()
+            self.assertFalse(app.exception)
+            self.assertFalse(app.error)
+            respostas[ator] = sem_escape(" ".join(item.value for item in app.markdown))
+        self.assertIn("Situação da solicitação", respostas["QA-ATOR-A"])
+        self.assertIn("Não encontrei entre as suas solicitações", respostas["QA-ATOR-B"])
+        for texto in respostas.values():
+            self.assertNotIn("QA-ATOR-A", texto)
+            self.assertNotIn("QA-PROT-A", texto)
+            self.assertNotIn("DADO FICTICIO - historico", texto)
 
 
 if __name__ == "__main__":

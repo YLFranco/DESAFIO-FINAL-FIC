@@ -68,8 +68,8 @@ def identidade_documento(origem, referencia, sha256=None):
     return hashlib.sha256(f"{chave}:{sha256}".encode()).hexdigest() if sha256 else chave
 
 
-def _nova_extracao(origem, referencia, limites, versao=None, inspecao=False, autorizado=None):
-    versao_ocr, _ = verificar_tesseract()
+def _nova_extracao(origem, referencia, limites, versao=None, inspecao=False, autorizado=None, *, info_ocr=None):
+    versao_ocr, _ = info_ocr if info_ocr is not None else verificar_tesseract()
     agora = datetime.now(UTC)
     chave = identidade_documento(origem, referencia)
     return Documento(documento_id=chave, execucao_id=uuid4(), origem=origem, referencia_id=referencia,
@@ -141,7 +141,7 @@ def _registrar_regiao_ocr(res, regiao, blocos, diagnosticos, nativas, sha):
                                confirmacao="ilegivel", qualidade_ocr="lacuna"))
 
 
-def _processar_pagina(pagina, doc, repeticoes, prazo):
+def _processar_pagina(pagina, doc, repeticoes, prazo, *, info_ocr=None):
     limites = doc.parametros
     n = pagina.page_number
     res = Pagina(numero=n, largura=float(pagina.width), altura=float(pagina.height), rotacao=pagina.rotation, bbox=tuple(map(float, pagina.bbox)))
@@ -183,7 +183,7 @@ def _processar_pagina(pagina, doc, repeticoes, prazo):
     res.classificacao = "textual" if possui_nativo else "digitalizada" if res.imagens else "vazia"
     candidatas = [r for r in res.imagens if not r.selecao.startswith("dispensada")]
     if candidatas:
-        disponivel = verificar_tesseract()[1]
+        disponivel = (info_ocr if info_ocr is not None else verificar_tesseract())[1]
         if disponivel:
             res.metodos.append("tesseract")
         for i, regiao in enumerate(candidatas):
@@ -207,28 +207,41 @@ def _processar_pagina(pagina, doc, repeticoes, prazo):
     return res
 
 
-def _ler_paginas(arquivo, doc):
+def _conferir_prazo(prazo):
+    if prazo is not None and monotonic() >= prazo:
+        raise TimeoutError("Prazo da extração de PDF excedido.")
+
+
+def _ler_paginas(arquivo, doc, *, prazo=None, info_ocr=None):
     with pdfplumber.open(arquivo) as pdf:
         if pdf.doc.encryption is not None:
             raise PDFRecusado("pdf_protegido", "PDF criptografado ou protegido.")
         total = 0
         for total, _ in enumerate(PDFPage.create_pages(pdf.doc), 1):
+            _conferir_prazo(prazo)
             if total > doc.parametros.paginas:
                 raise PDFRecusado("limite_paginas", "PDF excede o limite de páginas.")
         if not total:
             raise PDFRecusado("pdf_corrompido", "PDF sem páginas recuperáveis.")
         doc.paginas_total = total
         repeticoes = Counter()
-        prazo = monotonic() + doc.parametros.orcamento_ocr_s
+        prazo_ocr = monotonic() + doc.parametros.orcamento_ocr_s
+        if prazo is not None:
+            prazo_ocr = min(prazo, prazo_ocr)
+        opcoes_ocr = {"info_ocr": info_ocr} if info_ocr is not None else {}
         caracteres = 0
         for p in pdf.pages:
             try:
+                _conferir_prazo(prazo)
                 if caracteres >= doc.parametros.caracteres_documento:
                     raise PDFRecusado("limite_documento", "Orçamento total de caracteres atingido.")
                 caracteres += len(p.chars)
                 if caracteres > doc.parametros.caracteres_documento:
                     raise PDFRecusado("limite_documento", "Orçamento total de caracteres atingido.")
-                doc.paginas.append(_processar_pagina(p, doc, repeticoes, prazo))
+                doc.paginas.append(_processar_pagina(p, doc, repeticoes, prazo_ocr, **opcoes_ocr))
+                _conferir_prazo(prazo)
+            except TimeoutError:
+                raise
             except Exception as exc:
                 tipo = exc.tipo if isinstance(exc, PDFRecusado) else "falha_pagina"
                 mensagem = str(exc) if isinstance(exc, PDFRecusado) else f"Página não processada ({type(exc).__name__})."
@@ -243,8 +256,9 @@ def _ler_paginas(arquivo, doc):
         doc.estado = "parcial"
 
 
-def _extrair_stream(arquivo, doc, sha_esperado, tamanho_esperado=None):
+def _extrair_stream(arquivo, doc, sha_esperado, tamanho_esperado=None, *, prazo=None, info_ocr=None):
     try:
+        _conferir_prazo(prazo)
         doc.sha256, doc.tamanho_bytes = _assinatura_stream(arquivo, doc.parametros.bytes_pdf)
         doc.documento_id = identidade_documento(doc.origem, doc.referencia_id, doc.sha256)
         if doc.tamanho_bytes == 0:
@@ -253,7 +267,10 @@ def _extrair_stream(arquivo, doc, sha_esperado, tamanho_esperado=None):
                 or (tamanho_esperado is not None and doc.tamanho_bytes != tamanho_esperado)):
             raise PDFRecusado("integridade_divergente", "Hash ou tamanho não corresponde à referência.")
         _validar_envelope(arquivo, doc.tamanho_bytes)
-        _ler_paginas(arquivo, doc)
+        _conferir_prazo(prazo)
+        _ler_paginas(arquivo, doc, prazo=prazo, info_ocr=info_ocr)
+    except TimeoutError:
+        raise
     except Exception as exc:
         if isinstance(exc, PDFPasswordIncorrect) or (isinstance(exc, PdfminerException)
                                                       and isinstance(exc.__context__, PDFPasswordIncorrect)):
@@ -277,9 +294,11 @@ def _extrair_stream(arquivo, doc, sha_esperado, tamanho_esperado=None):
     return doc
 
 
-def extrair_anexo(caminho, anexo, *, limites=None):
+def extrair_anexo(caminho, anexo, *, limites=None, prazo=None):
     """Uso interno após autorização de acesso ao anexo pelo chamador."""
-    doc = _nova_extracao("anexo_particular", anexo.id, limites or Limites())
+    _conferir_prazo(prazo)
+    info_ocr = verificar_tesseract(prazo=prazo) if prazo is not None else None
+    doc = _nova_extracao("anexo_particular", anexo.id, limites or Limites(), info_ocr=info_ocr)
     doc.vinculo_anexo = VinculoAnexo(protocolo=anexo.protocolo, formato=anexo.formato,
                                     sha256=anexo.sha256, tamanho_bytes=anexo.tamanho_bytes)
     try:
@@ -291,7 +310,9 @@ def extrair_anexo(caminho, anexo, *, limites=None):
         if info.st_size > doc.parametros.bytes_pdf:
             raise PDFRecusado("limite_bytes", "Tamanho do PDF excede o limite.")
         with caminho.open("rb") as arquivo:
-            return _extrair_stream(arquivo, doc, anexo.sha256, anexo.tamanho_bytes)
+            return _extrair_stream(arquivo, doc, anexo.sha256, anexo.tamanho_bytes, prazo=prazo, info_ocr=info_ocr)
+    except TimeoutError:
+        raise
     except (OSError, PDFRecusado) as exc:
         tipo = exc.tipo if isinstance(exc, PDFRecusado) else "arquivo_indisponivel"
         mensagem = str(exc) if isinstance(exc, PDFRecusado) else "Arquivo inacessível ou inexistente."
