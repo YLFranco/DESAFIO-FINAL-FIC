@@ -1,5 +1,6 @@
-"""UI05 (#22): fila de revisao individual (caso ficticio QA-C17)."""
+"""UI05 (#22): fila de revisão individual simulada e integrada à API07."""
 
+from base64 import b64encode
 import csv
 from datetime import datetime
 from hashlib import sha256
@@ -9,13 +10,21 @@ import json
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from unittest import mock
 
 from app.contracts.v1 import MinutaIndividualV1, RespostaPublicaV1, RevisaoIndividualV1
 from app.contracts.v1.enums import DecisaoRevisao, EstadoFonte, Situacao
+from app.services.indice.embeddings import EmbeddingSimulado
+from app.services.indice.indice import IndiceAcervo
+from app.services.rag import OrientacaoRAG
+from pydantic import SecretStr
+from tests.test_ia04_indice import PoliticaFicticia, documento, fonte
+from tests.test_compat_workflows import AmbienteWorkflows, SENHA_FICTICIA
 from ui import revisao as rv
+from ui.conexao import ClienteAPI
 from ui.config import UISettings
-from ui.sessao import PERFIS_DEMO, Usuario
+from ui.sessao import PERFIS_DEMO, Usuario, entrar_api
 
 ROOT = Path(__file__).resolve().parents[1]
 QA01 = ROOT / "tests" / "qa01"
@@ -142,10 +151,10 @@ class AcessoTests(unittest.TestCase):
         self.assertEqual(len(simulacao.listar(REVISOR)[0].versoes), 1)
         self.assertIsNone(simulacao.listar(REVISOR)[0].atual.revisao)
 
-    def test_fluxo_real_pendente_informa_as_issues(self):
+    def test_fila_sem_sessao_pede_login(self):
         for operacao in (lambda fila: fila.listar(REVISOR),
                          lambda fila: fila.decidir(PROTOCOLO, 1, DecisaoRevisao.APROVADA, "x", REVISOR)):
-            with self.assertRaisesRegex(rv.FilaIndisponivel, "#13 e #18"):
+            with self.assertRaisesRegex(rv.FilaIndisponivel, "sessão válida de revisor individual"):
                 operacao(rv.FilaPendente())
 
     def test_abrir_anexo_entrega_o_arquivo_conferido(self):
@@ -440,6 +449,123 @@ class NavegacaoTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.title[0].value, "Área do revisor")
         self.assertEqual([item.label for item in app.get("page_link")], ["Ir para Fila de revisão individual"])
+
+
+@unittest.skipUnless(TEM_STREAMLIT, "instale requirements-ui.txt para os testes de interface")
+class RevisaoIndividualAPITests(AmbienteWorkflows, unittest.TestCase):
+    def test_edita_e_entrega_versao_exata_com_anexos_e_pendencias_via_api(self):
+        from streamlit.testing.v1 import AppTest
+
+        trecho = "DADO FICTÍCIO. A lista de documentos para matrícula usa o marcador QA-COR."
+        referencia = fonte("QA-FONTE-UI05", trecho)
+        indice = IndiceAcervo(self.pasta / "indice-documental", EmbeddingSimulado(), PoliticaFicticia(referencia))
+        self.addCleanup(indice.fechar)
+        indice.sincronizar([documento(referencia, trecho)])
+        recorte = {"servico": "SED10", "ano_letivo": 2027}
+        assinatura = indice.assinatura_cache(**recorte)
+        rag = OrientacaoRAG(indice)
+        self.servidor.doCleanups()
+        self.iniciar_api(conector_rag=rag)
+
+        protocolo = self.solicitar()
+        pendente, = self.pendentes()
+        self.assertEqual(self.despachar(pendente)["encaminhamento"]["situacao"], "aguardando_complementacao")
+        primeiro_anexo = self.anexar(protocolo, "pdf_digitalizado")
+        processamento, = self.pendentes()
+        with patch.object(rag, "responder_com_prazo", wraps=rag.responder_com_prazo) as consultar:
+            primeira = self.despachar(processamento)["encaminhamento"]
+        consulta = consultar.call_args.args[0]
+        self.assertEqual(consulta.model_dump(), {
+            "pergunta": "Quais documentos para matrícula?", "categoria": "SED10", "ano_letivo": 2027,
+        })
+        self.assertEqual(primeira["versao_minuta"], 1)
+
+        fila = "/revisoes/individual"
+        contexto = f"{fila}/{protocolo}"
+        self.assertEqual(self.api(contexto, ator="A")[0], 403)
+        self.assertEqual(self.api(fila, ator="G")[0], 403)
+        status, leitura_inicial = self.api(contexto, ator="R")
+        self.assertEqual(status, 200)
+        extracao, = leitura_inicial["extracoes"]
+        self.assertEqual(extracao["anexo_id"], primeiro_anexo)
+        self.assertNotEqual(extracao["estado"], "concluida")
+        self.assertTrue(leitura_inicial["versoes"][0]["artefato"]["pendencias"])
+        self.decidir_complementacao(protocolo, primeira["minuta_id"], 1)
+        novo_anexo = self.anexar(protocolo)
+        retomada, complemento = self.pendentes()
+        self.assertEqual(self.despachar(retomada)["decisao"], "solicitar_complementacao")
+        segunda = self.despachar(complemento)["encaminhamento"]
+        self.assertEqual((segunda["minuta_id"], segunda["versao_minuta"]), (primeira["minuta_id"], 2))
+        self.assertEqual(self.situacao_pedido(protocolo), "aguardando_revisao")
+
+        status, leitura = self.api(contexto, ator="R")
+        self.assertEqual(status, 200)
+        original = leitura["versoes"][1]
+        self.assertEqual([item["id"] for item in original["artefato"]["fontes"]], [referencia.id])
+        self.assertEqual({item["anexo_id"] for item in leitura["extracoes"]}, {primeiro_anexo, novo_anexo})
+        self.assertEqual({item["situacao"] for item in leitura["pendencias"]}, {"resolvida"})
+        anexo = next(item for item in leitura["anexos"] if item["id"] == primeiro_anexo)
+        self.assertEqual(self.api(f"/anexos/{anexo['id']}/conteudo", ator="B")[0], 404)
+        rota_resposta = f"/solicitacoes/{protocolo}/resposta"
+        self.assertEqual(self.api(rota_resposta, ator="A")[0], 404)
+
+        estado = {}
+        entrar_api(estado, ClienteAPI(self.base, 5), "R", SENHA_FICTICIA)
+        app = AppTest.from_function(roteiro_fila, default_timeout=30)
+        app.session_state["_config"] = UISettings(api_url=self.base)
+        for chave, valor in estado.items():
+            app.session_state[chave] = valor
+        app.run()
+        app.selectbox(key="rev_protocolo").set_value(protocolo).run()
+        self.assertFalse(app.exception)
+        self.assertTrue(app.dataframe)
+        self.assertTrue(any("Resolvida" in elemento.value for elemento in app.markdown))
+        botao = TelaFilaTests.botao
+        botao(app, "Preparar anexo").click().run()
+        fixture = (QA01 / "originais" / anexo["nome_original"]).read_bytes()
+        self.assertIn(b64encode(fixture).decode("ascii"), app.get("iframe")[0].proto.srcdoc)
+        self.assertEqual(len(app.get("download_button")), 0)
+        self.assertTrue(botao(app, "Entregar resposta aprovada").disabled)
+
+        app.radio(key=f"rev_{protocolo}_decisao").set_value(DecisaoRevisao.SOLICITAR_CORRECAO)
+        app.text_area(key=f"rev_{protocolo}_justificativa").set_value("Ajustar o texto fictício.")
+        botao(app, "Registrar decisão").click().run()
+        app.text_area(key=f"rev_{protocolo}_texto_v2").set_value(NOVO_TEXTO)
+        botao(app, "Salvar como nova versão").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.selectbox(key=f"rev_{protocolo}_versao").value, 3)
+        rota_antiga = f"{contexto}/{original['artefato']['id']}/2/decisao"
+        self.assertEqual(self.api(rota_antiga, {
+            "decisao": "aprovada", "justificativa": "Versão anterior", "esperado_sha256": original["sha256"],
+            "chave_idempotencia": "QA-DECISAO-ANTIGA",
+        }, ator="R")[0], 409)
+
+        app.radio(key=f"rev_{protocolo}_decisao").set_value(DecisaoRevisao.APROVADA)
+        app.text_area(key=f"rev_{protocolo}_justificativa").set_value("Originais conferidos na versão 3.")
+        botao(app, "Registrar decisão").click().run()
+        self.assertEqual(self.api(rota_resposta, ator="A")[0], 404)
+        botao(app, "Entregar resposta aprovada").click().run()
+        self.assertFalse(app.exception)
+        status, publica = self.api(rota_resposta, ator="A")
+        self.assertEqual(status, 200)
+        self.assertEqual(publica["texto"], NOVO_TEXTO)
+        self.assertEqual(publica["fontes"], original["artefato"]["fontes"])
+        self.assertEqual(set(publica), {"versao_contrato", "protocolo", "situacao", "texto", "fontes"})
+        self.assertEqual(self.api(rota_resposta, ator="B")[0], 404)
+        _, final = self.api(contexto, ator="R")
+        self.assertEqual(
+            [item["artefato"]["revisao"]["decisao"] for item in final["versoes"]],
+            ["solicitar_complementacao", "solicitar_correcao", "aprovada"],
+        )
+
+        self.servidor.doCleanups()
+        self.iniciar_api()
+        self.assertEqual(self.api(rota_resposta, ator="A"), (200, publica))
+        self.assertEqual(self.api(contexto, ator="R"), (200, final))
+        self.assertEqual(self.api(rota_resposta, ator="B")[0], 404)
+        recuperado = ClienteAPI(self.base, 5).baixar_anexo(primeiro_anexo, token=SecretStr(self.tokens["A"]))
+        self.assertEqual(sha256(recuperado).hexdigest(), anexo["sha256"])
+        self.assertEqual(indice.assinatura_cache(**recorte), assinatura)
 
 
 if __name__ == "__main__":

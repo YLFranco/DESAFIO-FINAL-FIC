@@ -3,6 +3,8 @@
 import streamlit as st
 from pydantic import ValidationError
 
+from app.contracts.v1.enums import Categoria, Situacao
+from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
 from ui.sessao import usuario_atual
@@ -14,25 +16,29 @@ def em_simulacao(config, usuario) -> bool:
     return usuario.origem == "demo" and config.perfis_demo and config.app_env == "local"
 
 
-def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
+def responder(pergunta: str, usuario, config, cenario: str, categoria: Categoria | None = None) -> regras.Resposta:
     classificacao = regras.classificar(pergunta)
     resposta = regras.responder_classificacao(classificacao)
     if resposta is not None:
         return resposta
-    # A sessao entra so para a consulta de protocolo reaproveitar a simulacao da UI03.
+    # A consulta de protocolo reaproveita a sessão de acompanhamento da UI03.
     assistente = regras.criar_assistente(
-        config, usuario, ClienteAPI(config.api_url, config.api_timeout), cenario, st.session_state,
+        config, usuario, ClienteAPI(config.api_url, max(config.api_timeout, 8)), cenario, st.session_state,
     )
     try:
         if classificacao.tipo == "protocolo":
             # Consulta de protocolo: identidade da sessao; o servidor decide o que pode ser mostrado.
             itens = assistente.consultar_protocolos(usuario.id, classificacao.protocolos)
             return regras.montar_resposta_protocolos(itens, classificacao.protocolos)
-        # Orientacao geral: a pergunta segue sem dados da conta.
-        return regras.montar_resposta_rag(regras.validar_rag(assistente.orientar(pergunta, classificacao)))
+        rag = assistente.orientar(pergunta, classificacao, categoria=categoria)
+        return regras.montar_resposta_rag(regras.validar_rag(rag))
     except regras.AssistenteIndisponivel as aviso:
         return regras.Resposta("falha", str(aviso))
+    except acp.AcessoNegado:
+        return regras.Resposta("falha", "Entre novamente para consultar os protocolos da sua conta.")
     except FalhaConexao as erro:
+        if classificacao.tipo == "orientacao" and erro.status_http == 503:
+            erro = FalhaConexao("A orientação geral está indisponível no momento.", erro.correlacao_id, erro.status_http)
         return regras.Resposta("falha", erro.texto() + " Sua pergunta ficou registrada abaixo; tente novamente.")
     except (ValidationError, ValueError):
         return regras.Resposta(
@@ -54,6 +60,8 @@ def mostrar_protocolo(item: regras.ProtocoloResumo) -> None:
         linhas.append(f"- Pendência ({regras.ROTULO_PENDENCIA[pendencia.situacao]}): {texto}")
     if item.resposta_liberada:
         linhas.append(f"- Resposta liberada: {regras.texto_seguro(item.resposta_liberada)}")
+    elif item.situacao == Situacao.RESPONDIDA:
+        linhas.append("- Abra o protocolo em Minhas solicitações para ler a resposta liberada.")
     else:
         linhas.append("- Ainda não há resposta liberada. Ela aparece somente depois da revisão humana.")
     st.markdown("\n".join(linhas))
@@ -89,9 +97,10 @@ def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
             st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")
 
 
-def processar(pergunta: str, usuario, config, cenario: str, conversa: list) -> None:
-    resposta = responder(pergunta, usuario, config, cenario)
-    conversa.append(regras.Mensagem("user", pergunta))
+def processar(pergunta: str, usuario, config, cenario: str, conversa: list,
+              categoria: Categoria | None = None) -> None:
+    resposta = responder(pergunta, usuario, config, cenario, categoria)
+    conversa.append(regras.Mensagem("user", pergunta, categoria=categoria))
     conversa.append(regras.Mensagem("assistant", pergunta, resposta, em_simulacao(config, usuario)))
 
 
@@ -114,6 +123,7 @@ def pagina_assistente() -> None:
         "“Qual o andamento do protocolo LAB-EDU-0001?”."
     )
     cenario = "QA-C13"
+    categoria = None
     if em_simulacao(config, usuario):
         st.warning(
             "Simulação local: respostas fictícias da QA01 (casos QA-C12 a QA-C15). "
@@ -122,6 +132,12 @@ def pagina_assistente() -> None:
         )
         cenario = st.selectbox("Acervo simulado", list(regras.CENARIOS), format_func=regras.CENARIOS.get,
                                key=PREFIXO + "cenario")
+    elif usuario.origem == "api":
+        categoria = st.selectbox(
+            "Serviço para orientação geral", [item for item in Categoria if item != Categoria.NAO_CLASSIFICADA],
+            format_func=regras.ROTULO_CATEGORIA.get, index=None, placeholder="Selecione o serviço escolar",
+            key=PREFIXO + "servico",
+        )
 
     conversa = regras.historico(st.session_state, usuario.id)
     for mensagem in conversa:
@@ -130,8 +146,8 @@ def pagina_assistente() -> None:
     if conversa and conversa[-1].resposta and conversa[-1].resposta.tipo == "falha":
         if st.button("Tentar novamente", icon=":material/refresh:"):
             conversa.pop()
-            pergunta = conversa.pop().texto
-            processar(pergunta, usuario, config, cenario, conversa)
+            mensagem = conversa.pop()
+            processar(mensagem.texto, usuario, config, cenario, conversa, mensagem.categoria or categoria)
             st.rerun()
     if conversa and st.button("Limpar conversa", icon=":material/delete_sweep:"):
         conversa.clear()
@@ -139,5 +155,5 @@ def pagina_assistente() -> None:
 
     pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
     if pergunta and pergunta.strip():
-        processar(pergunta.strip(), usuario, config, cenario, conversa)
+        processar(pergunta.strip(), usuario, config, cenario, conversa, categoria)
         st.rerun()

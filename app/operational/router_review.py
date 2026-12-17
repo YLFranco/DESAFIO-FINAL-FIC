@@ -1,9 +1,11 @@
 """Montagem explicita: incluir somente com dependencias de sessao autenticada."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import ValidationError
 
 from app.contracts.v1.base import HashSHA256, Identificador, ModeloEstrito, Texto, Versao
+from app.contracts.v1.consulta_gerencial import HistoricoRelatorioGerencial, ListaRelatoriosGerenciais
+from app.contracts.v1.consulta_individual import ConsultaRevisaoIndividual, ListaRevisaoIndividual
 from app.contracts.v1.enums import DecisaoRevisao, ErroCodigo, Situacao
 from app.persistence.database import DatabaseBusy
 from app.persistence.repository import (
@@ -24,6 +26,10 @@ class Decidir(ComandoVersao):
 
 class Editar(ComandoVersao):
     texto: Texto
+
+
+class EditarGerencial(Editar):
+    justificativa: Texto | None = None
 
 
 class Transicionar(ModeloEstrito):
@@ -68,9 +74,29 @@ def build_review_router(actor_dependency, database_dependency):
         return executar(srv.transicionar, protocolo, body.versao_solicitacao,
                         body.destino, body.justificativa, body.chave_idempotencia)
 
+    @router.get("/individual", response_model=ListaRevisaoIndividual)
+    def listar_individuais(response: Response, srv=Depends(service)):
+        response.headers["Cache-Control"] = "no-store"
+        return executar(srv.listar_individuais)
+
+    @router.get("/individual/{protocolo}", response_model=ConsultaRevisaoIndividual)
+    def contexto_individual(protocolo: str, response: Response, srv=Depends(service)):
+        response.headers["Cache-Control"] = "no-store"
+        return executar(srv.consultar_individual, protocolo)
+
     @router.get("/individual/{protocolo}/{artefato_id}/{versao}")
     def consultar_individual(protocolo: str, artefato_id: str, versao: int, srv=Depends(service)):
         return executar(srv.consultar, artefato_id, versao, protocolo=protocolo)
+
+    @router.get("/gerencial", response_model=ListaRelatoriosGerenciais)
+    def listar_gerenciais(response: Response, srv=Depends(service)):
+        response.headers["Cache-Control"] = "no-store"
+        return executar(srv.listar_gerenciais)
+
+    @router.get("/gerencial/{artefato_id}", response_model=HistoricoRelatorioGerencial)
+    def historico_gerencial(artefato_id: str, response: Response, srv=Depends(service)):
+        response.headers["Cache-Control"] = "no-store"
+        return executar(srv.historico_gerencial, artefato_id)
 
     @router.get("/gerencial/{artefato_id}/{versao}")
     def consultar_gerencial(artefato_id: str, versao: int, srv=Depends(service)):
@@ -92,9 +118,9 @@ def build_review_router(actor_dependency, database_dependency):
                         body.chave_idempotencia, protocolo=protocolo)
 
     @router.post("/gerencial/{artefato_id}/{versao}/edicao")
-    def editar_gerencial(artefato_id: str, versao: int, body: Editar, srv=Depends(service)):
+    def editar_gerencial(artefato_id: str, versao: int, body: EditarGerencial, srv=Depends(service)):
         return executar(srv.editar, artefato_id, versao, body.texto, body.esperado_sha256,
-                        body.chave_idempotencia, gerencial=True)
+                        body.chave_idempotencia, gerencial=True, justificativa=body.justificativa)
 
     @router.post("/individual/{protocolo}/{artefato_id}/{versao}/liberacao")
     def liberar_individual(protocolo: str, artefato_id: str, versao: int, body: ComandoVersao, srv=Depends(service)):

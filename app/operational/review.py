@@ -18,8 +18,8 @@ from app.contracts.v1.models import (
     RevisaoGerencialV1, RevisaoIndividualV1,
 )
 from app.persistence.models import (
-    EntregaGerencial, EntregaIndividual, Evento, RevisaoGerencial,
-    RevisaoIndividual, VersaoGerencial, VersaoIndividual,
+    Anexo, EntregaGerencial, EntregaIndividual, Evento, RevisaoGerencial,
+    RevisaoIndividual, Solicitacao, VersaoGerencial, VersaoIndividual,
 )
 from app.persistence.repository import (
     ConflitoPersistencia, PermissaoPersistencia, RegistroNaoEncontrado,
@@ -60,6 +60,43 @@ TRANSICOES_OPERACIONAIS = {
     Situacao.EM_CORRECAO: {Situacao.EM_PROCESSAMENTO},
     Situacao.REPROVADA: {Situacao.EM_PROCESSAMENTO},
 }
+
+EVENTOS_DA_REVISAO = {
+    "minuta_registrada": "Minuta encaminhada para revisão",
+    "edicao_individual": "Nova versão editada",
+    "decisao_humana_individual": "Decisão individual registrada",
+    "resposta_entregue": "Resposta liberada ao titular",
+}
+
+
+def contexto_do_protocolo(eventos):
+    pendencias, trilha = {}, []
+    for evento in eventos:
+        dados = evento.detalhes
+        if evento.tipo in EVENTOS_DA_REVISAO:
+            descricao = EVENTOS_DA_REVISAO[evento.tipo]
+            if versao := dados.get("versao"):
+                descricao += f" · versão {versao}"
+            trilha.append({
+                "instante": evento.instante, "autor_id": evento.ator_id, "referencia": f"EVT-{evento.id}",
+                "descricao": descricao,
+            })
+        pendencia = dados.get("pendencia_id")
+        if pendencia and dados.get("pendencia_acao") == "abertura":
+            pendencias[pendencia] = {
+                "id": pendencia, "descricao": "Complementação de documentos solicitada no protocolo.",
+                "situacao": "aberta",
+            }
+        elif pendencia in pendencias and dados.get("pendencia_acao") == "resolucao":
+            pendencias[pendencia]["situacao"] = "resolvida"
+    return list(pendencias.values()), trilha
+
+
+def pode_reprocessar_anexo(session, pedido, anexo_id):
+    if pedido.situacao != Situacao.AGUARDANDO_REVISAO or anexo_id is None:
+        return False
+    anexo = session.get(Anexo, anexo_id)
+    return anexo is not None and anexo.protocolo == pedido.protocolo and anexo.recebido_em > pedido.atualizada_em
 
 
 def detalhes_transicao(session, pedido, anterior, destino):
@@ -142,6 +179,92 @@ class ServicoRevisao:
             row = self._versao(session, artefato_id, versao, protocolo, gerencial)
             return {"artefato": row.payload, "sha256": fingerprint(row.payload)}
 
+    def listar_gerenciais(self):
+        with self.database.session() as session:
+            self._permitir(session, gerencial=True)
+            tabela = VersaoGerencial
+            vigentes = select(tabela.id, func.max(tabela.versao).label("versao")).group_by(tabela.id).subquery()
+            consulta = (
+                select(tabela.id, tabela.versao, tabela.payload["indicadores"]["recorte"])
+                .join(vigentes, (tabela.id == vigentes.c.id) & (tabela.versao == vigentes.c.versao))
+                .order_by(tabela.criado_em.desc(), tabela.id)
+            )
+            return {"relatorios": [
+                {"id": identificador, "versao": versao, "recorte": recorte}
+                for identificador, versao, recorte in session.execute(consulta)
+            ]}
+
+    def historico_gerencial(self, artefato_id):
+        with self.database.session() as session:
+            self._permitir(session, gerencial=True)
+            versoes = session.scalars(
+                select(VersaoGerencial).where(VersaoGerencial.id == artefato_id).order_by(VersaoGerencial.versao)
+            ).all()
+            if not versoes:
+                raise RegistroNaoEncontrado("Relatorio nao encontrado")
+            publicadas = dict(session.execute(
+                select(EntregaGerencial.versao, EntregaGerencial.publicada_em)
+                .where(EntregaGerencial.artefato_id == artefato_id)
+            ).all())
+            eventos = {
+                (evento.tipo, evento.detalhes.get("versao")): evento
+                for evento in session.scalars(select(Evento).where(
+                    Evento.tipo.in_(("edicao_gerencial", "relatorio_publicado")),
+                    Evento.detalhes["artefato_id"].as_string() == artefato_id,
+                ))
+            }
+            registros = []
+            for row in versoes:
+                edicao = eventos.get(("edicao_gerencial", row.versao))
+                publicacao = eventos.get(("relatorio_publicado", row.versao))
+                registros.append({
+                    "artefato": row.payload, "sha256": fingerprint(row.payload),
+                    "editor_id": edicao.ator_id if edicao else None,
+                    "justificativa_edicao": edicao.detalhes.get("justificativa") if edicao else None,
+                    "publicada_em": publicadas.get(row.versao),
+                    "publicada_por": publicacao.ator_id if publicacao else None,
+                })
+            return {"versoes": registros}
+
+    def listar_individuais(self):
+        with self.database.session() as session:
+            self._permitir(session)
+            tabela = VersaoIndividual
+            vigentes = (select(tabela.protocolo, func.max(tabela.versao).label("versao"))
+                        .group_by(tabela.protocolo).subquery())
+            consulta = (
+                select(tabela.protocolo, tabela.categoria, tabela.id, tabela.versao,
+                       tabela.payload["situacao"].as_string(), Solicitacao.atualizada_em)
+                .join(vigentes, (tabela.protocolo == vigentes.c.protocolo) & (tabela.versao == vigentes.c.versao))
+                .join(Solicitacao, Solicitacao.protocolo == tabela.protocolo)
+                .order_by(Solicitacao.atualizada_em.desc(), tabela.protocolo)
+            )
+            return {"itens": [
+                {"protocolo": protocolo, "categoria": categoria, "artefato_id": artefato_id,
+                 "versao": versao, "situacao": situacao, "atualizada_em": atualizada_em}
+                for protocolo, categoria, artefato_id, versao, situacao, atualizada_em in session.execute(consulta)
+            ]}
+
+    def consultar_individual(self, protocolo):
+        with self.database.session() as session:
+            self._permitir(session)
+            pedido = self._repo._solicitacao(session, protocolo)
+            versoes = session.scalars(select(VersaoIndividual.payload).where(
+                VersaoIndividual.protocolo == protocolo,
+            ).order_by(VersaoIndividual.versao)).all()
+            if not versoes:
+                raise RegistroNaoEncontrado("Protocolo ainda sem minuta")
+            anexos = session.scalars(select(Anexo.payload).where(Anexo.protocolo == protocolo)
+                                     .order_by(Anexo.recebido_em, Anexo.id)).all()
+            eventos = session.scalars(select(Evento).where(Evento.protocolo == protocolo).order_by(Evento.id))
+            pendencias, trilha = contexto_do_protocolo(eventos)
+            return {
+                "solicitacao": self._repo._solicitacao_contrato(pedido),
+                "anexos": anexos, "extracoes": self._repo.extracoes_vigentes(session, protocolo),
+                "versoes": [{"artefato": dados, "sha256": fingerprint(dados)} for dados in versoes],
+                "pendencias": pendencias, "trilha": sorted(trilha, key=lambda evento: evento["instante"]),
+            }
+
     def revisar(self, artefato_id, versao, decisao, justificativa, esperado_sha256, chave,
                 *, protocolo=None, gerencial=False):
         decisao = DecisaoRevisao(decisao)
@@ -186,10 +309,13 @@ class ServicoRevisao:
         return self._executar("revisar_gerencial" if gerencial else "revisar_individual",
                               chave, payload, efeito, gerencial)
 
-    def editar(self, artefato_id, versao, texto, esperado_sha256, chave, *, protocolo=None, gerencial=False):
+    def editar(self, artefato_id, versao, texto, esperado_sha256, chave,
+               *, protocolo=None, gerencial=False, justificativa=None):
         texto = TypeAdapter(Texto).validate_python(texto)
         payload = dict(artefato_id=artefato_id, versao=versao, protocolo=protocolo,
                        texto=texto, sha256=esperado_sha256)
+        if gerencial and justificativa is not None:
+            payload["justificativa"] = TypeAdapter(Texto).validate_python(justificativa)
 
         def efeito(session):
             row = self._versao(session, artefato_id, versao, protocolo, gerencial)
@@ -214,9 +340,12 @@ class ServicoRevisao:
                             {"artefato_id": artefato_id, "versao": novo.versao})
             session.add(classe(**dados_row))
             self._repo._checkpoint(session, "apos_nova_versao")
+            detalhes = {"artefato_id": artefato_id, "versao": novo.versao}
+            if "justificativa" in payload:
+                detalhes["justificativa"] = payload["justificativa"]
             self._repo._evento(session, "edicao_gerencial" if gerencial else "edicao_individual",
                                protocolo=protocolo, ator_id=self.ator.id,
-                               detalhes={"artefato_id": artefato_id, "versao": novo.versao})
+                               detalhes=detalhes)
             return {"artefato": novo.model_dump(mode="json"), "sha256": fingerprint(novo)}, False
 
         return self._executar("editar_gerencial" if gerencial else "editar_individual",
@@ -288,67 +417,80 @@ class ServicoProcessamento:
         self._repo = RepositorioOperacional(database)
 
     def transicionar(self, protocolo, versao_solicitacao, destino):
+        with self._repo.database.transaction() as session:
+            return self.transicionar_na_sessao(session, protocolo, versao_solicitacao, destino)
+
+    def transicionar_na_sessao(self, session, protocolo, versao_solicitacao, destino, *, anexo_novo=None):
         destino = Situacao(destino)
         versao_solicitacao = TypeAdapter(Versao).validate_python(versao_solicitacao)
-        with self._repo.database.transaction() as session:
-            pedido = self._repo._solicitacao(session, protocolo)
-            if pedido.versao != versao_solicitacao or destino not in TRANSICOES_OPERACIONAIS.get(pedido.situacao, set()):
-                raise ConflitoPersistencia("Estado anterior ou versao da solicitacao invalido")
-            anterior = pedido.situacao
-            pedido.situacao, pedido.atualizada_em = destino, agora()
-            pedido.versao += 1
-            self._repo._evento(session, "processamento_alterado", protocolo=protocolo,
-                               detalhes=detalhes_transicao(session, pedido, anterior, destino))
-            return self._repo._solicitacao_contrato(pedido)
+        pedido = self._repo._solicitacao(session, protocolo)
+        reprocessar = destino == Situacao.EM_PROCESSAMENTO and pode_reprocessar_anexo(session, pedido, anexo_novo)
+        if pedido.versao != versao_solicitacao or (
+            destino not in TRANSICOES_OPERACIONAIS.get(pedido.situacao, set()) and not reprocessar
+        ):
+            raise ConflitoPersistencia("Estado anterior ou versao da solicitacao invalido")
+        anterior = pedido.situacao
+        pedido.situacao, pedido.atualizada_em = destino, agora()
+        pedido.versao += 1
+        self._repo._evento(session, "processamento_alterado", protocolo=protocolo,
+                           detalhes=detalhes_transicao(session, pedido, anterior, destino))
+        return self._repo._solicitacao_contrato(pedido)
 
     def salvar_minuta(self, entrada):
+        with self._repo.database.transaction() as session:
+            return self.salvar_minuta_na_sessao(session, entrada)
+
+    def salvar_minuta_na_sessao(self, session, entrada):
         entrada = MinutaIndividualV1.model_validate(entrada.model_dump())
         if entrada.revisao is not None or entrada.situacao != "aguardando_revisao":
             raise ConflitoPersistencia("Worker so produz minuta pendente")
-        with self._repo.database.transaction() as session:
-            pedido = self._repo._solicitacao(session, entrada.protocolo)
-            existente = session.get(VersaoIndividual, (entrada.id, entrada.versao))
-            if existente is not None:
-                if fingerprint(existente.payload) != fingerprint(entrada):
-                    raise ConflitoPersistencia("Versao existente possui outro conteudo imutavel")
-                # Reenvio reconhece a gravacao original, mesmo apos decisao ou
-                # nova versao; nao altera o estado atual nem reaplica efeitos.
-                return MinutaIndividualV1.model_validate(existente.payload)
-            if pedido.situacao != Situacao.EM_PROCESSAMENTO:
-                raise ConflitoPersistencia("Solicitacao nao esta em processamento")
-            maximo = session.scalar(select(func.max(VersaoIndividual.versao)).where(
-                VersaoIndividual.protocolo == entrada.protocolo)) or 0
-            serie = session.scalar(select(VersaoIndividual).where(VersaoIndividual.id == entrada.id))
-            if (entrada.versao != maximo + 1 or
-                    (serie is not None and serie.protocolo != entrada.protocolo) or
-                    (entrada.categoria, entrada.ano_letivo) != (pedido.categoria, pedido.ano_letivo)):
-                raise ConflitoPersistencia("Versao, protocolo ou ciclo da minuta invalido")
-            session.add(VersaoIndividual(id=entrada.id, versao=entrada.versao,
-                                         protocolo=entrada.protocolo, categoria=entrada.categoria,
-                                         ano_letivo=entrada.ano_letivo, criada_em=entrada.criada_em,
-                                         payload=entrada.model_dump(mode="json")))
-            anterior = pedido.situacao
-            pedido.situacao, pedido.atualizada_em = Situacao.AGUARDANDO_REVISAO, agora()
-            pedido.versao += 1
-            self._repo._evento(session, "minuta_registrada", protocolo=entrada.protocolo,
-                               detalhes={"artefato_id": entrada.id, "versao": entrada.versao,
-                                         "situacao_anterior": anterior, "situacao_nova": pedido.situacao,
-                                         "categoria": pedido.categoria, "versao_solicitacao": pedido.versao})
+        pedido = self._repo._solicitacao(session, entrada.protocolo)
+        existente = session.get(VersaoIndividual, (entrada.id, entrada.versao))
+        if existente is not None:
+            if fingerprint(existente.payload) != fingerprint(entrada):
+                raise ConflitoPersistencia("Versao existente possui outro conteudo imutavel")
+            # Reenvio reconhece a gravacao original, mesmo apos decisao ou
+            # nova versao; nao altera o estado atual nem reaplica efeitos.
+            return MinutaIndividualV1.model_validate(existente.payload)
+        if pedido.situacao != Situacao.EM_PROCESSAMENTO:
+            raise ConflitoPersistencia("Solicitacao nao esta em processamento")
+        maximo = session.scalar(select(func.max(VersaoIndividual.versao)).where(
+            VersaoIndividual.protocolo == entrada.protocolo)) or 0
+        serie = session.scalar(select(VersaoIndividual).where(VersaoIndividual.id == entrada.id))
+        if (entrada.versao != maximo + 1 or
+                (serie is not None and serie.protocolo != entrada.protocolo) or
+                (entrada.categoria, entrada.ano_letivo) != (pedido.categoria, pedido.ano_letivo)):
+            raise ConflitoPersistencia("Versao, protocolo ou ciclo da minuta invalido")
+        session.add(VersaoIndividual(id=entrada.id, versao=entrada.versao,
+                                     protocolo=entrada.protocolo, categoria=entrada.categoria,
+                                     ano_letivo=entrada.ano_letivo, criada_em=entrada.criada_em,
+                                     payload=entrada.model_dump(mode="json")))
+        anterior = pedido.situacao
+        pedido.situacao, pedido.atualizada_em = Situacao.AGUARDANDO_REVISAO, agora()
+        pedido.versao += 1
+        self._repo._evento(session, "minuta_registrada", protocolo=entrada.protocolo,
+                           detalhes={"artefato_id": entrada.id, "versao": entrada.versao,
+                                     "situacao_anterior": anterior, "situacao_nova": pedido.situacao,
+                                     "categoria": pedido.categoria, "versao_solicitacao": pedido.versao})
         return entrada
 
     def salvar_relatorio(self, entrada):
+        with self._repo.database.transaction() as session:
+            return self.salvar_relatorio_na_sessao(session, entrada)
+
+    def salvar_relatorio_na_sessao(self, session, entrada):
+        """Operação interna para gravar o relatório e seu recibo na mesma transação."""
         entrada = RelatorioGerencialV1.model_validate(entrada.model_dump())
         if entrada.revisao is not None or entrada.situacao != "aguardando_revisao":
             raise ConflitoPersistencia("Worker so produz relatorio pendente")
-        with self._repo.database.transaction() as session:
-            existente = session.get(VersaoGerencial, (entrada.id, entrada.versao))
-            if existente is not None:
-                if fingerprint(existente.payload) != fingerprint(entrada):
-                    raise ConflitoPersistencia("Versao existente possui outro conteudo imutavel")
-                return RelatorioGerencialV1.model_validate(existente.payload)
-            session.add(VersaoGerencial(id=entrada.id, versao=entrada.versao,
-                                        payload=entrada.model_dump(mode="json"), criado_em=entrada.criado_em))
-            self._repo._checkpoint(session, "apos_relatorio")
-            self._repo._evento(session, "relatorio_registrado",
-                               detalhes={"artefato_id": entrada.id, "versao": entrada.versao})
+        existente = session.get(VersaoGerencial, (entrada.id, entrada.versao))
+        if existente is not None:
+            if fingerprint(existente.payload) != fingerprint(entrada):
+                raise ConflitoPersistencia("Versao existente possui outro conteudo imutavel")
+            return RelatorioGerencialV1.model_validate(existente.payload)
+        session.add(VersaoGerencial(id=entrada.id, versao=entrada.versao,
+                                    payload=entrada.model_dump(mode="json"), criado_em=entrada.criado_em))
+        self._repo._checkpoint(session, "apos_relatorio")
+        self._repo._evento(session, "relatorio_registrado",
+                           detalhes={"artefato_id": entrada.id, "versao": entrada.versao})
         return entrada
