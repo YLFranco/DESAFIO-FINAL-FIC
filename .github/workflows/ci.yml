@@ -113,6 +113,12 @@ jobs:
               assert session.get(Usuario, 'CI-PERSISTENCIA').nome == 'DADO FICTICIO - CI'
           db.close()
           PY
+      - name: Restaurar a copia isolada e conferir como usuario da API
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=$(docker image inspect --format '{{.Id}}' "eduorienta-api:$APP_COMMIT")
+          sudo /usr/bin/python3 -B scripts/ensaiar_backup_vps.py --image "$image"
       - name: Validar OCR real na imagem de runtime
         shell: bash
         run: |
