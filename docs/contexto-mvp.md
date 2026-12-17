@@ -213,7 +213,7 @@ Base principal: **F02 — Portaria nº 663/2026/GS/SEDUC/MT**, assinada em 11/08
 | RN-SED10-04 | RG e CPF do pai, da mãe ou do responsável legal | Estudante **menor de 18 anos** | O | “Não aplicável” para maior de idade |
 | RN-SED10-05 | Comprovante de endereço **atualizado** | Todo estudante | O (exigência) / P (critério de “atualizado”) | Extrair endereço e data se legíveis; **não inventar prazo de validade** |
 | RN-SED10-06 | Tipo sanguíneo e fator Rh | Todo estudante | O | Registrar só a presença; não enviar o valor ao modelo (dado de saúde) |
-| RN-SED10-07 | Carteira de vacinação atualizada ou comprovante (Lei Estadual 10.736/2018) | Todo estudante | O (exigência) / P (consequências e exceções) | Registrar só a presença; não inferir situação vacinal nem recusa |
+| RN-SED10-07 | Carteira de vacinação atualizada ou comprovante (Lei Estadual 10.736/2018, arts. 1º e 2º) | Crianças em idade escolar no ensino infantil, fundamental e médio, nos termos da lei | O no recorte legal / P para adultos e EJA | Registrar a presença do documento e encaminhar dúvidas sobre adultos, EJA e regularização à unidade escolar |
 | RN-SED10-08 | Atestado médico oftalmológico ou avaliação técnica de optometria (Lei nº 11.851, de 27/07/2022) | **Somente Ensino Fundamental** | O | “Não aplicável” no Ensino Médio (CT22 da pesquisa 06). Ver L06 sobre a lei citada pela Carta |
 | RN-SED10-09 | Documento comprobatório PAEDE | “Caso seja aplicável” | C | Pedir só se o solicitante indicar PAEDE; aceitar **qualquer um** dos documentos do art. 21 (PAEE, avaliação biopsicossocial, avaliação psicopedagógica ou laudo médico, PEI); não exigir laudo |
 | RN-SED10-10 | Documento comprobatório da guarda ou da representação legal do estudante | “Quando necessário” (art. 5º, §1º, p. 2), combinado com o art. 3º (p. 1): o estudante maior solicita a própria matrícula; o menor é representado pelo responsável legal | C | **Estudante maior solicitando em nome próprio:** “não aplicável”. **Solicitação feita em nome de estudante menor:** o item é aplicável e pede a comprovação de guarda ou representação **quando necessária**. A portaria não define o que torna a comprovação necessária: o protótipo não presume a hipótese, marca “a confirmar” e encaminha à revisão |
@@ -541,7 +541,7 @@ Data de acesso registrada: **09/12/2026**. “Pacote” indica se o original est
 |---|---|---|---|---|---|
 | F01 | Organograma da SEDUC (Decretos 2.236/2026 e 653/2023) | SEDUC-MT | Portal: ambos vigentes em 2026 | Não | Órgão e estrutura (via pesquisa 01) |
 | **F02** | **Portaria nº 663/2026/GS/SEDUC/MT** — matrícula e rematrícula 2027 | SEDUC-MT / IOMAT | Ato 11/08/2026; DO nº 29.294 de 13/08/2026 | **Sim** (`candidatas_RAG/F02_…pdf`, 10 p.) | Base principal do SED10, calendário e competências |
-| F03 | Seduc estende até 23 de outubro o período de solicitação de vagas | SEDUC-MT | Comunicado 16/10/2026 | Não | Prorrogação (C) |
+| F03 | Seduc estende até 23 de outubro o período de solicitação de vagas | SEDUC-MT | Comunicado 16/10/2026 | Recorte PDF | Prorrogação (C) |
 | F04 | Rede estadual tem vagas para 2027; Seduc orienta famílias que perderam prazo | SEDUC-MT | Notícia 27/10/2026 | **Sim** (`candidatas_RAG/F04_…pdf`, 2 p.) | Pós-prazo, documentos, 0800 |
 | F05 | Matrícula Web | SEDUC-MT | Dinâmica, interface 2027 | Não | Canal oficial |
 | F06 | Portaria nº 755/2025/GS/SEDUC/MT — ano letivo 2026 | SEDUC-MT | 15/09/2025; **revogada** pelo art. 55 de F02 | **Sim** (`historico/F06_…pdf`) | Somente histórico e teste de exclusão |

@@ -16,9 +16,9 @@ from scripts.validar_acervo import ZIP_SHA
 RAIZ = Path(__file__).resolve().parents[1]
 ACERVO = RAIZ / "acervo"
 ZIP = Path(os.environ.get("IA02_ZIP", RAIZ.parent / "materiais" /
-                          "Pesquisa sobre o Orgão-20261212T190153Z-1-001.zip"))
+                          "Acervo_SED10_2027_com_F03.zip"))
 RESULTADOS = os.environ.get("IA02_RESULTADOS")
-FONTES = {"F02": 10, "F04": 2, "F06": 4, "F07": 55, "F10": 4, "F11": 7}
+FONTES = {"F02": 10, "F03": 1, "F04": 2, "F06": 4, "F07": 55, "F10": 4, "F11": 7}
 
 
 def gerar_inspecao(pacote, execucao, fontes=FONTES):
