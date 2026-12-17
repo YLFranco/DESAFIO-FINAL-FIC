@@ -10,11 +10,18 @@ from pydantic import TypeAdapter
 from sqlalchemy import delete, select
 
 from app.contracts.v1.base import Identificador
-from app.contracts.v1.enums import Perfil
-from app.persistence.models import CredencialUsuario, LimiteLogin, PapelUsuario, SessaoAutenticada, Usuario, utc_now
+from app.contracts.v1.enums import Perfil, Vinculo
+from app.persistence.models import (
+    CredencialUsuario, Evento, LimiteLogin, PapelUsuario, SessaoAutenticada, Usuario, VinculoUsuario, utc_now,
+)
+from app.persistence.repository import ConflitoPersistencia
 
 RODADAS = 600_000
 IDENTIFICADOR = TypeAdapter(Identificador)
+PERFIL_QUE_CADASTRA = {
+    Perfil.CIDADAO: Perfil.GESTOR,
+    Perfil.REVISOR_INDIVIDUAL: Perfil.REVISOR_INDIVIDUAL,
+}
 
 
 @dataclass(frozen=True)
@@ -61,6 +68,13 @@ def _actor(session, usuario_id):
     return Actor(usuario.id, usuario.nome, perfis)
 
 
+def _criar_conta(session, usuario_id, nome, perfis, senha_hash):
+    session.add(Usuario(id=usuario_id, nome=nome))
+    session.flush()
+    session.add_all(PapelUsuario(usuario_id=usuario_id, perfil=perfil) for perfil in perfis)
+    session.add(CredencialUsuario(usuario_id=usuario_id, senha_hash=senha_hash))
+
+
 def provisionar(database, usuario_id, nome, perfis, senha):
     """Administracao local confiavel, sem rota publica de cadastro/elevacao."""
     usuario_id = IDENTIFICADOR.validate_python(usuario_id)
@@ -71,10 +85,9 @@ def provisionar(database, usuario_id, nome, perfis, senha):
     with database.transaction() as session:
         usuario = session.get(Usuario, usuario_id)
         if usuario is None:
-            usuario = Usuario(id=usuario_id, nome=nome.strip())
-            session.add(usuario)
-            session.flush()
-        elif usuario.nome != nome.strip() or not usuario.ativo:
+            _criar_conta(session, usuario_id, nome.strip(), perfis, senha_hash)
+            return
+        if usuario.nome != nome.strip() or not usuario.ativo:
             raise ValueError("Cadastro existente exige revisao explicita.")
         existentes = frozenset(session.scalars(select(PapelUsuario.perfil).where(PapelUsuario.usuario_id == usuario_id)))
         if existentes and existentes != perfis:
@@ -88,6 +101,36 @@ def provisionar(database, usuario_id, nome, perfis, senha):
             credencial.senha_hash = senha_hash
             credencial.atualizada_em = utc_now()
         session.execute(delete(SessaoAutenticada).where(SessaoAutenticada.usuario_id == usuario_id))
+
+
+def autorizar_cadastro(operador: Actor, perfil: Perfil) -> None:
+    if PERFIL_QUE_CADASTRA.get(perfil) not in operador.perfis:
+        raise AcessoRecusado("Seu perfil nao pode cadastrar este tipo de conta.", 403)
+
+
+def cadastrar_usuario(database, token, usuario_id, nome, perfil, senha, *, estudante_maior_verificado=False):
+    """Cria uma conta pelo perfil autorizado e audita o cadastro na mesma transação."""
+    if estudante_maior_verificado and perfil != Perfil.CIDADAO:
+        raise AcessoRecusado("O vinculo de estudante maior exige perfil cidadao.", 422)
+    senha_hash = derivar_senha(senha)
+    perfis = frozenset({perfil})
+    with database.transaction() as session:
+        operador = autenticar_em_sessao(session, token)
+        autorizar_cadastro(operador, perfil)
+        if session.get(Usuario, usuario_id) is not None:
+            raise ConflitoPersistencia("Identificador ja cadastrado")
+        _criar_conta(session, usuario_id, nome, perfis, senha_hash)
+        if estudante_maior_verificado:
+            session.add(VinculoUsuario(
+                titular_id=usuario_id, solicitante_id=usuario_id, vinculo=Vinculo.ESTUDANTE_MAIOR,
+                verificado=True,
+            ))
+        session.add(Evento(
+            tipo="usuario_cadastrado", ator_id=operador.id,
+            detalhes={"usuario_id": usuario_id, "perfil": perfil.value,
+                      "estudante_maior_verificado": estudante_maior_verificado},
+        ))
+    return Actor(usuario_id, nome, perfis)
 
 
 def entrar(database, usuario_id, senha, origem, *, agora=utc_now, duracao=timedelta(hours=8)):

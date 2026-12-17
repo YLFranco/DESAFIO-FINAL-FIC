@@ -1,16 +1,17 @@
 """Rotas operacionais da API06, sem confiar em identidades da interface."""
 
 from functools import partial
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
 from app.contracts.v1.acompanhamento import ProtocoloCidadao
 from app.contracts.v1.enums import FormatoEntrada, Perfil
-from app.contracts.v1.base import Identificador
+from app.contracts.v1.base import Identificador, ModeloEstrito, Texto
 from app.persistence.models import Anexo
 from app.persistence.repository import RepositorioOperacional
 from . import auth
@@ -34,6 +35,14 @@ class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
     usuario_id: str = Field(min_length=1, max_length=128)
     senha: SecretStr
+
+
+class CadastroUsuario(ModeloEstrito):
+    usuario_id: Identificador
+    nome: Texto
+    perfil: Literal[Perfil.CIDADAO, Perfil.REVISOR_INDIVIDUAL]
+    senha: SecretStr = Field(min_length=12, max_length=1024)
+    estudante_maior_verificado: StrictBool = False
 
 
 async def ler_corpo(request, limite):
@@ -83,6 +92,21 @@ def minha_identidade(response: Response, pessoa=Depends(actor)):
 def logout(request: Request, pessoa=Depends(actor), db=Depends(database)):
     auth.sair(db, token(request))
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/usuarios", status_code=201, openapi_extra={"requestBody": {"required": True, "content": {
+    "application/json": {"schema": CadastroUsuario.model_json_schema()}}}})
+async def cadastrar_usuario(request: Request, response: Response, pessoa=Depends(actor), db=Depends(database)):
+    if not pessoa.perfis.intersection(auth.PERFIL_QUE_CADASTRA.values()):
+        raise recusar(403, "Seu perfil nao pode cadastrar usuarios.")
+    entrada = await ler_json(request, CadastroUsuario)
+    auth.autorizar_cadastro(pessoa, entrada.perfil)
+    nova_conta = await run_in_threadpool(
+        auth.cadastrar_usuario, db, token(request), entrada.usuario_id, entrada.nome, entrada.perfil,
+        entrada.senha.get_secret_value(), estudante_maior_verificado=entrada.estudante_maior_verificado,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return identidade(nova_conta)
 
 
 @router.post("/solicitacoes", response_model=SolicitacaoV1, openapi_extra={"requestBody": {
