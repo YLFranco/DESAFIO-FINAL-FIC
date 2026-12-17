@@ -47,7 +47,7 @@ def configuracao() -> UISettings | None:
         return None
 
 
-def mostrar_estado_api(config: UISettings, detalhado: bool = False) -> None:
+def mostrar_estado_api(config: UISettings) -> None:
     estado, falha = consultar_api(config.api_url, config.api_timeout)
     if falha:
         st.error(falha, icon=":material/cloud_off:")
@@ -59,14 +59,6 @@ def mostrar_estado_api(config: UISettings, detalhado: bool = False) -> None:
         )
     else:
         st.success(f"API disponível · contratos {estado.versao_contratos}", icon=":material/cloud_done:")
-    if detalhado and estado:
-        st.markdown(
-            f"- Serviço: {estado.servico}\n- Ambiente: {estado.ambiente}\n"
-            f"- Versão da API: {estado.versao_api}\n- Commit: `{estado.commit[:12]}`"
-        )
-    if st.button("Verificar conexão novamente", icon=":material/refresh:"):
-        consultar_api.clear()
-        st.rerun()
 
 
 def enviar_login(config: UISettings) -> None:
@@ -186,11 +178,6 @@ def pagina_sem_area() -> None:
     st.write(f"O perfil {usuario.rotulo_perfil} ainda não possui telas na interface. Use Sair para trocar de conta.")
 
 
-def pagina_conexao() -> None:
-    st.title("Conexão com a API")
-    mostrar_estado_api(st.session_state["_config"], detalhado=True)
-
-
 # Area -> paginas (chave, titulo, funcao, icone); a primeira e a pagina inicial.
 PAGINAS_AREA = {
     "cidadao": [
@@ -257,10 +244,7 @@ def main() -> None:
         definicoes = PAGINAS_AREA.get(usuario.area, [("inicio", "Início", pagina_sem_area, ":material/person:")])
         for indice, (chave, titulo, funcao, icone) in enumerate(definicoes):
             PAGINAS[chave] = st.Page(funcao, title=titulo, icon=icone, default=indice == 0)
-        paginas = {
-            "Atendimento": list(PAGINAS.values()),
-            "Sistema": [st.Page(pagina_conexao, title="Conexão com a API", icon=":material/lan:")],
-        }
+        paginas = {"Atendimento": list(PAGINAS.values())}
     pagina = st.navigation(paginas)
     topo.markdown(cabecalho(pagina.title), unsafe_allow_html=True)
     pagina.run()
