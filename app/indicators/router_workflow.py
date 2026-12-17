@@ -101,8 +101,8 @@ def build_minuta_workflow_router():
 
         def registrar_referencia(session):
             pessoa = gestor(session)
-            conferir_chave_minuta(session, pessoa.id, payload)
-            retrato = conferir_versao(session, pessoa, comando)
+            tem_recibo = conferir_chave_minuta(session, pessoa.id, payload)
+            retrato = None if tem_recibo else conferir_versao(session, pessoa, comando)
             registro = RegistroMinuta(execucao_id=uuid4(), sessao=sessao, comando=comando, retrato=retrato)
             return registro.model_dump(mode="json"), False
 

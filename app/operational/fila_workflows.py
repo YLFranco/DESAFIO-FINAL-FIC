@@ -71,8 +71,8 @@ def _registros_da_minuta(titular_id, chave):
     ).order_by(Idempotencia.id)
 
 
-def conferir_chave_minuta(session, titular_id, comando):
-    """Confere a mesma operação mesmo quando a sessão do gestor muda."""
+def conferir_chave_minuta(session, titular_id, comando) -> bool:
+    """Confere a entrada e indica se a geração já tem recibo para esta chave."""
     dados = comando.copy()
     chave = dados.pop("chave_idempotencia")
     registro = session.scalar(select(Idempotencia).where(
@@ -80,11 +80,13 @@ def conferir_chave_minuta(session, titular_id, comando):
         Idempotencia.titular_id == titular_id,
         Idempotencia.chave == chave,
     ))
-    if registro is None:
+    tem_recibo = registro is not None
+    if not tem_recibo:
         registro = session.scalar(_registros_da_minuta(titular_id, chave).limit(1))
         dados = comando
     if registro is not None and registro.payload_sha256 != sha256(canonico(dados).encode()).hexdigest():
         raise ConflitoPersistencia("Chave de reenvio ja usada com outro conteudo")
+    return tem_recibo
 
 
 def execucoes_da_minuta(session, relatorio_id, versao) -> tuple[str, ...]:

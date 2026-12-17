@@ -1,5 +1,6 @@
 """API08 com IA07–09 e UI02. A execução explícita exige a composição das jornadas."""
 
+from datetime import datetime
 from functools import partial
 import json
 import os
@@ -285,6 +286,44 @@ class AceiteAPI08(suporte.AmbienteWorkflows, unittest.TestCase):
         self.assertEqual(minuta["id"], self.andamento(terceira)["minuta"]["id"])
         self.assertEqual([], self.pendentes())
         self.assertEqual((1, 0), self.contar(VersaoGerencial, EntregaGerencial))
+
+    def test_reenvio_apos_novo_login_recupera_recibo_quando_os_indicadores_mudam(self):
+        comando, indicadores = self.comando_minuta()
+        status, primeira = self.api(suporte.MINUTA, comando, ator="G")
+        self.assertEqual(202, status)
+        evento, = self.pendentes()
+        minuta = self.executar(evento)["minuta"]
+        self.conferir_revisao_gerencial(minuta, indicadores)
+
+        sem_recibo = {**comando, "chave_idempotencia": "QA-PREVIA-SEM-RECIBO"}
+        self.assertEqual(202, self.api(suporte.MINUTA, sem_recibo, ator="G")[0])
+        # Simula a importação de um pedido histórico dentro do mesmo recorte.
+        with patch("app.persistence.repository.agora", return_value=datetime.fromisoformat("2026-12-12T12:00:00-04:00")):
+            self.solicitar("QA-PEDIDO-HISTORICO")
+        atualizado, _ = self.comando_minuta()
+        self.assertEqual(comando["recorte"], atualizado["recorte"])
+        self.assertNotEqual(comando["versao_dados"], atualizado["versao_dados"])
+
+        anterior = self.tokens["G"]
+        with urlopen(Request(self.base + "/api/v1/auth/logout", method="POST",
+                             headers={"Authorization": "Bearer " + anterior}), timeout=10) as resposta:
+            self.assertEqual(204, resposta.status)
+        status, login = self.api("/auth/login", {"usuario_id": "G", "senha": suporte.SENHA_FICTICIA})
+        self.assertEqual(200, status)
+        self.tokens["G"] = login["access_token"]
+        self.assertNotEqual(anterior, self.tokens["G"])
+
+        self.assertEqual(409, self.api(suporte.MINUTA, atualizado, ator="G")[0])
+        self.assertEqual(409, self.api(suporte.MINUTA, sem_recibo, ator="G")[0])
+        status, nova = self.api(suporte.MINUTA, comando, ator="G")
+        self.assertEqual(202, status)
+        self.assertNotEqual(primeira, nova)
+        self.assertEqual((202, nova), self.api(suporte.MINUTA, comando, ator="G"))
+        andamento = self.andamento(nova)
+        self.assertEqual("aguardando_revisao", andamento["estado"])
+        self.assertEqual(minuta, andamento["minuta"])
+        self.assertNotIn(nova["execucao_id"], {ref["execucao_id"] for ref in self.pendentes()})
+        self.conferir_revisao_gerencial(minuta, indicadores)
 
     def test_auditoria_preserva_gestor_com_id_operacional_fora_do_formato_tecnico(self):
         ator = "Gestor fictício legado"
