@@ -230,19 +230,21 @@ def editar(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
     st.rerun()
 
 
-def decidir(fila, usuario, item: rv.ItemRevisao, minuta) -> None:
+def decidir(fila, usuario, item: rv.ItemRevisao, minuta, *, operacional: bool) -> None:
     st.markdown("#### Registrar decisão")
+    opcoes = rv.DECISOES_API if operacional else tuple(rv.SITUACAO_POR_DECISAO)
     with st.form(chave(item.protocolo, f"decisao_v{minuta.versao}")):
         st.markdown(f"Versão examinada: **{minuta.versao}** ({regras.texto_seguro(minuta.id)})")
-        decisao = st.radio("Decisão", list(rv.SITUACAO_POR_DECISAO), format_func=rv.ROTULO_ACAO.get,
-                           index=None, key=chave(item.protocolo, "decisao"), horizontal=True)
+        decisao = st.radio("Decisão", opcoes, format_func=rv.ROTULO_ACAO.get,
+                           index=None, key=chave(item.protocolo, "decisao"), horizontal=True,
+                           help="Solicitar complemento abre uma pendência para o cidadão enviar documentos." if operacional else None)
         justificativa = st.text_area("Justificativa", key=chave(item.protocolo, "justificativa"),
                                      help="Obrigatória. Fica registrada com a versão, a data e o revisor.")
         enviado = st.form_submit_button("Registrar decisão", type="primary", icon=":material/gavel:")
     if not enviado:
         return
     if decisao is None:
-        st.error("Escolha aprovar, reprovar ou pedir correção.", icon=":material/error:")
+        st.error("Selecione uma decisão.", icon=":material/error:")
         return
     try:
         depois_item = fila.decidir(item.protocolo, minuta.versao, decisao, justificativa, usuario)
@@ -396,7 +398,7 @@ def pagina_fila_revisao() -> None:
         mostrar_minuta(item, minuta)
 
     editar(fila, usuario, item, minuta)
-    decidir(fila, usuario, item, minuta)
+    decidir(fila, usuario, item, minuta, operacional=operacional)
     mostrar_projecao(item, simulado=not operacional)
     if operacional:
         mostrar_entrega(fila, usuario, item, minuta)
