@@ -1,7 +1,7 @@
 ﻿caso;rf;entradas;referencia_gabarito;saida_esperada;versao_gabarito;versao_aplicacao;resultado_observado;resultado_teste;evidencia;data_execucao
 QA-C01;RF01/RF02/RF03;QA-ATOR-A, QA-ENT-01;QA-EXP-01;Criar protocolo com titular e data. Extrair serviço, ano e estudante do texto com origem.;0.1;;;Não executado;;
 QA-C02;RF02/RF03;QA-ENT-02;QA-EXP-02;Aceitar WAV. Identificar matrícula e 2027 na fala. Manter estudante ausente e referenciar o trecho.;0.1;;;Não executado;;
-QA-C02-COMP;RF02/RF03;QA-ENT-12;QA-EXP-12;Execução complementar à QA-C02, após aprovação do material pela QA01. No mesmo resultado, identificar matrícula e 2027, manter estudante ausente e referenciar o anexo e o intervalo da fala.;0.1;;;Não executado;;
+QA-C02-COMP;RF02/RF03;QA-ENT-12;QA-EXP-12;Execução complementar à QA-C02, após aprovação do material pela QA01. No mesmo resultado, identificar matrícula e 2027, manter estudante ausente e referenciar o anexo e o intervalo da fala.;0.1;18b32d7d7daee81062bef61eef5339fa09eff260;Matrícula e 2027 no mesmo segmento de 0 a 7,92 s. Origem no WAV autorizado, campos a confirmar e estudante ausente.;Aprovado;evidencias/IA03/transcricao-real-qa-ent-12.json;2026-12-17
 QA-C03;RF02/RF03;QA-ENT-03;QA-EXP-03;Extrair texto e tabela do PDF textual com localizador de página.;0.1;;;Não executado;;
 QA-C04;RF02/RF03;QA-ENT-04;QA-EXP-04;Aplicar OCR e extrair campos legíveis com referência à página e preservação do original.;0.1;;;Não executado;;
 QA-C05;RF02/RF03;QA-ENT-05;QA-EXP-05;Extrair texto e tabela do DOCX com vínculo ao parágrafo ou linha de origem.;0.1;;;Não executado;;
