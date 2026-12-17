@@ -22,6 +22,8 @@ jobs:
       EDUORIENTA_APP_ENV: homologacao
       PYTHONDONTWRITEBYTECODE: '1'
       PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      EDUORIENTA_EXIGIR_OCR: '1'
+      OMP_THREAD_LIMIT: '1'
     steps:
       - name: Obter codigo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -31,6 +33,12 @@ jobs:
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12'
+      - name: Instalar OCR em portugues
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por
+          tesseract --version
+          tesseract --list-langs
       - name: Instalar dependencias
         run: python -m pip install -r requirements-ui.txt
       - name: Conferir dependencias
@@ -99,6 +107,20 @@ jobs:
               assert session.get(Usuario, 'CI-PERSISTENCIA').nome == 'DADO FICTICIO - CI'
           db.close()
           PY
+      - name: Restaurar a copia isolada e conferir como usuario da API
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=$(docker image inspect --format '{{.Id}}' "eduorienta-api:$APP_COMMIT")
+          sudo /usr/bin/python3 -B scripts/ensaiar_backup_vps.py --image "$image"
+      - name: Validar OCR real na imagem de runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose --project-name eduorienta-homologacao -f deploy/compose.yml run --rm --no-deps -T \
+            --volume "$GITHUB_WORKSPACE/tests:/app/tests:ro" \
+            --env EDUORIENTA_EXIGIR_OCR=1 --env OMP_THREAD_LIMIT=1 \
+            api python -m unittest -v tests.test_extracao_pdf.TestOCRReal
       - name: Encerrar simulacao
         if: always()
         run: docker compose --project-name eduorienta-homologacao -f deploy/compose.yml down

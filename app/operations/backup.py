@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import sys
 from time import monotonic
 from uuid import UUID
 
@@ -162,7 +163,16 @@ def _snapshot_database(source, destination):
 
     # API de backup inclui paginas confirmadas do WAL, sem copiar arquivos vivos.
     with closing(_readonly(source)) as incoming, closing(sqlite3.connect(destination)) as outgoing:
-        incoming.backup(outgoing, pages=256, progress=progress, sleep=0.01)
+        # Fixar a leitura no WAL antes de iniciar as etapas. Sem uma transacao
+        # de leitura, cada commit concorrente pode reiniciar a copia na pagina 1.
+        if incoming.execute("PRAGMA journal_mode").fetchone() == ("wal",):
+            incoming.execute("BEGIN")
+            incoming.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+        try:
+            incoming.backup(outgoing, pages=256, progress=progress, sleep=0.01)
+        finally:
+            if incoming.in_transaction:
+                incoming.rollback()
         # O snapshot e um arquivo autocontido; nao transportar WAL/SHM laterais.
         if outgoing.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
             raise BackupError("Nao foi possivel consolidar o snapshot SQLite")
@@ -313,9 +323,23 @@ def create_backup(database, private_root, destination, *, allowed_root, commit="
         raise BackupError("Backup nao concluido; destino incompleto nao deve ser utilizado") from error
 
 
-def restore_backup(bundle, destination, *, allowed_root):
+def _prepare_api(destination, attachments):
+    """Somente os objetos recem-criados da copia. Raiz e comprovante ficam privados de root."""
+    private = destination / "private"
+    paths = [destination / DATABASE_FILE, *(destination / item["caminho"] for item in attachments),
+             private / "anexos", private]
+    for path in paths:
+        _safe_path(path)
+        if path.is_file() and path.stat().st_nlink != 1:
+            raise BackupError("Arquivo recuperado possui mais de um vinculo")
+        os.chown(path, 10001, 10001, follow_symlinks=False)
+
+
+def restore_backup(bundle, destination, *, allowed_root, prepare_api=False):
     """Restaura fora do ambiente ativo e invalida todas as sessoes da copia API06."""
     try:
+        if prepare_api and (not sys.platform.startswith("linux") or os.geteuid() != 0):
+            raise BackupError("Preparo da copia para a API exige root no host Linux")
         bundle = _safe_path(bundle)
         document = verify_backup(bundle)
         protected = [bundle, *(_safe_path(value) for value in document["origem"].values())]
@@ -346,6 +370,9 @@ def restore_backup(bundle, destination, *, allowed_root):
             banco_origem=document["banco"], banco=dict(caminho=DATABASE_FILE, **_digest(restored)),
             anexos=document["anexos"], manifesto_origem_sha256=_digest(bundle / MANIFEST_FILE)["sha256"],
         )
+        if prepare_api:
+            _prepare_api(destination, result["anexos"])
+            result["uid_api"] = 10001
         _write_json(destination / "restauracao.json", result)
         return result
     except BackupError:

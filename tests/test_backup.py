@@ -156,6 +156,72 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(names[0], names[1])
             self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
+    def test_wal_varias_etapas_nao_reinicia_com_commits_entre_paginas(self):
+        # O callback do SQLite abre uma janela deterministica entre blocos reais.
+        # A segunda conexao confirma gravacoes mesmo enquanto ha paginas pendentes.
+        progressos = []
+        with closing(sqlite3.connect(self.database, timeout=1)) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            page = writer.execute("PRAGMA page_size").fetchone()[0]
+            with writer:
+                writer.execute("CREATE TABLE teste_wal (lote INTEGER, conteudo BLOB)")
+                writer.execute("INSERT INTO teste_wal VALUES (0, zeroblob(?))", (page * 1024,))
+
+            class Interleaved(sqlite3.Connection):
+                def backup(inner, destination, *, progress, **options):
+                    def on_step(status, remaining, total):
+                        progress(status, remaining, total)
+                        progressos.append((remaining, total))
+                        if remaining and len(progressos) <= 4:
+                            with writer:
+                                writer.execute("UPDATE teste_wal SET lote=?", (len(progressos),))
+                    return super().backup(destination, progress=on_step, **options)
+
+            real = backup._readonly
+
+            def reader(path):
+                if path == self.database.resolve():
+                    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, factory=Interleaved)
+                return real(path)
+
+            with patch.object(backup, "_readonly", side_effect=reader):
+                self.create()
+            self.assertEqual(writer.execute("SELECT lote FROM teste_wal").fetchone()[0], 4)
+        self.assertGreaterEqual(len(progressos), 5)
+        self.assertEqual(progressos[-1][0], 0)
+        self.assertTrue(all(a[0] > b[0] for a, b in zip(progressos, progressos[1:])))
+        self.restore()
+        with closing(sqlite3.connect(self.destination / backup.DATABASE_FILE)) as restored:
+            self.assertEqual(restored.execute("SELECT lote FROM teste_wal").fetchone(), (0,))
+            self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+    def test_prazo_expirado_exige_destino_novo_e_preserva_origem(self):
+        with patch.object(backup, "monotonic", side_effect=[0, 61]):
+            with self.assertRaisesRegex(backup.BackupError, "60 segundos"):
+                self.create()
+        self.assertFalse((self.package / backup.MANIFEST_FILE).exists())
+        with self.assertRaises(backup.BackupError):
+            self.create()
+        self.assertEqual(self.create(self.storage / "nova-tentativa")["anexos"][0]["id"], self.attachment.id)
+
+    def test_preparo_do_uid_nao_modifica_o_pacote_nem_permite_usuario_comum(self):
+        self.create()
+        with patch.object(backup.sys, "platform", "linux"), patch.object(backup.os, "geteuid", return_value=10001, create=True):
+            with self.assertRaisesRegex(backup.BackupError, "root"):
+                backup.restore_backup(self.package, self.destination, allowed_root=self.recoveries, prepare_api=True)
+        self.assertFalse(self.destination.exists())
+        with patch.object(backup.sys, "platform", "linux"), patch.object(backup.os, "geteuid", return_value=0, create=True), \
+                patch.object(backup.os, "chown", create=True) as chown:
+            result = backup.restore_backup(self.package, self.destination, allowed_root=self.recoveries, prepare_api=True)
+        self.assertEqual(result["uid_api"], 10001)
+        expected = {self.destination / backup.DATABASE_FILE, self.destination / "private",
+                    self.destination / "private/anexos", self.destination / result["anexos"][0]["caminho"]}
+        self.assertEqual({call.args[0] for call in chown.call_args_list}, {p.resolve() for p in expected})
+        for call in chown.call_args_list:
+            self.assertEqual(call.args[1:], (10001, 10001))
+            self.assertFalse(call.kwargs["follow_symlinks"])
+        backup.verify_backup(self.package)
+
     def test_restauracao_invalida_sessoes_na_copia_e_atualiza_hash_final(self):
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(

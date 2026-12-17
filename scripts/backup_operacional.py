@@ -26,6 +26,8 @@ def main(argv=None):
     restore.add_argument("--backup", type=Path, required=True)
     restore.add_argument("--destinos-root", type=Path, required=True)
     restore.add_argument("--destino", type=Path, required=True)
+    restore.add_argument("--preparar-api", action="store_true",
+                         help="Linux/root: permite ao UID 10001 ler banco e anexos da nova copia")
     args = parser.parse_args(argv)
     try:
         if args.command == "criar":
@@ -34,7 +36,8 @@ def main(argv=None):
         elif args.command == "verificar":
             result = verify_backup(args.backup)
         else:
-            result = restore_backup(args.backup, args.destino, allowed_root=args.destinos_root)
+            result = restore_backup(args.backup, args.destino, allowed_root=args.destinos_root,
+                                    prepare_api=args.preparar_api)
         # Nao imprime nomes de pessoas, protocolos, caminhos internos ou conteudo dos dados.
         print(json.dumps(dict(
             resultado="verificado" if args.command == "verificar" else "concluido",

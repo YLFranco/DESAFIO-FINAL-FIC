@@ -13,6 +13,12 @@ dependencies = [
   "uvicorn==0.56.0",
   "python-dotenv==1.2.4",
   "SQLAlchemy==2.0.59",
+  "tzdata==2026.6",
+  "openpyxl==3.1.5",
+  "pdfplumber==0.11.10",
+  "Pillow==13.0.0",
+  "pypdfium2==5.13.0",
+  "pytesseract==0.3.13",
 ]
 
 [tool.setuptools.packages.find]
