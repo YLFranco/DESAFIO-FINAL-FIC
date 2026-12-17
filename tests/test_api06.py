@@ -159,6 +159,24 @@ class AuthTests(unittest.TestCase):
             auth.entrar(self.db, self.a.id, SENHA_TESTE, "origem")
         self.assertEqual(erro.exception.status, 429)
 
+    def test_autocadastro_limita_origem_e_total_sem_bloquear_login(self):
+        instante = utc_now()
+        with patch.object(auth, "CADASTROS_POR_ORIGEM", 1), patch.object(auth, "CADASTROS_TOTAIS", 2):
+            auth.cadastrar_cidadao(self.db, "QA-CID-A", "Cidadão A", SENHA_TESTE, "origem-a", agora=lambda: instante)
+            with self.assertRaises(auth.AcessoRecusado) as erro:
+                auth.cadastrar_cidadao(self.db, "QA-CID-B", "Cidadão B", SENHA_TESTE, "origem-a", agora=lambda: instante)
+            self.assertEqual(erro.exception.status, 429)
+            self.assertTrue(auth.entrar(self.db, "QA-CID-A", SENHA_TESTE, "origem-a", agora=lambda: instante)[0])
+            auth.cadastrar_cidadao(self.db, "QA-CID-B", "Cidadão B", SENHA_TESTE, "origem-b", agora=lambda: instante)
+            with self.assertRaises(auth.AcessoRecusado) as erro:
+                auth.cadastrar_cidadao(self.db, "QA-CID-C", "Cidadão C", SENHA_TESTE, "origem-c", agora=lambda: instante)
+            self.assertEqual(erro.exception.status, 429)
+            recuperada = auth.cadastrar_cidadao(
+                self.db, "QA-CID-C", "Cidadão C", SENHA_TESTE, "origem-a",
+                agora=lambda: instante + auth.JANELA_CADASTRO,
+            )
+            self.assertEqual(recuperada.id, "QA-CID-C")
+
 
 class ArquivosTests(unittest.TestCase):
     def setUp(self):
@@ -475,6 +493,37 @@ class Api06HTTPTests(unittest.TestCase):
         status, corpo, _ = self.chamada("/auth/login", dados={"usuario_id": identificador, "senha": SENHA_TESTE})
         self.assertEqual(status, 200, corpo)
         return json.loads(corpo)["access_token"]
+
+    def test_cidadao_cria_conta_sem_sessao_e_sem_reivindicar_vinculo(self):
+        rota = "/auth/cadastro-cidadao"
+        identificador = "QA-AUTOCADASTRO-HTTP"
+        dados = {"usuario_id": identificador, "nome": "Cidadão fictício", "senha": SENHA_TESTE}
+        self.assertEqual(self.chamada(rota, dados=dict(dados, perfil="gestor"))[0], 422)
+        self.assertEqual(self.chamada(rota, dados=dict(dados, estudante_maior_verificado=True))[0], 422)
+        self.assertEqual(self.chamada(rota, dados=dict(dados, usuario_id="QA-ATOR-G"))[0], 409)
+        status, corpo, cabecalhos = self.chamada(rota, dados=dados)
+        self.assertEqual(status, 201, corpo)
+        self.assertEqual(cabecalhos["Cache-Control"], "no-store")
+        self.assertEqual(json.loads(corpo), {"id": identificador, "nome": dados["nome"], "perfis": ["cidadao"]})
+        self.assertEqual(self.chamada(rota, dados=dict(dados, senha=SENHA_TESTE + "-outra"))[0], 409)
+        sessao = self.login(identificador)
+        self.assertEqual(json.loads(self.chamada("/solicitacoes", token=sessao)[1]), [])
+        self.assertEqual(self.chamada(f"/solicitacoes/{self.protocolo}", token=sessao)[0], 404)
+        self.assertEqual(self.chamada(
+            "/solicitacoes", token=sessao, dados={
+                "titular_id": identificador, "solicitante_id": identificador, "vinculo": "estudante_maior",
+                "categoria": "SED04", "ano_letivo": None, "mensagem": "Pedido fictício",
+                "chave_idempotencia": str(uuid4()),
+            },
+        )[0], 404)
+        with self.db.session() as session:
+            evento, = session.scalars(select(Evento).where(
+                Evento.tipo == "usuario_cadastrado", Evento.detalhes["usuario_id"].as_string() == identificador,
+            ))
+            self.assertEqual((evento.ator_id, evento.detalhes), (
+                identificador, {"usuario_id": identificador, "perfil": "cidadao", "origem": "autocadastro"},
+            ))
+            self.assertIsNone(session.get(VinculoUsuario, (identificador, identificador, Vinculo.ESTUDANTE_MAIOR)))
 
     def test_gestor_cadastra_cidadao_com_vinculo_proprio_e_auditoria(self):
         gestor = self.login("QA-ATOR-G")

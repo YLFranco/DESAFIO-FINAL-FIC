@@ -348,6 +348,7 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertIn(f"API disponível · contratos {CONTRACT_VERSION}", " ".join(item.value for item in app.success))
         self.assertEqual([botao.label for botao in app.button], ["Entrar"])
+        self.assertIn("Criar conta de cidadão", [link.proto.label for link in app.get("page_link")])
 
     def login(self, app, identificador, senha=None):
         app.text_input(key="_login_usuario").input(identificador)
@@ -421,6 +422,31 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
                     self.assertEqual(cliente.obter_lista_json(
                         "/api/v1/solicitacoes?como_cidadao=true", token=sessao.token,
                     ), [])
+
+    def test_formulario_publico_cria_conta_e_permite_login_cidadao(self):
+        from streamlit.testing.v1 import AppTest
+
+        def roteiro_cadastro():
+            from ui.tela_usuarios import formulario_criar_conta_cidadao
+
+            formulario_criar_conta_cidadao()
+
+        identificador = "QA-AUTOCADASTRO-UI"
+        app = AppTest.from_function(roteiro_cadastro, default_timeout=20)
+        app.session_state["_config"] = UISettings(api_url=self.base)
+        app.run()
+        campos = {campo.label: campo for campo in app.text_input}
+        campos["Usuário de acesso"].input(identificador)
+        campos["Nome de exibição"].input("Cidadão fictício do autocadastro")
+        campos["Senha"].input(self.senha_fixture)
+        campos["Repita a senha"].input(self.senha_fixture)
+        next(botao for botao in app.button if botao.label == "Criar conta").click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("Conta criada" in aviso.value for aviso in app.success))
+        self.assertNotIn(CHAVE_SESSAO_API, app.session_state)
+        app = self.login(self.iniciar(), identificador)
+        self.assertEqual(app.title[0].value, "Área do cidadão")
+        self.assertEqual(app.session_state[CHAVE_USUARIO].perfis, (Perfil.CIDADAO,))
 
     def test_logout_revoga_apenas_a_sessao_da_aba(self):
         a = self.login(self.iniciar(), "QA-ATOR-A")
