@@ -35,8 +35,12 @@ jobs:
           python-version: '3.12'
       - name: Instalar OCR em portugues
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por
+          # O OCR usa apenas os pacotes do Ubuntu. Fontes de terceiros do runner podem estar indisponiveis.
+          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$ubuntu"
+          opcoes=(-o "Dir::Etc::sourcelist=$ubuntu" -o "Dir::Etc::sourceparts=-" -o "Acquire::Retries=3")
+          sudo apt-get "${opcoes[@]}" update
+          sudo apt-get "${opcoes[@]}" install -y --no-install-recommends tesseract-ocr tesseract-ocr-por
           tesseract --version
           tesseract --list-langs
       - name: Instalar dependencias
