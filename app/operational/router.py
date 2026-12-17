@@ -18,14 +18,15 @@ from .andamento import anexos_do_protocolo, consultar_andamento, projetar_pedido
 from .dependencies import actor, database, recusar, token
 from .files import LIMITE_BYTES, ArquivoInvalido, guardar_anexo
 from .permissions import autorizar_solicitacao, listar_solicitacoes
-from .router_workflow import registrar_atendimento_automatico
+from .router_workflow import registrar_atendimento_automatico, retomar_atendimento_automatico
 
 router = APIRouter(prefix="/api/v1", tags=["Operacoes autenticadas"])
 
 
-def agendamento_atendimento(request: Request, credencial: str):
+def agendamento_atendimento(request: Request, credencial: str, *, reenvio=False):
     if request.app.state.settings.n8n_chave_api is not None:
-        return partial(registrar_atendimento_automatico, credencial=credencial)
+        registrar = retomar_atendimento_automatico if reenvio else registrar_atendimento_automatico
+        return partial(registrar, credencial=credencial)
     return None
 
 
@@ -154,9 +155,11 @@ async def upload_anexo(
     with db.session() as session:
         autorizar_solicitacao(session, pessoa, protocolo, escrita=True)
     dados = await ler_corpo(request, LIMITE_BYTES)
+    credencial = token(request)
     item, repetida = await run_in_threadpool(guardar_anexo, db, request.app.state.private_files, pessoa, protocolo,
                                             nome, formato, dados, x_content_sha256, idempotency_key,
-                                            ao_registrar=agendamento_atendimento(request, token(request)))
+                                            ao_registrar=agendamento_atendimento(request, credencial),
+                                            ao_reenviar=agendamento_atendimento(request, credencial, reenvio=True))
     response.headers["Idempotency-Replayed"] = str(repetida).lower()
     response.headers["Cache-Control"] = "no-store"
     return item
