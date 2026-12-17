@@ -10,7 +10,7 @@ from unittest import mock
 
 from pydantic import ValidationError
 
-from app.contracts.v1.enums import FormatoEntrada, Perfil
+from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil
 from tests import test_api06
 from tests import test_ui03 as ui03
 from ui import acompanhamento as acp
@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TEM_STREAMLIT = importlib.util.find_spec("streamlit") is not None
 FALHAS = ("Não foi possível conectar", "demorou mais de")
 PERGUNTA_COR = "Qual é o valor do marcador QA-COR no ano letivo 2027?"
+PERGUNTA_COR_DOCUMENTOS = "Nos documentos da matrícula, qual é o valor do marcador QA-COR em 2027?"
 USUARIO_API = Usuario("CID-API-1", "Pessoa autenticada", Perfil.CIDADAO, "api")
 
 
@@ -59,6 +60,27 @@ class ClassificacaoTests(unittest.TestCase):
                 resposta = regras.responder_classificacao(regras.classificar(pergunta))
                 self.assertEqual(resposta.tipo, tipo)
                 self.assertEqual(resposta.fontes, [])
+
+    def test_identifica_servico_a_partir_de_perguntas_em_linguagem_comum(self):
+        casos = {
+            "Como faço para matricular minha filha?": Categoria.SED01,
+            "Quero uma vaga na escola estadual.": Categoria.SED01,
+            "Como faço para mudar de escola?": Categoria.SED02,
+            "Que documentos preciso para renovar a matrícula?": Categoria.SED03,
+            "Como peço meu histórico escolar?": Categoria.SED04,
+            "Onde peço o certificado de conclusão?": Categoria.SED05,
+            "Como consigo uma declaração de matrícula?": Categoria.SED06,
+            "Onde fica a escola mais próxima?": Categoria.SED07,
+            "Como faço a matrícula na EJA?": Categoria.SED08,
+            "Como funciona o atendimento educacional especializado?": Categoria.SED09,
+            "Até quando posso confirmar a matrícula de 2027?": Categoria.SED10,
+            "Até quando posso pedir uma vaga para 2027?": Categoria.SED10,
+            "QUAIS PAPÉIS PRECISO LEVAR PARA A MATRÍCULA?": Categoria.SED10,
+        }
+        for pergunta, servico in casos.items():
+            with self.subTest(pergunta=pergunta):
+                classificacao = regras.classificar(pergunta)
+                self.assertEqual((classificacao.tipo, classificacao.categoria), ("orientacao", servico))
 
 
 class SimulacaoRAGTests(unittest.TestCase):
@@ -329,28 +351,38 @@ class TelaAssistenteTests(unittest.TestCase):
 
     def test_falha_de_conexao_tem_mensagem_compreensivel(self):
         config = UISettings(app_env="local", perfis_demo=True, api_url="http://127.0.0.1:9", api_timeout=1)
-        app = self.perguntar(self.abrir(USUARIO_API, config), PERGUNTA_COR)
+        app = self.perguntar(self.abrir(USUARIO_API, config), PERGUNTA_COR_DOCUMENTOS)
         self.assertFalse(app.exception)
         erro = self.textos(app.error)
         self.assertTrue(any(trecho in erro for trecho in FALHAS), erro)
         self.assertIn("tente novamente", erro)
-        self.assertIn(PERGUNTA_COR, self.textos(app.markdown))
+        self.assertIn(PERGUNTA_COR_DOCUMENTOS, self.textos(app.markdown))
         self.assertNotIn("ALFA", self.textos(app.markdown))
         # Nova tentativa com a conexao restabelecida (simulada) responde a mesma pergunta.
         with mock.patch.object(regras, "criar_assistente", return_value=regras.SimulacaoAssistente()):
             app = next(item for item in app.button if item.label == "Tentar novamente").click().run()
         self.assertEqual(len(app.error), 0)
         self.assertIn("QA-COR é ALFA", self.textos(app.markdown))
-        self.assertEqual(self.textos(app.markdown).count(PERGUNTA_COR), 1)
+        self.assertEqual(self.textos(app.markdown).count(PERGUNTA_COR_DOCUMENTOS), 1)
 
     def test_fluxo_sem_sessao_pede_login(self):
         cliente = mock.Mock()
         with mock.patch.object(regras, "criar_assistente", return_value=regras.AssistentePendente(cliente)):
-            app = self.perguntar(self.abrir(USUARIO_API), PERGUNTA_COR)
+            app = self.perguntar(self.abrir(USUARIO_API), PERGUNTA_COR_DOCUMENTOS)
             self.assertIn("sessão válida de cidadão", self.textos(app.error))
             app = self.perguntar(app, "Qual o andamento do protocolo LAB-EDU-0001?")
         self.assertIn("sessão válida de cidadão", self.textos(app.error))
         self.assertEqual(len(app.warning), 0, "sem perfil fictício, a tela não se apresenta como simulação")
+
+    def test_pede_esclarecimento_sem_consultar_quando_o_servico_e_incerto(self):
+        with mock.patch.object(regras, "criar_assistente") as integrar:
+            app = self.abrir(USUARIO_API)
+            self.assertEqual(len(app.selectbox), 0)
+            app = self.perguntar(app, "Como consigo um documento escolar?")
+            self.assertIn("Conte o que você precisa fazer", self.textos(app.markdown))
+            app = self.perguntar(app, "Como me matricular e pedir meu histórico escolar?")
+            self.assertIn("Pergunte sobre um de cada vez", self.textos(app.markdown))
+            integrar.assert_not_called()
 
     def test_resposta_fora_do_contrato_nao_e_exibida(self):
         falso = mock.Mock()
