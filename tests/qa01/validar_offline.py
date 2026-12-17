@@ -181,10 +181,12 @@ class ValidacaoQA01(unittest.TestCase):
         texto = (ORIGINAIS / "QA-ENT-01_texto_digitado.txt").read_text(encoding="utf-8")
         self.assertIn("2027", texto)
         self.assertIn("EST-TESTE-001", texto)
-        with wave.open(str(ORIGINAIS / "QA-ENT-02_audio_sintetico.wav"), "rb") as audio:
-            self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()), (1, 2, 16000))
-            self.assertAlmostEqual(audio.getnframes() / audio.getframerate(), 7.525, places=3)
-            self.assertTrue(any(audio.readframes(audio.getnframes())))
+        for entrada, duracao in (("QA-ENT-02", 7.525), ("QA-ENT-12", 8.7765)):
+            with self.subTest(audio=entrada):
+                with wave.open(str(ORIGINAIS / f"{entrada}_audio_sintetico.wav"), "rb") as audio:
+                    self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()), (1, 2, 16000))
+                    self.assertAlmostEqual(audio.getnframes() / audio.getframerate(), duracao, places=3)
+                    self.assertTrue(any(audio.readframes(audio.getnframes())))
         registro = ler_json("originais/QA-ENT-06_entrada_estruturada.json")["registro"]
         self.assertEqual(registro["ciclo_letivo"], 2027)
         self.assertNotIn("endereco_simulado", registro)

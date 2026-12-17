@@ -8,7 +8,7 @@ O pacote permite que as três frentes testem as mesmas entradas. A API01 (#2) j�
 
 | Parte | Entrega | Situação |
 |---|---|---|
-| 1. Entradas e roteiro | Quatro perfis, oito formatos, três anexos adicionais e vinte casos de aceite | Disponível para as três frentes |
+| 1. Entradas e roteiro | Quatro perfis, oito formatos, três anexos adicionais, uma amostra de áudio complementar (candidata) e vinte casos de aceite | Disponível para as três frentes |
 | 2. Gabarito independente | Quatro protocolos fictícios, entradas e eventos de referência, extrações esperadas, indicadores e filtros | Verificado localmente |
 | 3. Alinhamento com a API | Mapeamento e 13 exemplos nos modelos versionados, com testes de contrato | Conferido com API01; ver `integracao_api01.md` |
 
@@ -71,7 +71,7 @@ Set-Location -LiteralPath 'D:\Projetos\DESAFIO-FINAL-FIC'
 python .\tests\qa01\validar_offline.py
 ```
 
-Na matriz, `Não executado` significa que o caso ainda não rodou no aplicativo. Na execução de cada frente, registre data, versão da aplicação, saída observada, situação e referência à evidência sanitizada. O relatório de validação do pacote contém apenas verificações locais. O WAV tem fala sintética com pronúncia aproximada. A validação da transcrição ficará para o teste da aplicação.
+Na matriz, `Não executado` significa que o caso ainda não rodou no aplicativo. Na execução de cada frente, registre data, versão da aplicação, saída observada, situação e referência à evidência sanitizada. O relatório de validação do pacote contém apenas verificações locais. O WAV `QA-ENT-02` tem fala sintética com pronúncia aproximada. O `QA-ENT-12` é uma amostra complementar com a mesma frase. A QA01 avalia o registro da escuta desta rodada antes de autorizar o WAV para a validação da transcrição no teste da aplicação. [Registro da IA03](../../evidencias/IA03/execucao.md#ajuste-de-escuta-solicitado-para-esta-rodada)
 
 ## Materiais de referência
 

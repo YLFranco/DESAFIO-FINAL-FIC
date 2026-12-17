@@ -21,6 +21,7 @@ dependencies = [
   "pytesseract==0.3.13",
   "chromadb==1.5.9",
   "httpx==0.29.0",
+  "openai==3.69.1",
 ]
 
 [tool.setuptools.packages.find]
