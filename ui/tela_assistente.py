@@ -7,9 +7,11 @@ from pydantic import ValidationError
 
 from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Situacao
 from app.contracts.v1.portal_seduc import RespostaPortalSeducV1
+from app.services.rag import pergunta_individual
 from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
+from ui.referencias_seduc import referencia_para
 from ui.sessao import usuario_atual
 
 PREFIXO = "chat_"
@@ -37,14 +39,12 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
         if classificacao.tipo == "editais":
             return regras.montar_resposta_editais(assistente.consultar_editais(pergunta))
         rag = regras.validar_rag(assistente.orientar(pergunta, classificacao))
-        portal = None
-        if not simulacao and rag.resultado == "sem_evidencia" and rag.ano_letivo == ANO_LETIVO_ATIVO:
-            try:
-                portal = assistente.consultar_editais(pergunta)
-            except (regras.AssistenteIndisponivel, FalhaConexao, ValidationError):
-                # A consulta complementar não substitui a resposta de ausência de evidência.
-                pass
-        return regras.montar_resposta_rag(rag, portal)
+        referencia = None
+        if (not simulacao and rag.resultado == "sem_evidencia" and rag.ano_letivo == ANO_LETIVO_ATIVO
+                and classificacao.categoria is not None and not classificacao.marcadores
+                and not pergunta_individual(pergunta)):
+            referencia = referencia_para(classificacao.categoria, rag.ano_letivo, regras.normalizar(pergunta))
+        return regras.montar_resposta_rag(rag, referencia)
     except regras.AssistenteIndisponivel as aviso:
         return regras.Resposta("falha", str(aviso))
     except acp.AcessoNegado:
@@ -89,16 +89,13 @@ def mostrar_fontes(fontes) -> None:
     st.markdown("**Fontes consultadas**\n\n" + "\n".join(linhas))
 
 
-def mostrar_portal(portal: RespostaPortalSeducV1, *, complementar: bool) -> None:
+def mostrar_portal(portal: RespostaPortalSeducV1) -> None:
     aviso = "Consulta externa ao acervo cadastrado · Portal oficial da SEDUC-MT"
     if portal.consultado_em is None:
         st.warning(aviso + "\n\nO portal de Editais está indisponível para consulta automática.")
     else:
         data_consulta = portal.consultado_em.astimezone(ZoneInfo("America/Cuiaba")).strftime("%d/%m/%Y às %H:%M")
-        motivo = "O acervo não trouxe evidência para esta pergunta. " if complementar else ""
-        st.info(f"{aviso}\n\n{motivo}Página de Editais consultada em {data_consulta} (horário de Cuiabá).")
-        if not portal.publicacoes and complementar:
-            st.text("Nenhuma publicação correspondente na página consultada.")
+        st.info(f"{aviso}\n\nPágina de Editais consultada em {data_consulta} (horário de Cuiabá).")
         for numero, item in enumerate(portal.publicacoes, 1):
             st.text(item.titulo)
             if item.data_listagem:
@@ -123,8 +120,14 @@ def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
             mostrar_protocolo(item)
         if resposta.fontes:
             mostrar_fontes(resposta.fontes)
-        if resposta.portal is not None:
-            mostrar_portal(resposta.portal, complementar=resposta.rag is not None)
+        if resposta.tipo == "editais" and resposta.portal is not None:
+            mostrar_portal(resposta.portal)
+        referencia = resposta.referencia
+        if referencia is not None:
+            st.info("Referência oficial da SEDUC-MT fora do acervo autorizado")
+            if referencia.resumo:
+                st.write(referencia.resumo)
+            st.link_button(referencia.titulo, referencia.url)
         if resposta.requer_revisao:
             nota = " Na simulação, nada foi encaminhado." if mensagem.simulacao else ""
             st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")
@@ -179,7 +182,8 @@ def pagina_assistente() -> None:
         conversa.clear()
         st.rerun()
 
-    pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
+    with st.container():
+        pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
     if pergunta and pergunta.strip():
         processar(pergunta.strip(), usuario, config, cenario, conversa)
         st.rerun()
