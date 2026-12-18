@@ -31,7 +31,7 @@ O cadastro confere a sessão e o perfil dentro da transação, rejeita identific
 | Método e rota | Entrada / controle |
 | --- | --- |
 | `POST /api/v1/auth/login` | JSON `usuario_id`, `senha`; devolve `access_token`, `token_type`, `expira_em`, `usuario` com id/nome/perfis |
-| `POST /api/v1/auth/cadastro-cidadao` | JSON `usuario_id`, `nome`, `senha`; cria conta de cidadão (201), preserva contas existentes (409) e limita a 30 tentativas válidas por origem em 15 minutos (429) |
+| `POST /api/v1/auth/cadastro-cidadao` | JSON `usuario_id`, `nome`, `senha`; cria conta de cidadão (201), preserva contas existentes (409) e limita a 10 tentativas por origem e 60 no total por minuto (429) |
 | `GET /api/v1/auth/me` | Identidade e perfis atuais, conferidos no banco |
 | `POST /api/v1/auth/logout` | Revoga o token apresentado; resposta 204 |
 | `POST /api/v1/usuarios` | Cadastro autenticado. JSON `usuario_id`, `nome`, `perfil`, `senha` e `estudante_maior_verificado` opcional. Resposta 201 com a identidade criada, 403 para perfil sem permissão e 409 para identificador existente |
@@ -43,6 +43,8 @@ O cadastro confere a sessão e o perfil dentro da transação, rejeita identific
 | `GET /api/v1/anexos/{id}` | Metadados autorizados, sem caminho de armazenamento |
 | `GET /api/v1/anexos/{id}/conteudo` | Download autenticado, integridade reconferida, `attachment`, `no-store`, `nosniff` |
 | `GET /api/v1/solicitacoes/{protocolo}/resposta` | Somente titular/representante cidadão com vínculo ativo e pedido respondido; devolve a projeção pública persistida |
+
+Em homologação ou produção com o gateway, configure a chave em `secrets/cadastro-origem.env` conforme o [procedimento de deploy](deploy.md). O gateway repassa a mesma `EDUORIENTA_CADASTRO_CHAVE_ORIGEM` à API e à interface. Habilite a chave com a interface acessível exclusivamente pelo proxy HTTPS do projeto, que sobrescreve `X-Real-IP` com o endereço da conexão. A interface assina esse endereço na chamada interna. A API usa o endereço da conexão direta quando a assinatura estiver ausente ou inválida.
 
 Enviar `Authorization: Bearer TOKEN` nas operações protegidas. Identidade, titularidade e papéis não vêm de cabeçalhos inventados pela interface. Gestor e curador não recebem acesso a anexos individuais pelo seu perfil. Um revisor pode conferir originais, mas isso não lhe dá o vínculo de titular na rota de resposta. Recurso ausente e recurso de outra pessoa têm a mesma resposta 404.
 
