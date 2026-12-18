@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
+import httpx
 from pydantic import ValidationError
 
 from app.contracts.v1 import RespostaRAGV1
@@ -19,6 +20,7 @@ from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
 from ui.config import UISettings
+from ui.referencias_seduc import pagina_disponivel
 from ui.sessao import PERFIS_DEMO, Usuario, entrar_api
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +37,26 @@ def sem_escape(texto):
 
 def orientar(pergunta, cenario="QA-C13"):
     return regras.SimulacaoAssistente(cenario).orientar(pergunta, regras.classificar(pergunta))
+
+
+class ReferenciasOficiaisTests(unittest.TestCase):
+    def test_link_exige_pagina_com_conteudo_e_recusa_redirecionamento(self):
+        url = "https://www3.seduc.mt.gov.br/w/comunicado"
+        conteudo = "<main>Para pedir transferência entre escolas estaduais, procure a unidade de ensino desejada.</main>"
+        for status, corpo, esperado in ((200, conteudo, True), (200, "<div id='root'></div>", False),
+                                        (302, conteudo, False), (503, conteudo, False)):
+            with self.subTest(status=status, corpo=corpo):
+                resposta = httpx.Response(status, text=corpo, headers={"Content-Type": "text/html"})
+                with mock.patch("ui.referencias_seduc.httpx.stream") as stream:
+                    stream.return_value.__enter__.return_value = resposta
+                    self.assertEqual(pagina_disponivel(url), esperado)
+                    stream.assert_called_once_with("GET", url, follow_redirects=False, trust_env=False, timeout=2.0)
+
+    def test_tempo_excedido_e_destino_nao_oficial_nao_geram_link(self):
+        with mock.patch("ui.referencias_seduc.httpx.stream", side_effect=httpx.ReadTimeout("teste")) as stream:
+            self.assertFalse(pagina_disponivel("https://www3.seduc.mt.gov.br/editais"))
+            self.assertFalse(pagina_disponivel("https://www3.seduc.mt.gov.br.example/editais"))
+            stream.assert_called_once()
 
 
 class ClassificacaoTests(unittest.TestCase):
@@ -338,15 +360,16 @@ class TelaAssistenteTests(unittest.TestCase):
         casos = (
             ("Quais os documentos necessários para matricula?", Categoria.SED10, comunicado),
             ("Quais os documentos necessários para matricula em 2027?", Categoria.SED10, comunicado),
-            ("Como faço a matrícula do meu filho?", Categoria.SED01, servicos + "solicitar-matricula-web"),
-            ("Como faço a matrícula conforme o edital?", Categoria.SED01, servicos + "solicitar-matricula-web"),
+            ("Como faço a matrícula do meu filho?", Categoria.SED01, comunicado_vagas),
+            ("Como faço a matrícula conforme o edital?", Categoria.SED01, comunicado_vagas),
             ("Como mudar meu filho de escola?", Categoria.SED02, comunicado_vagas),
             ("Como mudo meu filho de escola?", Categoria.SED02, comunicado_vagas),
             ("Como faço a transferencia escolar?", Categoria.SED02, comunicado_vagas),
             ("Qual o periodo de matricula para 2027?", Categoria.SED10, comunicado),
             ("Como renovar a matrícula?", Categoria.SED03, servicos + "solicitar-rematricula-escolar"),
             ("Como faço pra tirar o histórico?", Categoria.SED04,
-             servicos + "solicitar-historico-escolar-de-escola-estadual"),
+             "https://www3.seduc.mt.gov.br/documents/8125245/18170130/Carta%2Bde%2BServi%C3%A7os%2Bao%2BUsu%C3%A1rio%2Bda%2BSEDUC/"
+             "d88b6df2-dd10-7b3a-ec22-cb48ea315b37#page=48"),
             ("Onde tem escola perto de mim?", Categoria.SED07,
              "https://matricula.seduc.mt.gov.br/matweb/hwmatriculaweb.aspx?3="),
             ("Como me matricular na EJA?", Categoria.SED08,
@@ -360,7 +383,8 @@ class TelaAssistenteTests(unittest.TestCase):
             with self.subTest(pergunta=pergunta):
                 falso = mock.Mock()
                 falso.orientar.return_value = sem_evidencia
-                with mock.patch.object(regras, "criar_assistente", return_value=falso):
+                with (mock.patch.object(regras, "criar_assistente", return_value=falso),
+                      mock.patch("ui.tela_assistente._link_disponivel", return_value=True)):
                     app = self.perguntar(self.abrir(USUARIO_API), pergunta)
                 self.assertFalse(app.exception)
                 falso.orientar.assert_called_once_with(pergunta, regras.classificar(pergunta))
@@ -369,6 +393,18 @@ class TelaAssistenteTests(unittest.TestCase):
                 self.assertEqual([item.proto.url for item in app.get("link_button")], [url] if url else [])
                 if url:
                     self.assertIn("Referência oficial da SEDUC-MT fora do acervo autorizado", self.textos(app.info))
+
+    def test_referencia_indisponivel_mostra_aviso_sem_link(self):
+        falso = mock.Mock()
+        falso.orientar.return_value = RespostaRAGV1(
+            resultado="sem_evidencia", texto="Sem evidência no acervo.", ano_letivo=2027, fontes=[], requer_revisao=True,
+        )
+        with (mock.patch.object(regras, "criar_assistente", return_value=falso),
+              mock.patch("ui.tela_assistente._link_disponivel", return_value=False)):
+            app = self.perguntar(self.abrir(USUARIO_API), "Como faço a transferencia escolar?")
+        self.assertFalse(app.exception)
+        self.assertEqual(app.get("link_button"), [])
+        self.assertIn("página indisponível no momento", self.textos(app.caption))
 
     def test_falta_de_evidencia_com_dados_individuais_ou_outro_ciclo_nao_mostra_links(self):
         for pergunta, ano in (("Quais documentos da matrícula com CPF 123?", 2027),
@@ -391,11 +427,12 @@ class TelaAssistenteTests(unittest.TestCase):
             titulo=titulo, link="/documents/d/seduc/edital-ficticio", data_listagem="2026-12-17",
         )
         portal = RespostaPortalSeducV1(consultado_em="2026-12-17T21:00:00Z", publicacoes=[publicacao])
-        for pergunta in ("Saiu algum edital?", "Qual o novo edital lançado?"):
+        for pergunta in ("Saiu algum edital?", "Qual o novo edital lançado?", "Qual foi o edital mais recente?"):
             with self.subTest(pergunta=pergunta):
                 falso = mock.Mock()
                 falso.consultar_editais.return_value = portal
-                with mock.patch.object(regras, "criar_assistente", return_value=falso):
+                with (mock.patch.object(regras, "criar_assistente", return_value=falso),
+                      mock.patch("ui.tela_assistente._link_disponivel", return_value=True)):
                     app = self.perguntar(self.abrir(USUARIO_API), pergunta)
                 self.assertFalse(app.exception)
                 falso.consultar_editais.assert_called_once_with(pergunta)
