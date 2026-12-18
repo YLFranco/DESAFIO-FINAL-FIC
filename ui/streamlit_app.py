@@ -48,7 +48,7 @@ def enviar_login(config: UISettings) -> None:
     try:
         entrar_api(estado, ClienteAPI(config.api_url, config.api_timeout), identificador, senha)
     except FalhaConexao as erro:
-        estado["_login_falha"] = erro.texto()
+        estado["_login_falha"] = erro.mensagem if erro.status_http == 401 else erro.texto()
     except ValueError as erro:
         estado["_login_falha"] = str(erro)
 
