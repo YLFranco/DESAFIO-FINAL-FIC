@@ -73,7 +73,22 @@ A referência vincula a coleção ao ID do registro de revogações e ao histór
 
 A API10 deve preservar `chroma/` e `revogacoes.json` como conjunto e garantir a restauração do registro mais recente. Um backup antigo dos dois itens, com histórico e referência compatíveis entre si, pode passar pelas verificações locais. A garantia de que nenhuma revogação confirmada ficou para trás depende da API10.
 
-Após perda total do Chroma, recupere o registro de revogações mais recente em um diretório privado, obtenha o ZIP controlado com a curadoria e execute `reconstruir` antes de liberar a busca. A migração de um índice local anterior a essa referência exige reconstrução em diretório novo com as revogações conferidas pela curadoria. Trocar modelo ou divisão também exige `reconstruir`.
+Antes da janela de backup, alinhe com a curadoria uma pausa nas alterações do catálogo e nas decisões de revogação. Emita o marco no índice em uso e guarde-o em controle de mudanças privado separado do pacote. Preserve também a cópia correspondente de `revogacoes.json`. Atualize o marco e preserve o registro a cada decisão posterior. Na recuperação, confirme com a curadoria qual é o marco vigente, inclusive quando a última decisão é posterior ao backup.
+
+~~~bash
+umask 077
+python scripts/indexar_acervo.py --indice "$INDICE_ATIVO" marco-revogacoes > "$MARCO_NOVO"
+~~~
+
+Após perda total do Chroma, coloque o registro de revogações correspondente ao marco vigente em um diretório novo e isolado, com o nome `revogacoes.json`. Use o catálogo vigente da release revisada e obtenha com a curadoria o ZIP exato dessa edição. Execute:
+
+~~~bash
+python scripts/indexar_acervo.py --indice "$INDICE_ISOLADO" recuperar "$ZIP_CONTROLADO" \
+  --marco-revogacoes "$MARCO_ATUAL_SEPARADO"
+python scripts/indexar_acervo.py --indice "$INDICE_ISOLADO" estado
+~~~
+
+O comando compara ID, número de eventos e digest de todo o registro antes de abrir o Chroma. O marco precisa vir do controle externo. Usar um marco produzido pelo próprio backup antigo não comprova a vigência. Se faltar o registro ou se houver divergência, retome a conferência com a curadoria. O comando verifica o ZIP mesmo se a autorização vigente deixar o índice vazio. Antes de liberar busca, reabra a cópia com outro processo, confira uma citação e o localizador de uma fonte vigente e confirme que as retiradas permanecem excluídas. Preserve o registro de evidência sanitizado. Trocar modelo ou divisão em um índice em uso continua usando `reconstruir`.
 
 ~~~python
 indice = IndiceAcervo(read_settings().index_path, EmbeddingOpenAI(), PoliticaIA01())

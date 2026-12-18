@@ -17,7 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from io import StringIO
 from pathlib import Path
-from shutil import copytree
+from shutil import copyfile, copytree
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -645,6 +645,58 @@ class TestFluxoIA01IA02(BaseIndice):
                             self.buscar(indice, "fonte")
                     else:
                         self.assertEqual([], self.buscar(indice, "fonte"))
+
+    def test_recuperacao_rejeita_backup_anterior_a_retirada_da_fonte(self):
+        with acervo_sintetico() as (pacote, _, _):
+            politica = cli.PoliticaIA01(pacote.parent / "acervo", natureza="ficticio")
+            self.assertEqual(0, self.cli(politica, "sincronizar", pacote)[0])
+            original = self.pasta
+            registro = "revogacoes.json"
+            comprovante = original.with_name("marco-atual.json")
+            codigo, marco = self.cli(politica, "marco-revogacoes")
+            self.assertEqual((0, 0), (codigo, marco["total"]))
+            comprovante.write_text(json.dumps(marco), encoding="utf-8")
+            recuperar = ("recuperar", pacote, "--marco-revogacoes", comprovante)
+            self.pasta = original.with_name("copia-anterior")
+            self.pasta.mkdir()
+            copyfile(original / registro, self.pasta / registro)
+            self.assertEqual(0, self.cli(politica, *recuperar)[0])
+            achado, = self.buscar(self.abrir(politica), "fonte institucional de teste")
+            self.assertEqual(("F99", "v1", "p. 1"), (
+                achado.fonte.id, achado.fonte.versao, achado.fonte.localizador))
+
+            self.pasta = original.with_name("backup-antigo")
+            copytree(original, self.pasta)
+
+            backup_antigo = self.pasta
+            self.pasta = original
+            self.assertEqual(0, self.cli(
+                politica, "revogar", "F99", "--responsavel", "Curador", "--justificativa", "Teste")[0])
+            codigo, marco = self.cli(politica, "marco-revogacoes")
+            self.assertEqual((0, 1), (codigo, marco["total"]))
+            comprovante.write_text(json.dumps(marco), encoding="utf-8")
+
+            self.pasta = backup_antigo
+            chamadas = self.provedor.chamadas
+            codigo, erro = self.cli(politica, *recuperar)
+            self.assertEqual(1, codigo)
+            self.assertIn("diverge do marco externo", erro["erro"])
+            self.assertEqual(chamadas, self.provedor.chamadas)
+
+            self.pasta = original.with_name("recuperado")
+            self.pasta.mkdir()
+            codigo, _ = self.cli(politica, *recuperar)
+            self.assertEqual(1, codigo)
+            self.assertFalse((self.pasta / "chroma").exists())
+            copyfile(original / registro, self.pasta / registro)
+            invalido = comprovante.with_suffix(".zip")
+            invalido.write_bytes(b"Copia alterada")
+            self.assertEqual(1, self.cli(
+                politica, "recuperar", invalido, "--marco-revogacoes", comprovante)[0])
+            codigo, resultado = self.cli(politica, *recuperar)
+            self.assertEqual((0, []), (codigo, resultado["fontes"]))
+            self.assertEqual([], self.buscar(self.abrir(politica), "fonte institucional de teste"))
+            self.assertEqual(chamadas, self.provedor.chamadas)
 
     def test_extracao_nao_liberada_ou_de_anexo_e_recusada(self):
         with acervo_sintetico() as (pacote, _, _):

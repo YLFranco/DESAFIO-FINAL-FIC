@@ -73,6 +73,13 @@ Gerar uma chave exclusiva por ambiente fora do checkout, com arquivo privado `06
 
 Essas configurações e a ativação são ações administrativas pendentes até sua execução e conferência. Ter o YAML no Git não comprova Environments, secrets, proteção ou CD ativos. Não são necessários token GitHub na VPS, novos serviços pagos ou contas de e-mail.
 
+### Aceite do deploy automático na homologação
+
+1. Antes da publicação, registre o SHA do `/health` e crie ou selecione um protocolo fictício com anexo para conferir a persistência. Registre também a versão estável para o rollback administrativo.
+2. Depois de configurar e aceitar o gateway, habilite a variável de homologação. Use o próximo merge revisado para `release` como gatilho. No Actions, confira a execução do CI para o evento `push` desse SHA e o resultado do job **Publicar na VPS**.
+3. Confira que o resumo do job registra `homologacao` e o SHA completo, que o `/health` responde com o mesmo SHA e que o protocolo fictício e o anexo ainda podem ser abertos. Se houver falha, siga o procedimento de recuperação desta página e registre o SHA efetivamente servido.
+4. Na #14, registre o link da execução do Actions, os SHAs inicial e final, horário de Cuiabá e o resultado do ensaio de persistência. Use evidências sem credenciais, identificadores pessoais ou logs privados do gateway.
+
 ## Transporte e publicação
 
 O workflow reutilizável valida evento push, combinação branch/ambiente e SHA completo idêntico ao commit aprovado pelo CI. Confere o head atual da branch para ignorar publicações superadas. `concurrency` por ambiente com `cancel-in-progress: false` preserva a execução ativa; os locks no gateway e no engine também impedem sobreposição no host.

@@ -115,6 +115,33 @@ python3 -B scripts/ensaiar_backup_vps.py --image "$imagem"
 
 Um contêiner cria o protocolo, anexo, histórico, decisão e sessão fictícios. O host cria e verifica o pacote, restaura em outro diretório e prepara a propriedade da cópia. Um segundo contêiner, sem rede e com as duas montagens somente para leitura, abre os dados pelo repositório da aplicação e compara o protocolo, os bytes e o hash, o histórico e a aprovação. O teste exige remoção da sessão apenas na cópia e verifica o pacote original de novo. O CI repete o roteiro na imagem que acabou de construir.
 
+## Componentes complementares para a recuperação
+
+Use uma área privada de backup fora do Git. Combine uma janela de manutenção para pausar os produtores de escrita da aplicação, as alterações de curadoria e os gatilhos do n8n. Aguarde as execuções em andamento antes de parar o n8n. Registre o SHA da aplicação, a imagem exata do n8n, os hashes dos componentes e o marco externo do índice. Só libere os produtores após finalizar a captura consistente. Se a captura falhar, preserve o último conjunto verificado.
+
+### Banco do n8n com SQLite
+
+Com o serviço n8n parado, execute no diretório do operador:
+
+~~~bash
+umask 077
+n8n export:entities --outputDir="$PASTA_ENTIDADES_PRIVADA" --includeExecutionHistoryDataTables=true
+~~~
+
+Execute com a mesma versão e variáveis privadas do serviço em uso. Preserve `entities.zip` e o SHA-256 em armazenamento privado. Preserve separadamente a chave de criptografia, o arquivo de ambiente e os demais segredos no controle do operador. Se o n8n estiver configurado para guardar arquivos binários ou dados de nós no volume, preserve também esses diretórios durante a pausa. O ZIP de entidades contém o banco lógico, inclusive dados potencialmente sensíveis. Restrinja acesso e retenção a quem opera a restauração.
+
+Em um contêiner descartável, sem rede e com volume novo, configure a mesma versão, a chave recuperada pelo canal privado e a configuração de armazenamento correspondente. Trabalhe em uma cópia do diretório de entidades e confira seu hash. O n8n inicializa tabelas padrão mesmo em volume novo. O comando abaixo limpa essas tabelas antes de importar. Só o execute na cópia descartável:
+
+~~~bash
+n8n import:entities --inputDir="$COPIA_ENTIDADES_PRIVADA" --truncateTables=true
+~~~
+
+Com o serviço ainda offline, confirme pelo CLI ou SQLite os IDs, o estado, as versões dos workflows e os registros esperados. Em homologação, confira também uma credencial de teste, o histórico necessário e os metadados ou arquivos binários, se a instalação os usa. Use saída sanitizada. O ensaio local em n8n 2.42.5 restaurou um workflow fictício inativo e confirmou ID, estado e nó com um novo processo. A comprovação com a configuração real e os workflows operacionais ainda depende de execução na VPS.
+
+### Acervo e índice
+
+Preserve o pacote controlado aprovado pela IA01 e o catálogo da release. Recupere o registro de revogações reconciliado com a curadoria e use o [roteiro de reconstrução do índice](indice-chromadb.md#reconstrução-e-recuperação). A pesquisa usa a autorização vigente e a reconstrução parte da fonte original autorizada. Exija o marco externo atual antes de aceitar a cópia. Em isolamento, valide uma citação vigente, a ausência de fonte revogada e a persistência após reabertura.
+
 ## Matriz de evidência e trabalho pendente
 
 | Critério da #29 | Evidência desta entrega | Situação |
@@ -124,12 +151,12 @@ Um contêiner cria o protocolo, anexo, histórico, decisão e sessão fictícios
 | Invalidação de sessões recuperadas | Teste com tabela `sessoes_autenticadas`, tokens removidos apenas da cópia e hash final registrado | Conferido no esquema da API06 em contêiner na VPS |
 | Caminhos privados e destinos restritos | Testes de sobrescrita, travessia, origem, Git, adulteração e CLI | Exercitado localmente; symlinks dependem da permissão do SO |
 | Permissões Linux 0700/0600 | Implementação e teste condicionado a POSIX | Exercitado em Linux com API sob UID 10001 |
-| Dados/configurações do n8n e segredos externos | Listados como componentes pendentes; nenhum export é tratado como backup completo | Não implementado; depende da #24 e configuração real |
-| Acervo autorizado e reconstrução/restauração do Chroma | Listados como componentes pendentes; inventário antigo não é restaurado sobre a autorização vigente | Não implementado; depende da #15 |
-| Fonte removida não reaparecer por cache/backup | Não há restauração de acervo/cache/índice nesta preparação; ensaio de retirada ainda necessário | Não executado; integrar #15/#24 |
+| Dados/configurações do n8n e segredos externos | Roteiro de exportação e restauração das entidades, com segredos e armazenamento binário tratados separadamente | Ensaio fictício passou. Falta a configuração operacional |
+| Acervo autorizado e reconstrução/restauração do Chroma | CLI reconstrói com catálogo vigente, ZIP verificado e marco externo | Ensaio com ZIP e PDF fictícios passou. Falta o pacote controlado da F03 na restauração isolada |
+| Fonte removida não reaparecer por cache/backup | Ensaio recusa índice e registro antigos compatíveis entre si e confirma que a fonte retirada continua excluída após reconstruir | Exercitado com fixture. Falta a verificação do conjunto operacional |
 | Reiniciar/atualizar contêiner e restaurar na VPS | Restauração entre dois contêineres descartáveis na VPS em 16/12/2026 | Parcial. Faltam o conjunto integrado e o aceite da versão publicada |
 
-Antes do aceite integral: definir consistência/quiescência do n8n e seus dados/configurações, recuperação separada dos segredos, retenção/cópia externa e teste de perda do ambiente. Restaurar/reconstruir o índice somente após reconciliar as fontes com a autorização atual; exclusão/restrição vigente não pode ser desfeita por um inventário antigo. Registrar evidências sanitizadas de reinício, atualização, recuperação e abertura do protocolo em ambiente separado.
+Antes do aceite integral, executar o roteiro em ambiente autorizado com a configuração efetiva do n8n e o ZIP controlado. Aplicar a política de retenção e cópia externa do operador. Registrar evidências sanitizadas da recuperação, da reabertura após reinício e da preservação do protocolo e do acervo na mesma composição.
 
 ## Verificação e referências das aulas
 
