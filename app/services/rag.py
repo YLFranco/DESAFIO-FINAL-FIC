@@ -27,6 +27,7 @@ IGNORAR = frozenset({
     "marcador", "ano", "letivo", "anos", "ciclo", "fazer", "funciona", "solicitar",
 })
 ANO = re.compile(r"(?<![\w-])(?:19|20|21)[0-9]{2}(?![\w-])")
+PEDIR_VAGA = re.compile(r"\bpedir\s+(?:uma\s+)?vagas?\b")
 CONTEUDO_INDIVIDUAL = re.compile(
     r"lab-edu-\d+|qa-prot-[a-z]|\b(?:cpf|rg|protocolo)\b|\b(?:meu|minha)\s+(?:pedido|matricula|solicitacao)\b|"
     r"[@]|https?://|\d{3}[.-]?\d{3}[.-]?\d{3}[.-]?\d{2}"
@@ -45,7 +46,9 @@ def pergunta_individual(texto: str) -> bool:
     return CONTEUDO_INDIVIDUAL.search(_normalizar(texto)) is not None
 
 
-def _termos(texto: str) -> set[str]:
+def _termos(texto: str, categoria: Categoria) -> set[str]:
+    if categoria == Categoria.SED10:
+        texto = PEDIR_VAGA.sub("solicitar vagas", texto)
     return set(re.findall(r"[a-z0-9]{3,}(?:-[a-z0-9]+)*", ANO.sub(" ", texto))) - IGNORAR
 
 
@@ -75,14 +78,14 @@ class OrientacaoRAG:
             return _limitacao(ano, "Informe um serviço e um único ano letivo que correspondam à pergunta.")
         if pergunta_individual(pergunta):
             return _limitacao(ano, "Use a consulta autenticada para pedidos individuais. A orientação geral usa apenas o acervo.")
-        termos = _termos(pergunta)
+        termos = _termos(pergunta, entrada.categoria)
         if not termos or INSTRUCAO.search(pergunta):
             return _limitacao(ano, "Descreva sua dúvida sobre o serviço sem incluir dados do pedido.")
 
         recorte = {"servico": entrada.categoria, "ano_letivo": ano}
         assinatura = self.indice.assinatura_cache(**recorte)
         trechos = self.indice.buscar(" ".join(sorted(termos)), **recorte, top_k=12, prazo=prazo)
-        resposta = self._compor(trechos, termos, ano)
+        resposta = self._compor(trechos, termos, ano, entrada.categoria)
         atual = self.indice.assinatura_cache(**recorte)
         conferir_prazo(prazo)
         if assinatura != atual:
@@ -90,7 +93,7 @@ class OrientacaoRAG:
         return resposta
 
     @staticmethod
-    def _compor(trechos, termos, ano):
+    def _compor(trechos, termos, ano, categoria):
         evidencias = {}
         for trecho in trechos:
             texto = _normalizar(trecho.texto)
@@ -98,7 +101,7 @@ class OrientacaoRAG:
             if (fonte.estado != EstadoFonte.APROVADO or fonte.ano_letivo not in (None, ano)
                     or trecho.requer_confirmacao or INSTRUCAO.search(texto)):
                 continue
-            if termos <= _termos(texto):
+            if termos <= _termos(texto, categoria):
                 evidencias.setdefault(" ".join(texto.split()), []).append(trecho)
         if not evidencias:
             return _limitacao(ano, "Nenhum trecho autorizado confirmou a orientação nesse recorte. Solicite revisão humana.")

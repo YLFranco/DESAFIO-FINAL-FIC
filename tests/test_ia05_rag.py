@@ -36,6 +36,26 @@ class TestOrientacaoRAG(BaseIndice):
         self.assertEqual([("QA-FONTE-01", "qa01-0.1", "p. 1")],
                          [(f.id, f.versao, f.localizador) for f in resposta.fontes])
 
+    def test_pedido_de_vaga_e_solicitacao_de_vagas_citam_a_mesma_fonte(self):
+        texto = "A solicitação de vagas para 2027 foi prorrogada até 23 de outubro de 2026."
+        origem = fonte("QA-FONTE-90", texto)
+        self.indice = self.abrir(PoliticaFicticia(origem))
+        self.indice.sincronizar([documento(origem, texto)])
+        self.rag = OrientacaoRAG(self.indice)
+
+        for pergunta in ("Até quando posso pedir uma vaga para 2027?",
+                         "Até quando posso solicitar vagas para 2027?"):
+            with self.subTest(pergunta=pergunta):
+                resposta = self.perguntar(pergunta)
+                self.assertEqual("fundamentada", resposta.resultado)
+                self.assertIn("23 de outubro de 2026", resposta.texto)
+                self.assertEqual([(origem.id, "p. 1", str(origem.url))],
+                                 [(f.id, f.localizador, str(f.url)) for f in resposta.fontes])
+
+        resposta = self.perguntar("Até quando posso pedir uma vaga para 2027 com prioridade?")
+        self.assertEqual("sem_evidencia", resposta.resultado)
+        self.assertEqual([], resposta.fontes)
+
     def test_prazo_do_workflow_chega_ao_provedor_do_indice(self):
         self.preparar(1)
         entrada = SimpleNamespace(pergunta="Qual é o valor de QA-COR em 2027?", categoria=Categoria.SED10,
