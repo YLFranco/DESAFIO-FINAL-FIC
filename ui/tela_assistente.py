@@ -34,8 +34,12 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
     try:
         if classificacao.tipo == "protocolo":
             # Consulta de protocolo: identidade da sessao; o servidor decide o que pode ser mostrado.
-            itens = assistente.consultar_protocolos(usuario.id, classificacao.protocolos)
-            return regras.montar_resposta_protocolos(itens, classificacao.protocolos)
+            itens = assistente.consultar_protocolos(
+                usuario.id, classificacao.protocolos, ultimo=classificacao.ultimo_protocolo,
+            )
+            return regras.montar_resposta_protocolos(
+                itens, classificacao.protocolos, ultimo=classificacao.ultimo_protocolo,
+            )
         if classificacao.tipo == "editais":
             return regras.montar_resposta_editais(assistente.consultar_editais(pergunta))
         rag = regras.validar_rag(assistente.orientar(pergunta, classificacao))
