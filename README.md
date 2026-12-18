@@ -2,6 +2,8 @@
 
 Protótipo acadêmico do FIC_DEV para atendimento escolar no contexto da SEDUC-MT. A demonstração usa dados fictícios da QA01, com foco na conferência de documentos de matrícula de 2027 (SED10). Consulte a [ficha de contexto e as regras de negócio](docs/contexto-mvp.md).
 
+**Proteção de dados e LGPD.** A demonstração é destinada a dados fictícios. Os anexos de solicitações ficam em armazenamento privado, o acesso é verificado por perfil e vínculo, e a resposta individual só é liberada após revisão humana. Veja os [controles, testes e limites](#proteção-de-dados-e-lgpd).
+
 | Quero | Consulte |
 | --- | --- |
 | Reproduzir a entrega e registrar o resultado | [Roteiro de demonstração da DOC01](docs/doc01-roteiro-demonstracao.md) |
@@ -96,6 +98,23 @@ $env:OMP_THREAD_LIMIT = '1'
 ~~~
 
 No Linux, execute os mesmos scripts com `.venv/bin/python` e defina as variáveis com `export EDUORIENTA_EXIGIR_OCR=1 OMP_THREAD_LIMIT=1`. Se mudar os contratos intencionalmente, rode `scripts/export_contracts.py` sem `--check` para atualizar os esquemas.
+
+## Proteção de dados e LGPD
+
+Os controles do protótipo foram desenhados considerando a limitação da coleta, a segurança e a prevenção. A tabela indica o que é implementado e como verificar. Os arts. 6º e 46 da LGPD e o guia da ANPD são referências para esses controles. [Lei nº 13.709/2018](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm) · [Guia da ANPD sobre segurança da informação](https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/processo-guia-orientativo-sobre-seguranca-da-informacao-para-agentes-de-tratamento-de-pequeno-porte.pdf)
+
+| Controle | O que o sistema faz | Evidência reproduzível |
+| --- | --- | --- |
+| Acesso por perfil e vínculo | O cadastro público cria apenas o perfil cidadão. Consultas e uploads passam pela autorização da API. Outra conta cidadã não recebe o protocolo nem o anexo de que não é titular ou representante autorizado. | [Regras da API06](docs/api06.md) · [Testes de sessão, vínculo e isolamento](tests/test_api06.py) |
+| Proteção das credenciais | Senhas são guardadas como derivação PBKDF2-HMAC-SHA256 com salt individual. O banco guarda o hash do token de sessão. Logout e troca de senha revogam sessões conforme as regras da API. | [Armazenamento de credenciais](docs/api06.md) · [Testes da API06](tests/test_api06.py) |
+| Originais privados e integridade | Arquivos ficam em armazenamento privado e são entregues somente por rotas autorizadas. A API valida formato, limites e SHA-256. O hash permite verificar integridade. | [Upload e armazenamento](docs/api06.md) · [Testes da API06](tests/test_api06.py) |
+| Revisão humana e auditoria | A liberação da resposta individual é explícita e exige versão aprovada. Eventos registram a operação e recusam campos privados e credenciais nos metadados da trilha. | [Aceite integrado](tests/aceite_api08.py) · [Testes de auditoria](tests/test_audit.py) |
+| Separação entre documentos individuais e orientação | O índice de orientação usa o acervo institucional autorizado. A consulta pública ao portal da SEDUC usa endereço fixo e compara os termos localmente. Essa consulta não envia a pergunta, credenciais ou anexos ao portal. | [Índice e recuperação](docs/ia05.md) · [Consulta ao portal](docs/ui04.md) · [Testes do portal](tests/test_portal_seduc.py) |
+| Processamento externo de IA | O envio de áudio a um provedor externo é desativado por padrão. Quando embeddings externos forem configurados, o texto da pergunta pode ser enviado ao provedor. A equipe deve avaliar esse fluxo antes de habilitá-lo com dados reais. | [Áudio e DOCX](docs/extracao-audio-docx.md) · [Configuração de IA](docs/ia07.md) · [Testes de áudio](tests/test_ia03_audio.py) |
+
+**Demonstração do isolamento.** Em sessões separadas, use duas contas cidadãs fictícias. Abra um protocolo com anexo com a conta A, confirme a consulta com a mesma conta e verifique com a conta B que o protocolo, o anexo e a resposta individual ficam inacessíveis. Registre somente identificadores fictícios e o resultado. O [roteiro de demonstração](docs/doc01-roteiro-demonstracao.md) orienta o registro das evidências.
+
+**Limite do aceite acadêmico.** Uma operação com dados reais ainda exige definir e validar a finalidade, a base legal e os responsáveis pelo tratamento, a retenção e o descarte (inclusive dos backups), o atendimento aos titulares, a resposta a incidentes e o uso de provedores externos. Avalie separadamente o tratamento de dados de crianças e adolescentes e as proteções do ambiente implantado, incluindo criptografia em repouso. Os ensaios com dados fictícios comprovam os comportamentos testados do protótipo.
 
 ## Organização
 
