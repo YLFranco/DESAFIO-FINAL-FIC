@@ -19,6 +19,7 @@ from app.services.indice.chunking import de_extracao
 from app.services.indice.embeddings import EmbeddingOpenAI
 from app.services.indice.indice import SERVICOS, IndiceAcervo
 from app.services.indice.modelos import ErroAutorizacao, ErroIndice, FonteAutorizada
+from app.services.indice.revogacoes import MarcoRevogacoes, Revogacoes
 from scripts import extrair_acervo_pdf as extracao
 from scripts.validar_acervo import CAMPOS, interpretar_data, ler, validar
 
@@ -81,12 +82,30 @@ def documentos_autorizados(pacote, fontes):
 
 def executar(args, politica, provedor):
     pasta = args.indice or read_settings().index_path
+    if args.comando == "marco-revogacoes":
+        revogacoes = Revogacoes(pasta)
+        with revogacoes.travada():
+            return revogacoes.ler().marco().model_dump(mode="json")
+    if args.comando == "recuperar":
+        try:
+            marco = MarcoRevogacoes.model_validate_json(args.marco_revogacoes.read_bytes())
+        except (OSError, ValidationError):
+            raise ErroAutorizacao("Marco de revogações ausente ou inválido.") from None
+        revogacoes = Revogacoes(pasta)
+        with revogacoes.travada():
+            if revogacoes.ler().marco() != marco:
+                raise ErroAutorizacao("A cópia de revogações diverge do marco externo atual.")
     indice = IndiceAcervo(pasta, provedor, politica)
     try:
-        if args.comando in {"sincronizar", "reconstruir"}:
+        if args.comando in {"sincronizar", "reconstruir", "recuperar"}:
             revogadas = indice.revogacoes.ativas()
             fontes = [f for i, f in sorted(politica.vigentes().items()) if i not in revogadas]
-            resultado = getattr(indice, args.comando)(documentos_autorizados(args.zip, fontes))
+            if args.comando == "recuperar" and not fontes:
+                # Mesmo sem PDFs elegíveis, atesta a cópia controlada da curadoria.
+                with extracao._acervo_verificado(args.zip, "SED10", "2027"):
+                    pass
+            operar = indice.sincronizar if args.comando == "sincronizar" else indice.reconstruir
+            resultado = operar(documentos_autorizados(args.zip, fontes))
             return {"fontes": resultado, "estado": indice.estado(), "tokens_embedding": getattr(
                 provedor, "tokens_usados", 0)}
         if args.comando in {"revogar", "restaurar"}:
@@ -114,6 +133,10 @@ def main(argumentos=None, *, politica=None, provedor=None):
     sub = parser.add_subparsers(dest="comando", required=True)
     for nome in ("sincronizar", "reconstruir"):
         sub.add_parser(nome).add_argument("zip", type=Path)
+    recuperar = sub.add_parser("recuperar", help="Reconstrói uma cópia conferida pelo marco externo atual")
+    recuperar.add_argument("zip", type=Path)
+    recuperar.add_argument("--marco-revogacoes", type=Path, required=True)
+    sub.add_parser("marco-revogacoes", help="Emite o marco do registro atual para guarda separada")
     for nome in ("revogar", "restaurar"):
         p = sub.add_parser(nome)
         p.add_argument("fonte")
