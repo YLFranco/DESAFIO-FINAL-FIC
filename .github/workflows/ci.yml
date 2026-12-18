@@ -200,7 +200,8 @@ jobs:
           config['n8n_image'] = os.environ['N8N_IMAGE']
           for name, line in [('openai.env', 'OPENAI_API_KEY=QA-SEM-PROVEDOR'),
                              ('n8n-api.env', 'EDUORIENTA_N8N_CHAVE_API=QA-FICTICIA-SEM-ACESSO-A-SERVICOS-EXTERNOS'),
-                             ('n8n-evento.env', 'EDUORIENTA_N8N_CHAVE_EVENTO=QA-FICTICIA-ENTRADA-SEM-ACESSO-EXTERNO')]:
+                             ('n8n-evento.env', 'EDUORIENTA_N8N_CHAVE_EVENTO=QA-FICTICIA-ENTRADA-SEM-ACESSO-EXTERNO'),
+                             ('cadastro-origem.env', 'EDUORIENTA_CADASTRO_CHAVE_ORIGEM=QA-FICTICIA-ORIGEM-SEM-ACESSO-EXTERNO')]:
               private = root / 'secrets' / name
               private.write_text(line + '\n', encoding='ascii')
               private.chmod(0o600)
