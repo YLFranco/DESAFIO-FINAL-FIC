@@ -36,6 +36,22 @@ class TestOrientacaoRAG(BaseIndice):
         self.assertEqual([("QA-FONTE-01", "qa01-0.1", "p. 1")],
                          [(f.id, f.versao, f.localizador) for f in resposta.fontes])
 
+    def test_documentos_necessarios_recuperam_trecho_documental_autorizado(self):
+        texto = "Documentos para matrícula: apresente a documentação escolar fictícia."
+        origem = fonte("QA-FONTE-90", texto)
+        incidental = "O prazo de solicitação de vagas para matrícula encerra em outubro."
+        outra = fonte("QA-FONTE-91", incidental)
+        self.indice = self.abrir(PoliticaFicticia(origem, outra))
+        self.indice.sincronizar([documento(origem, texto), documento(outra, incidental)])
+        self.rag = OrientacaoRAG(self.indice)
+
+        for pergunta in ("Quais os documentos necessários para matricula?",
+                         "Quais os documentos necessários para matricula em 2027?"):
+            with self.subTest(pergunta=pergunta):
+                resposta = self.perguntar(pergunta)
+                self.assertEqual("fundamentada", resposta.resultado)
+                self.assertEqual([(origem.id, "p. 1")], [(f.id, f.localizador) for f in resposta.fontes])
+
     def test_pedido_de_vaga_e_solicitacao_de_vagas_citam_a_mesma_fonte(self):
         texto = ("Comunicado fictício · 16 de outubro de 2026, 15h45 · Ciclo 2027. "
                  "A secretaria prorrogou o prazo de solicitação de vagas. "

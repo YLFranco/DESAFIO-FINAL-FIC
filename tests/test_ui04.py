@@ -10,6 +10,7 @@ from unittest import mock
 
 from pydantic import ValidationError
 
+from app.contracts.v1 import RespostaRAGV1
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil
 from app.contracts.v1.portal_seduc import PublicacaoSeduc, RespostaPortalSeducV1, URL_EDITAIS_SEDUC
 from tests import test_api06
@@ -291,6 +292,24 @@ class TelaAssistenteTests(unittest.TestCase):
         self.assertEqual(app.title[0].value, "Assistente virtual")
         self.assertIn("assistente virtual automatizado", self.textos(app.markdown))
         self.assertIn("Simulação local", self.textos(app.warning))
+        self.assertEqual(len(app.main.get("chat_input")), 1)
+
+    def test_documentos_sem_evidencia_apontam_para_matricula_web_sem_consultar_editais(self):
+        falso = mock.Mock()
+        falso.orientar.return_value = RespostaRAGV1(
+            resultado="sem_evidencia", texto="Sem evidência no acervo.", ano_letivo=2027, fontes=[], requer_revisao=True,
+        )
+        with mock.patch.object(regras, "criar_assistente", return_value=falso):
+            app = self.abrir(USUARIO_API)
+            for pergunta in ("Quais os documentos necessários para matricula?",
+                             "Quais os documentos necessários para matricula em 2027?"):
+                app = self.perguntar(app, pergunta)
+        self.assertFalse(app.exception)
+        self.assertEqual(falso.orientar.call_count, 2)
+        falso.consultar_editais.assert_not_called()
+        self.assertIn("Referência oficial fora do acervo autorizado", self.textos(app.info))
+        self.assertIn("https://matricula.seduc.mt.gov.br/matweb/hwmatriculaweb.aspx?8=",
+                      [item.proto.url for item in app.get("link_button")])
 
     def test_editais_e_busca_complementar_mostram_a_fonte_externa(self):
         titulo = "Edital fictício **original**"
@@ -298,7 +317,7 @@ class TelaAssistenteTests(unittest.TestCase):
             titulo=titulo, link="/documents/d/seduc/edital-ficticio", data_listagem="2026-12-17",
         )
         portal = RespostaPortalSeducV1(consultado_em="2026-12-17T21:00:00Z", publicacoes=[publicacao])
-        pergunta_geral = "Quais documentos preciso para a matrícula de 2027?"
+        pergunta_geral = "Até quando posso pedir uma vaga para 2027?"
         for pergunta, complementar in [("Saiu algum edital?", False), (pergunta_geral, True)]:
             with self.subTest(complementar=complementar):
                 falso = mock.Mock()
