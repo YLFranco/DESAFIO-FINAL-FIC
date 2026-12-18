@@ -309,6 +309,8 @@ class TelaAssistenteTests(unittest.TestCase):
             ("Como faço a matrícula conforme o edital?", Categoria.SED01, servicos + "solicitar-matricula-web"),
             ("Como mudar meu filho de escola?", Categoria.SED02,
              servicos + "solicitar-transferencia-de-estudante-entre-escolas-da-rede-estadual"),
+            ("Como mudo meu filho de escola?", Categoria.SED02,
+             servicos + "solicitar-transferencia-de-estudante-entre-escolas-da-rede-estadual"),
             ("Como renovar a matrícula?", Categoria.SED03, servicos + "solicitar-rematricula-escolar"),
             ("Como faço pra tirar o histórico?", Categoria.SED04,
              servicos + "solicitar-historico-escolar-de-escola-estadual"),
