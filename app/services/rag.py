@@ -24,7 +24,7 @@ IGNORAR = frozenset({
     "como", "qual", "quais", "quem", "quando", "onde", "que", "porque", "sobre", "para",
     "dos", "das", "nos", "nas", "pelo", "pela", "por", "uma", "uns", "umas", "sao", "ser",
     "pode", "podem", "posso", "gostaria", "saber", "preciso", "necessario", "necessaria", "necessarios",
-    "necessarias", "favor", "valor",
+    "necessarias", "faco", "quero", "favor", "valor",
     "marcador", "ano", "letivo", "anos", "ciclo", "fazer", "funciona", "solicitar",
 })
 ANO = re.compile(r"(?<![\w-])(?:19|20|21)[0-9]{2}(?![\w-])")
@@ -57,6 +57,11 @@ def pergunta_individual(texto: str) -> bool:
 def _termos(texto: str, categoria: Categoria) -> set[str]:
     if categoria == Categoria.SED10:
         texto = PEDIDO_DE_VAGAS.sub(SOLICITACAO_VAGAS, texto)
+    if categoria == Categoria.SED01:
+        texto = re.sub(r"\b(?:(?:d[oa]|para (?:o|a)) )?(?:meu filho|minha filha)\b", " ", texto)
+        texto = re.sub(r"\bmatricul(?:ar|o)\b", "matricula", texto)
+    if categoria == Categoria.SED04:
+        texto = re.sub(r"\b(?:peco|pedir|tirar|pegar|meu|seu)\b", " ", texto)
     return set(re.findall(r"[a-z0-9]{3,}(?:-[a-z0-9]+)*", ANO.sub(" ", texto))) - IGNORAR
 
 
