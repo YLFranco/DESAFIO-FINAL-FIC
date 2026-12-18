@@ -51,7 +51,7 @@ def cabecalho(pagina: str) -> str:
 </header>
 <div class="edu-aviso" role="note">
   <strong>Protótipo acadêmico · dados fictícios</strong>
-  <span>Não é um canal oficial da SEDUC-MT e nenhum pedido é enviado à Secretaria.</span>
+  <span>Use apenas dados e documentos fictícios. Nenhum pedido é enviado à SEDUC-MT.</span>
 </div>
 """
 
