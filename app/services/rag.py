@@ -30,6 +30,9 @@ IGNORAR = frozenset({
 ANO = re.compile(r"(?<![\w-])(?:19|20|21)[0-9]{2}(?![\w-])")
 SOLICITACAO_VAGAS = "solicitacao-de-vagas"
 PEDIDO_DE_VAGAS = re.compile(r"\b(?:(?:pedir|solicitar)\s+(?:(?:a|uma|as)\s+)?|solicitacao\s+de\s+)vagas?\b")
+PERIODO_MATRICULA = re.compile(
+    r"\b(?:prazo|periodo|calendario)\s+(?:de|da|para)\s+(?:fazer\s+a\s+)?matricula\b"
+)
 PRAZO_NO_MES_DO_COMUNICADO = re.compile(
     r"\b(?P<dia_publicacao>\d{1,2}) de (?P<mes>[a-z]+) de (?P<ano_publicacao>20\d{2}),\s+\d{1,2}h\d{2}\b"
     r".*?\bciclo (?P<ciclo>20\d{2})\b.*?\bprorrogou\b[^.]*?(?:\(\d{1,2}\.\d{2}\)[^.]*)?"
@@ -56,6 +59,7 @@ def pergunta_individual(texto: str) -> bool:
 
 def _termos(texto: str, categoria: Categoria) -> set[str]:
     if categoria == Categoria.SED10:
+        texto = PERIODO_MATRICULA.sub(SOLICITACAO_VAGAS, texto)
         texto = PEDIDO_DE_VAGAS.sub(SOLICITACAO_VAGAS, texto)
     if categoria == Categoria.SED01:
         texto = re.sub(r"\b(?:(?:d[oa]|para (?:o|a)) )?(?:meu filho|minha filha)\b", " ", texto)
@@ -143,7 +147,8 @@ class OrientacaoRAG:
         conflito = len(citacoes) > 1
         prefixo = ("Os trechos aplicáveis divergem ou exigem interpretação conjunta. Solicite revisão humana."
                    if conflito else "O acervo autorizado contém o seguinte trecho sobre a pergunta.")
-        if not conflito and categoria == Categoria.SED10 and {"ate", SOLICITACAO_VAGAS} <= termos:
+        pediu_prazo = termos == {SOLICITACAO_VAGAS} or {"ate", SOLICITACAO_VAGAS} <= termos
+        if not conflito and categoria == Categoria.SED10 and pediu_prazo:
             trecho = next(iter(evidencias.values()))[0]
             prefixo = _prazo_explicito(trecho.texto, ano) or prefixo
         return RespostaRAGV1(resultado="conflito" if conflito else "fundamentada",

@@ -32,7 +32,7 @@ TERMOS_GENERICOS = frozenset({
     "ultima", "ultimas", "recentes", "recente", "edital", "editais", "seduc", "mt", "mato", "grosso", "n",
     "numero", "hoje", "ontem", "ciclo", "ano", "letivo", "mostre", "listar", "liste", "publicacao", "publicacoes",
     "gostaria", "saber", "sobre", "favor", "pode", "posso", "informacao", "informacoes", "mais", "me",
-    "possivel", "consultar", "pesquise", "procure", "buscar", "busque", "encontre", "ver",
+    "possivel", "consultar", "pesquise", "procure", "buscar", "busque", "encontre", "ver", "foi", "foram",
 })
 
 
