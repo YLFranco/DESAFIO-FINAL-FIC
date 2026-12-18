@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from deploy_stack import API_KEYS, DeployError, REQUIRED_FILES, StackDeployment
+from deploy_stack import CADASTRO_KEY, PRIVATE_KEYS, DeployError, REQUIRED_FILES, StackDeployment
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,7 +51,7 @@ def exercise(binary: Path | None) -> int:
         secret.write_text("# fixture sintetica\nN8N_ENCRYPTION_KEY='" + SYNTHETIC
                           + "-$LITERAL'\n", encoding="utf-8")
         secret.chmod(0o600)
-        for key, name in API_KEYS.items():
+        for key, name in PRIVATE_KEYS.items():
             private = secrets / name
             private.write_text(key + "=" + SYNTHETIC + "-" + key + "\n", encoding="ascii")
             private.chmod(0o600)
@@ -75,7 +75,14 @@ def exercise(binary: Path | None) -> int:
         placeholder = "${N8N_ENV_FILE:?caminho absoluto do arquivo secreto n8n obrigatorio}"
         if source.count(placeholder) != 1 or source.count("      TZ: America/Cuiaba") != 1:
             raise ValueError("Modelo Compose de fixture mudou; atualizar regressao.")
+        cadastro = "      " + CADASTRO_KEY + ": ${" + CADASTRO_KEY + ":-}\n"
+        if source.count(cadastro) != 2:
+            raise ValueError("Modelo de autocadastro da fixture mudou.")
+        path.write_text(source.replace(cadastro, ""), encoding="utf-8")
+        if engine.validate_compose(record):
+            raise ValueError("Release anterior foi identificada como autocadastro.")
         mutations = (
+            source.replace(cadastro, "", 1),
             source.replace("http://127.0.0.1:8501/_stcore/health", "http://127.0.0.1:8501/${EDUORIENTA_N8N_CHAVE_EVENTO:-}"),
             source.replace("http://127.0.0.1:8501/_stcore/health", "http://127.0.0.1:8501/${OPENAI_API_KEY:-}"),
             source.replace(placeholder, str(other)),

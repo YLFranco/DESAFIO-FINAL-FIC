@@ -12,6 +12,7 @@ from app.contracts.v1 import AnexoV1, SolicitacaoCriarV1, SolicitacaoV1
 from app.contracts.v1.acompanhamento import ProtocoloCidadao
 from app.contracts.v1.enums import FormatoEntrada, Perfil
 from app.contracts.v1.base import Identificador, ModeloEstrito, Texto
+from app.core.cadastro_origem import CABECALHO_ASSINATURA, CABECALHO_ORIGEM, origem_conferida
 from app.persistence.models import Anexo
 from app.persistence.repository import RepositorioOperacional
 from . import auth
@@ -96,9 +97,16 @@ def minha_identidade(response: Response, pessoa=Depends(actor)):
 }})
 async def cadastrar_cidadao(request: Request, response: Response, db=Depends(database)):
     entrada = await ler_json(request, CadastroCidadao)
+    chave = request.app.state.settings.cadastro_chave_origem
+    origem = request.client.host if request.client else "sem-origem"
+    if chave is not None:
+        origem = origem_conferida(
+            request.headers.get(CABECALHO_ORIGEM, ""),
+            request.headers.get(CABECALHO_ASSINATURA, ""),
+            chave.get_secret_value(),
+        ) or origem
     pessoa = await run_in_threadpool(
-        auth.cadastrar_cidadao, db, entrada.usuario_id, entrada.nome, entrada.senha.get_secret_value(),
-        request.client.host if request.client else "sem-origem",
+        auth.cadastrar_cidadao, db, entrada.usuario_id, entrada.nome, entrada.senha.get_secret_value(), origem,
     )
     response.headers["Cache-Control"] = "no-store"
     return identidade(pessoa)

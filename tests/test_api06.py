@@ -25,6 +25,7 @@ from sqlalchemy import delete, func, select
 
 from app.contracts.v1 import SolicitacaoCriarV1
 from app.contracts.v1.enums import Categoria, FormatoEntrada, Perfil, Vinculo
+from app.core.cadastro_origem import CABECALHO_ORIGEM, cabecalhos_origem
 from app.core.config import Settings
 from app.main import create_app
 from app.operational import auth
@@ -40,6 +41,7 @@ from app.persistence.repository import RepositorioOperacional
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/qa01/originais"
 SENHA_TESTE = "DADO-FICTICIO-apenas-testes-2026"
+CHAVE_ORIGEM_TESTE = "DADO-FICTICIO-assinatura-de-origem-2026"
 
 
 def preparar(db, identificador="QA-ATOR-A", perfil=Perfil.CIDADAO):
@@ -418,6 +420,7 @@ class Api06HTTPTests(unittest.TestCase):
         env = os.environ.copy()
         env.update(EDUORIENTA_APP_ENV="homologacao", EDUORIENTA_DATABASE_PATH=str(cls.db.path),
                    EDUORIENTA_PRIVATE_PATH=str(Path(cls.tmp.name) / "privado"))
+        env["EDUORIENTA_CADASTRO_CHAVE_ORIGEM"] = CHAVE_ORIGEM_TESTE
         cls.log = tempfile.TemporaryFile()
         cls.process = subprocess.Popen([sys.executable, "-B", "-m", "uvicorn", "app.main:app", "--host",
                                         "127.0.0.1", "--port", str(port), "--workers", "1",
@@ -505,7 +508,7 @@ class Api06HTTPTests(unittest.TestCase):
         dados = {"usuario_id": "QA-CADASTRO-LIMITADO", "nome": "Conta de teste", "senha": SENHA_TESTE}
         chave = hashlib.sha256(b"cadastro:127.0.0.1").hexdigest()
         with self.db.transaction() as session:
-            session.merge(LimiteLogin(chave=chave, falhas=29, janela_em=utc_now()))
+            session.merge(LimiteLogin(chave=chave, falhas=auth.LIMITE_CADASTRO_ORIGEM - 1, janela_em=utc_now()))
         try:
             rota = "/auth/cadastro-cidadao"
             self.assertEqual(self.chamada(rota, dados=dict(dados, usuario_id="QA-ATOR-A"))[0], 409)
@@ -514,6 +517,35 @@ class Api06HTTPTests(unittest.TestCase):
         finally:
             with self.db.transaction() as session:
                 session.execute(delete(LimiteLogin).where(LimiteLogin.chave == chave))
+
+    def test_autocadastro_distingue_origens_assinadas_e_respeita_limite_global(self):
+        rota = "/auth/cadastro-cidadao"
+        dados = {"usuario_id": "QA-AUTOCADASTRO-ORIGEM", "nome": "Conta de teste", "senha": SENHA_TESTE}
+        origem_a, origem_b = "192.0.2.10", "192.0.2.11"
+        origem_local = hashlib.sha256(b"cadastro:127.0.0.1").hexdigest()
+        chave_a = hashlib.sha256(f"cadastro:{origem_a}".encode()).hexdigest()
+        chave_b = hashlib.sha256(f"cadastro:{origem_b}".encode()).hexdigest()
+        global_ = auth.CHAVE_CADASTRO_GLOBAL
+        instante = utc_now()
+        limite = auth.LIMITE_CADASTRO_ORIGEM
+        with self.db.transaction() as session:
+            session.merge(LimiteLogin(chave=origem_local, falhas=limite, janela_em=instante))
+            session.merge(LimiteLogin(chave=chave_a, falhas=limite, janela_em=instante))
+            session.merge(LimiteLogin(chave=global_, falhas=auth.LIMITE_CADASTRO_GLOBAL - 1, janela_em=instante))
+        try:
+            assinatura_a = cabecalhos_origem(origem_a, CHAVE_ORIGEM_TESTE)
+            assinatura_b = cabecalhos_origem(origem_b, CHAVE_ORIGEM_TESTE)
+            self.assertEqual(self.chamada(rota, dados=dados, headers=assinatura_a)[0], 429)
+            adulterado = {**assinatura_a, CABECALHO_ORIGEM: origem_b}
+            self.assertEqual(self.chamada(rota, dados=dados, headers=adulterado)[0], 429)
+            self.assertEqual(self.chamada(rota, dados=dados, headers=assinatura_b)[0], 201)
+            assinatura_c = cabecalhos_origem("192.0.2.12", CHAVE_ORIGEM_TESTE)
+            self.assertEqual(self.chamada(rota, dados=dados, headers=assinatura_c)[0], 429)
+        finally:
+            with self.db.transaction() as session:
+                session.execute(delete(LimiteLogin).where(
+                    LimiteLogin.chave.in_([origem_local, chave_a, chave_b, global_]),
+                ))
 
     def test_gestor_cadastra_cidadao_com_vinculo_proprio_e_auditoria(self):
         gestor = self.login("QA-ATOR-G")

@@ -150,8 +150,9 @@ class ClienteAPI:
 
     def enviar_json(
         self, caminho: str, dados: dict, *, status_esperado: int, token: SecretStr | None = None,
+        cabecalhos_extras: dict[str, str] | None = None,
     ) -> dict:
-        cabecalhos = {"Accept": "application/json", "Content-Type": "application/json"}
+        cabecalhos = {"Accept": "application/json", "Content-Type": "application/json", **(cabecalhos_extras or {})}
         if token is not None:
             cabecalhos["Authorization"] = f"Bearer {token.get_secret_value()}"
         pedido = Request(

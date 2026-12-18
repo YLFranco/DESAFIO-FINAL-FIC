@@ -14,6 +14,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, hide_input_in_errors=True)
 
     app_name: str = Field(default="EduOrienta MT", min_length=1, max_length=80)
+    cadastro_chave_origem: SecretStr | None = Field(default=None, min_length=32, max_length=128)
     app_env: Literal["local", "homologacao", "producao"] = "local"
     app_version: str = __version__
     app_commit: str = Field(default="local", pattern=r"^(local|[0-9a-f]{40})$")
@@ -45,6 +46,7 @@ def read_settings() -> Settings:
     load_dotenv(dotenv_path=".env", override=False)
     return Settings(
         app_name=os.getenv("EDUORIENTA_APP_NAME", "EduOrienta MT"),
+        cadastro_chave_origem=os.getenv("EDUORIENTA_CADASTRO_CHAVE_ORIGEM") or None,
         app_env=os.getenv("EDUORIENTA_APP_ENV", "local"),
         app_commit=os.getenv("EDUORIENTA_APP_COMMIT", "local"),
         database_path=os.getenv("EDUORIENTA_DATABASE_PATH", "data/operacional.sqlite3"),
