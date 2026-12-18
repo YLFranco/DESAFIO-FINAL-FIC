@@ -17,6 +17,10 @@ from app.persistence.models import (
 from app.persistence.repository import ConflitoPersistencia
 
 RODADAS = 600_000
+JANELA_CADASTRO = timedelta(minutes=1)
+LIMITE_CADASTRO_ORIGEM = 10
+LIMITE_CADASTRO_GLOBAL = 60
+CHAVE_CADASTRO_GLOBAL = hashlib.sha256(b"cadastro-cidadao-total").hexdigest()
 IDENTIFICADOR = TypeAdapter(Identificador)
 PERFIL_QUE_CADASTRA = {
     Perfil.CIDADAO: Perfil.GESTOR,
@@ -133,12 +137,12 @@ def cadastrar_usuario(database, token, usuario_id, nome, perfil, senha, *, estud
     return Actor(usuario_id, nome, perfis)
 
 
-def _janela_tentativas(session, chave, instante):
+def _janela_tentativas(session, chave, instante, janela=timedelta(minutes=15)):
     limite = session.get(LimiteLogin, chave)
     if limite is None:
         limite = LimiteLogin(chave=chave, falhas=0, janela_em=instante)
         session.add(limite)
-    elif instante - limite.janela_em >= timedelta(minutes=15):
+    elif instante - limite.janela_em >= janela:
         limite.falhas, limite.janela_em = 0, instante
     return limite
 
@@ -146,11 +150,14 @@ def _janela_tentativas(session, chave, instante):
 def cadastrar_cidadao(database, usuario_id, nome, senha, origem):
     """Cria uma conta cidadã com as credenciais escolhidas pelo titular."""
     chave = hashlib.sha256(f"cadastro:{origem}".encode()).hexdigest()
+    instante = utc_now()
     with database.transaction() as session:
-        limite = _janela_tentativas(session, chave, utc_now())
-        if limite.falhas >= 30:
+        limite = _janela_tentativas(session, chave, instante, JANELA_CADASTRO)
+        total = _janela_tentativas(session, CHAVE_CADASTRO_GLOBAL, instante, JANELA_CADASTRO)
+        if limite.falhas >= LIMITE_CADASTRO_ORIGEM or total.falhas >= LIMITE_CADASTRO_GLOBAL:
             raise AcessoRecusado("Tente novamente mais tarde.", 429)
         limite.falhas += 1
+        total.falhas += 1
 
     senha_hash = derivar_senha(senha)
     perfis = frozenset({Perfil.CIDADAO})
