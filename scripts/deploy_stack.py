@@ -39,6 +39,8 @@ MANIFEST_KEYS = {"schema_version", "commit", "environment", "api_commit", "ui_co
                  "n8n_image", "images", "files", "n8n_exports"}
 API_KEYS = {"OPENAI_API_KEY": "openai.env", "EDUORIENTA_N8N_CHAVE_API": "n8n-api.env",
             "EDUORIENTA_N8N_CHAVE_EVENTO": "n8n-evento.env"}
+CADASTRO_KEY = "EDUORIENTA_CADASTRO_CHAVE_ORIGEM"
+PRIVATE_KEYS = {**API_KEYS, CADASTRO_KEY: "cadastro-origem.env"}
 ORIENTACAO_URL = "http://n8n:5678/webhook/eduorienta/orientacoes"
 N8N_ENVIRONMENT = {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba",
                    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true", "N8N_LOG_LEVEL": "warn",
@@ -252,9 +254,9 @@ class StackDeployment:
         no_symlinks(secrets)
         if not secrets.is_dir():
             raise DeployError("Diretorio privado deve ser preparado previamente.")
-        self.api_files = {key: secrets / name for key, name in API_KEYS.items()
+        self.private_files = {key: secrets / name for key, name in PRIVATE_KEYS.items()
                           if (secrets / name).exists() or (secrets / name).is_symlink()}
-        paths = (secrets / "deploy.json", secrets / "n8n.env", *self.api_files.values())
+        paths = (secrets / "deploy.json", secrets / "n8n.env", *self.private_files.values())
         for path in paths:
             regular_file(path)
         if self.check_permissions:
@@ -265,17 +267,19 @@ class StackDeployment:
                     raise DeployError("Segredos exigem dono root e permissoes privadas 700/600.")
         # Um token literal por arquivo. Nao permitir interpolacao, variaveis
         # Compose adicionais, redirecionamentos de caminho nem configuracao do daemon.
-        self.api_keys = dict.fromkeys(API_KEYS, "")
-        for key, path in self.api_files.items():
+        tokens = dict.fromkeys(PRIVATE_KEYS, "")
+        for key, path in self.private_files.items():
             try:
                 raw = path.read_bytes() if path.stat().st_size <= 1024 else b""
                 pattern = r"[A-Za-z0-9_.-]{1,512}" if key == "OPENAI_API_KEY" else r"[A-Za-z0-9_.-]{32,128}"
                 token = re.fullmatch(key + "=(" + pattern + r")\r?\n?", raw.decode("ascii"))
                 if not token:
                     raise ValueError
-                self.api_keys[key] = token.group(1)
+                tokens[key] = token.group(1)
             except (OSError, ValueError):
-                raise DeployError("Arquivo privado da API invalido. Esperado um token literal por arquivo.") from None
+                raise DeployError("Arquivo privado da stack invalido. Esperado um token literal por arquivo.") from None
+        self.cadastro_key = tokens.pop(CADASTRO_KEY)
+        self.api_keys = tokens
         evento = self.api_keys["EDUORIENTA_N8N_CHAVE_EVENTO"]
         servico = self.api_keys["EDUORIENTA_N8N_CHAVE_API"]
         if evento and (not servico or evento == servico):
@@ -360,7 +364,7 @@ class StackDeployment:
         command = ["docker", "compose", "--project-name", f"eduorienta-{self.environment}",
                    "--env-file", os.devnull]
         if private_api:
-            for path in self.api_files.values():
+            for path in self.private_files.values():
                 command.extend(("--env-file", str(path)))
         for path in self.compose_files(record):
             command.extend(("--file", str(path)))
@@ -372,7 +376,7 @@ class StackDeployment:
         regular_file(overlay)
         return [*(Path(record["release"]) / name for name in COMPOSE_FILES), overlay]
 
-    def validate_compose(self, record: dict) -> None:
+    def validate_compose(self, record: dict) -> bool:
         """Codigo recebido so pode executar nos tres containers restritos.
 
         Os modelos e valores resolvidos ficam apenas em memoria. Compose v2
@@ -382,21 +386,47 @@ class StackDeployment:
         source = self.compose(record, "config", "--no-interpolate", "--no-normalize",
                               "--no-env-resolution", "--no-path-resolution", "--format", "json")
         try:
-            self._n8n_source_policy(json.loads(source))
+            model = json.loads(source)
+            self._n8n_source_policy(model)
+            com_cadastro = self._cadastro_source_policy(model)
+            if com_cadastro and not self.cadastro_key:
+                raise DeployError("Prepare o arquivo privado cadastro-origem.env antes de publicar o autocadastro.")
             self.compose(record, "config", "--quiet")
             raw = self.compose(record, "config", "--no-env-resolution", "--format", "json")
             config = json.loads(raw)
             resolved = self.trusted_n8n_environment(record) if "env_file" not in config["services"]["n8n"] else None
-            self._compose_policy(config, record, resolved_n8n=resolved)
-            if self.api_files:
+            self._compose_policy(config, record, resolved_n8n=resolved, com_cadastro=com_cadastro)
+            if self.private_files:
                 # Comparar o modelo completo, inclusive healthchecks e argumentos de build.
                 # Inserir os tokens nao pode alterar nenhum outro campo ou servico.
                 private = self.compose(record, "config", "--no-env-resolution", "--format", "json", private_api=True)
                 config["services"]["api"]["environment"].update(self.api_keys)
+                if com_cadastro:
+                    for name in ("api", "ui"):
+                        config["services"][name]["environment"][CADASTRO_KEY] = self.cadastro_key
                 if json.loads(private) != config:
-                    raise ValueError("api")
+                    raise ValueError("private")
+            return com_cadastro
         except (ValueError, TypeError, KeyError, AttributeError):
             raise DeployError("Compose efetivo viola o contrato restrito da stack.") from None
+
+    @staticmethod
+    def _cadastro_source_policy(source: dict) -> bool:
+        environments = []
+        for name in ("api", "ui"):
+            environment = source["services"][name]["environment"]
+            if isinstance(environment, list):
+                entries = [entry.partition("=") for entry in environment]
+                environment = {key: value if separator else None for key, separator, value in entries}
+                if len(entries) != len(environment):
+                    raise ValueError("cadastro")
+            if not isinstance(environment, dict):
+                raise ValueError("cadastro")
+            environments.append(environment)
+        enabled = any(CADASTRO_KEY in env for env in environments)
+        if enabled and any(env.get(CADASTRO_KEY) != "${" + CADASTRO_KEY + ":-}" for env in environments):
+            raise ValueError("cadastro")
+        return enabled
 
     def _n8n_source_policy(self, source: dict) -> None:
         if any("env_file" in source["services"][name] for name in ("api", "ui")):
@@ -443,7 +473,7 @@ class StackDeployment:
                 regular_file(temporary)
                 temporary.unlink()
 
-    def _compose_policy(self, config: dict, record: dict, *, resolved_n8n=None) -> None:
+    def _compose_policy(self, config: dict, record: dict, *, resolved_n8n=None, com_cadastro=False) -> None:
         def require(condition):
             if not condition:
                 raise ValueError("policy")
@@ -469,6 +499,9 @@ class StackDeployment:
                    "EDUORIENTA_API_TIMEOUT": "5", "EDUORIENTA_UI_PERFIS_DEMO": "false", "HOME": "/tmp"},
             "n8n": N8N_ENVIRONMENT if resolved_n8n is None else resolved_n8n,
         }
+        if com_cadastro:
+            for name in ("api", "ui"):
+                expected_environments[name][CADASTRO_KEY] = ""
         common = {"image", "user", "restart", "environment", "ports", "volumes", "networks",
                   "tmpfs", "security_opt", "cap_drop", "healthcheck", "read_only", "command", "entrypoint"}
         for service in SERVICES:
@@ -612,7 +645,7 @@ class StackDeployment:
                 self.run(["docker", "pull", record["n8n_image"]], record, timeout=600)
                 record["images"] = self.resolve_images(record)
             else:
-                record["images"] = self.active_images(record)
+                record["images"] = self.active_images(record, com_cadastro=self.validate_compose(record))
                 revision = self.ui_revision(record)
                 if revision != record["commit"]:
                     record["ui_commit"] = revision
@@ -622,13 +655,14 @@ class StackDeployment:
         self.require_images(record)
         return record
 
-    def preflight(self, record: dict) -> None:
+    def preflight(self, record: dict) -> bool:
         self.require_images(record)
-        self.validate_compose(record)
+        com_cadastro = self.validate_compose(record)
         self.compose(record, "run", "--rm", "--no-deps", "--pull", "never", "-T",
                      "--entrypoint", "python", "api", "-B", "-c", SCHEMA_CHECK, timeout=120)
+        return com_cadastro
 
-    def verify(self, record: dict) -> None:
+    def verify(self, record: dict, *, com_cadastro: bool) -> None:
         if self.health is not None:
             if not self.health(record):
                 raise DeployError("Verificacao de saude da stack falhou.")
@@ -641,29 +675,34 @@ class StackDeployment:
             self.run(command, record, timeout=420)
         # O smoke checa metadata API, tres healths, rede e bindings; aqui liga
         # os containers saudaveis aos IDs guardados no manifesto.
-        if self.active_images(record) != record["images"]:
+        if self.active_images(record, com_cadastro=com_cadastro) != record["images"]:
             raise DeployError("Container ativo diverge da imagem registrada.")
 
-    def check_api_keys(self, record: dict, name: str, identifier: str) -> None:
+    def check_private_keys(self, record: dict, name: str, identifier: str, *, com_cadastro: bool) -> None:
         raw = self.run(["docker", "inspect", "--format", "{{json .Config.Env}}", identifier], record, timeout=30)
         try:
             pairs = json.loads(raw)
             if not isinstance(pairs, list):
                 raise ValueError
             env = dict(pair.split("=", 1) for pair in pairs)
+            if com_cadastro and name in ("api", "ui"):
+                if env.get(CADASTRO_KEY) != self.cadastro_key:
+                    raise ValueError
+            elif CADASTRO_KEY in env:
+                raise ValueError
             for key, value in self.api_keys.items():
                 if (name == "api" and env.get(key, "") != value) or (name != "api" and key in env):
                     raise ValueError
         except (AttributeError, TypeError, ValueError):
-            raise DeployError("Variaveis privadas da API divergentes na stack. Valores omitidos.") from None
+            raise DeployError("Variaveis privadas divergentes na stack. Valores omitidos.") from None
 
-    def active_images(self, record: dict) -> dict:
+    def active_images(self, record: dict, *, com_cadastro: bool) -> dict:
         images = {}
         for name in SERVICES:
             identifiers = self.compose(record, "ps", "--quiet", name).split()
             if len(identifiers) != 1 or not re.fullmatch(r"[0-9a-f]{64}", identifiers[0]):
                 raise DeployError("Esperado um container por servico.")
-            self.check_api_keys(record, name, identifiers[0])
+            self.check_private_keys(record, name, identifiers[0], com_cadastro=com_cadastro)
             raw = self.run(["docker", "inspect", "--format", "{{json .Image}}", identifiers[0]], record, timeout=30)
             try:
                 image = json.loads(raw)
@@ -676,12 +715,12 @@ class StackDeployment:
 
     def up(self, record: dict) -> None:
         self.require_images(record)
-        self.validate_compose(record)
+        com_cadastro = self.validate_compose(record)
         if not self.restoring:
             self.switching = True
         self.compose(record, "up", "-d", "--no-build", "--pull", "never", "--wait",
                      "--wait-timeout", "180", *SERVICES, timeout=240, private_api=True)
-        self.verify(record)
+        self.verify(record, com_cadastro=com_cadastro)
 
     def save_manifest(self, record: dict) -> None:
         path = Path(record["release"]) / "stack-manifest.json"
@@ -745,12 +784,12 @@ class StackDeployment:
             raise DeployError("Mudanca de imagem n8n exige migracao manual administrada.")
         # Exige a versao atual restauravel ANTES de qualquer troca.
         if current is not None:
-            self.preflight(current)
-            if self.active_images(current) != current["images"]:
+            cadastro_atual = self.preflight(current)
+            if self.active_images(current, com_cadastro=cadastro_atual) != current["images"]:
                 raise DeployError("Stack ativa diverge da versao de retorno. Troca recusada.")
-        self.preflight(target)
+        cadastro_alvo = self.preflight(target)
         if adopt:
-            self.verify(target)
+            self.verify(target, com_cadastro=cadastro_alvo)
             try:
                 self.remaining()
                 self.save_manifest(target)
