@@ -76,7 +76,7 @@ def _criar_conta(session, usuario_id, nome, perfis, senha_hash):
 
 
 def provisionar(database, usuario_id, nome, perfis, senha):
-    """Administracao local confiavel, sem rota publica de cadastro/elevacao."""
+    """Provisionamento local de contas e perfis pela administração."""
     usuario_id = IDENTIFICADOR.validate_python(usuario_id)
     perfis = frozenset(Perfil(p) for p in perfis)
     if not perfis or not isinstance(nome, str) or not nome.strip():
@@ -133,6 +133,35 @@ def cadastrar_usuario(database, token, usuario_id, nome, perfil, senha, *, estud
     return Actor(usuario_id, nome, perfis)
 
 
+def _janela_tentativas(session, chave, instante):
+    limite = session.get(LimiteLogin, chave)
+    if limite is None:
+        limite = LimiteLogin(chave=chave, falhas=0, janela_em=instante)
+        session.add(limite)
+    elif instante - limite.janela_em >= timedelta(minutes=15):
+        limite.falhas, limite.janela_em = 0, instante
+    return limite
+
+
+def cadastrar_cidadao(database, usuario_id, nome, senha, origem):
+    """Cria uma conta cidadã com as credenciais escolhidas pelo titular."""
+    chave = hashlib.sha256(f"cadastro:{origem}".encode()).hexdigest()
+    with database.transaction() as session:
+        limite = _janela_tentativas(session, chave, utc_now())
+        if limite.falhas >= 30:
+            raise AcessoRecusado("Tente novamente mais tarde.", 429)
+        limite.falhas += 1
+
+    senha_hash = derivar_senha(senha)
+    perfis = frozenset({Perfil.CIDADAO})
+    with database.transaction() as session:
+        if session.get(Usuario, usuario_id) is not None:
+            raise ConflitoPersistencia("Identificador ja cadastrado")
+        _criar_conta(session, usuario_id, nome, perfis, senha_hash)
+        session.add(Evento(tipo="cidadao_autocadastrado", ator_id=usuario_id))
+    return Actor(usuario_id, nome, perfis)
+
+
 def entrar(database, usuario_id, senha, origem, *, agora=utc_now, duracao=timedelta(hours=8)):
     instante = agora()
     # Nao confia em X-Forwarded-For. O proxy deve limitar conexoes antes da API.
@@ -140,12 +169,7 @@ def entrar(database, usuario_id, senha, origem, *, agora=utc_now, duracao=timede
     token, pessoa, expiracao = None, None, None
     bloqueado = False
     with database.transaction() as session:
-        limite = session.get(LimiteLogin, chave)
-        if limite is None:
-            limite = LimiteLogin(chave=chave, falhas=0, janela_em=instante)
-            session.add(limite)
-        elif instante - limite.janela_em >= timedelta(minutes=15):
-            limite.falhas, limite.janela_em = 0, instante
+        limite = _janela_tentativas(session, chave, instante)
         bloqueado = limite.falhas >= 8
         if not bloqueado:
             credencial = session.get(CredencialUsuario, usuario_id)

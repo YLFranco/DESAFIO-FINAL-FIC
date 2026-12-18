@@ -1,6 +1,6 @@
 # API06 (#8) — autenticação, autorização e originais privados
 
-O servidor oferece login, encerramento de sessão, cadastro autenticado de cidadãos e revisores, solicitações e anexos privados. A administração local provisiona o gestor inicial. Cada conta tem credenciais próprias.
+O servidor oferece login, encerramento de sessão, autocadastro de cidadãos, cadastro autenticado de cidadãos e revisores, solicitações e anexos privados. A administração local provisiona o gestor inicial. Cada conta tem credenciais próprias.
 
 ## Preparar o banco e contas fictícias
 
@@ -18,6 +18,8 @@ O comando `criar` pede a senha duas vezes sem eco no terminal. Para revisor e ge
 
 ## Cadastro na interface
 
+Na tela **Entrar**, selecione **Cadastrar** e escolha suas próprias credenciais na tela **Cadastro**. Após a confirmação, o sistema volta à tela de login. O autocadastro habilita a área do cidadão e mantém a verificação do vínculo como uma operação administrativa. Para permitir pedidos de um cidadão já cadastrado, confira o vínculo e use o comando `vinculo` acima com os identificadores correspondentes.
+
 Abra **Cadastro de usuários** na área autenticada. O gestor cadastra cidadãos. Um revisor individual ativo cadastra outros revisores autorizados pela equipe. O provisionamento local continua responsável pelas contas de gestor e pelos vínculos verificados de responsáveis e representantes.
 
 Para um cidadão com vínculo próprio de estudante maior verificado, marque a opção correspondente. A conta usa seu identificador como código do próprio estudante. Para testar o isolamento em homologação, cadastre uma segunda conta cidadã com identificador fictício distinto. Entregue a senha inicial por um canal protegido e use a segunda conta em uma sessão separada.
@@ -29,6 +31,7 @@ O cadastro confere a sessão e o perfil dentro da transação, rejeita identific
 | Método e rota | Entrada / controle |
 | --- | --- |
 | `POST /api/v1/auth/login` | JSON `usuario_id`, `senha`; devolve `access_token`, `token_type`, `expira_em`, `usuario` com id/nome/perfis |
+| `POST /api/v1/auth/cadastro-cidadao` | JSON `usuario_id`, `nome`, `senha`; cria conta de cidadão (201), preserva contas existentes (409) e limita a 30 tentativas válidas por origem em 15 minutos (429) |
 | `GET /api/v1/auth/me` | Identidade e perfis atuais, conferidos no banco |
 | `POST /api/v1/auth/logout` | Revoga o token apresentado; resposta 204 |
 | `POST /api/v1/usuarios` | Cadastro autenticado. JSON `usuario_id`, `nome`, `perfil`, `senha` e `estudante_maior_verificado` opcional. Resposta 201 com a identidade criada, 403 para perfil sem permissão e 409 para identificador existente |

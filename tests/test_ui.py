@@ -273,13 +273,14 @@ class ExecucaoInterface:
 
 @unittest.skipUnless(TEM_STREAMLIT, "instale requirements-ui.txt para os testes de interface")
 class InterfaceTests(ExecucaoInterface, unittest.TestCase):
-    def test_tela_inicial_identifica_prototipo_e_falha_de_conexao(self):
+    def test_tela_inicial_identifica_prototipo_sem_aviso_de_conexao(self):
         app = self.iniciar()
         self.assertFalse(app.exception)
         self.assertEqual(app.title[0].value, "Entrar")
         self.assertIn("Protótipo acadêmico", self.textos(app))
-        self.assertFalha(app)
-        self.assertEqual([item.label for item in app.text_input], ["Usuário", "Senha"])
+        self.assertFalse(app.error)
+        self.assertEqual(app.text_input(key="_login_usuario").label, "Usuário")
+        self.assertEqual(app.text_input(key="_login_senha").label, "Senha")
         self.assertEqual(app.radio[0].label, "Perfil fictício")
 
     def test_login_sem_api_mostra_mensagem_compreensivel(self):
@@ -343,11 +344,12 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
         self.api_url = self.base
         return super().iniciar(EDUORIENTA_APP_ENV="homologacao", EDUORIENTA_UI_PERFIS_DEMO="false", **variaveis)
 
-    def test_tela_inicial_mostra_api_disponivel(self):
+    def test_tela_inicial_mostra_login_e_cadastro_sem_status_da_api(self):
         app = self.iniciar()
         self.assertFalse(app.exception)
-        self.assertIn(f"API disponível · contratos {CONTRACT_VERSION}", " ".join(item.value for item in app.success))
-        self.assertEqual([botao.label for botao in app.button], ["Entrar"])
+        self.assertFalse(app.success)
+        self.assertNotIn("API disponível", self.textos(app))
+        self.assertEqual([botao.label for botao in app.button], ["Entrar", "Cadastrar"])
 
     def login(self, app, identificador, senha=None):
         app.text_input(key="_login_usuario").input(identificador)
@@ -362,6 +364,36 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
         self.assertEqual(app.text_input(key="_login_senha").value, "")
         self.assertNotIn(CHAVE_USUARIO, app.session_state)
         self.assertNotIn(CHAVE_SESSAO_API, app.session_state)
+
+    def test_cidadao_cria_conta_na_tela_de_login_e_entra_com_a_propria_senha(self):
+        app = self.iniciar()
+        self.assertIn("Não tem conta? Faça o cadastro", self.textos(app))
+        self.assertEqual([campo.key for campo in app.text_input], ["_login_usuario", "_login_senha"])
+        next(botao for botao in app.button if botao.label == "Cadastrar").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.title[0].value, "Cadastro")
+        next(botao for botao in app.button if botao.label == "Voltar para o login").click().run()
+        self.assertEqual(app.title[0].value, "Entrar")
+        next(botao for botao in app.button if botao.label == "Cadastrar").click().run()
+        identificador = "QA-AUTOCADASTRO-UI"
+        app.text_input(key="_cadastro_usuario").input(identificador)
+        app.text_input(key="_cadastro_nome").input("Pessoa fictícia do autocadastro")
+        app.text_input(key="_cadastro_senha").input(self.senha_fixture)
+        app.text_input(key="_cadastro_confirmacao").input("Senha que não confere")
+        next(botao for botao in app.button if botao.label == "Criar conta").click().run()
+        self.assertEqual(app.title[0].value, "Cadastro")
+        self.assertIn("repita a mesma senha", self.textos(app))
+        app.text_input(key="_cadastro_confirmacao").input(self.senha_fixture)
+        next(botao for botao in app.button if botao.label == "Criar conta").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.title[0].value, "Entrar")
+        self.assertTrue(any("Conta criada" in aviso.value for aviso in app.success))
+        self.assertEqual(app.text_input(key="_login_usuario").value, identificador)
+        self.assertEqual(app.text_input(key="_login_senha").value, "")
+        self.assertNotIn(CHAVE_SESSAO_API, app.session_state)
+        app = self.login(app, identificador)
+        self.assertEqual(app.title[0].value, "Área do cidadão")
+        self.assertEqual(app.session_state[CHAVE_USUARIO].perfis, (Perfil.CIDADAO,))
 
     def test_login_real_dos_tres_perfis_e_selecao_multiperfil(self):
         for identificador, titulo in (("QA-ATOR-A", "Área do cidadão"), ("QA-ATOR-R", "Área do revisor"),
