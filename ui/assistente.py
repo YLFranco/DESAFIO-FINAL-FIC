@@ -132,7 +132,7 @@ TERMOS_SERVICO = {
     Categoria.SED03: r"rematricul\w*|renov\w*\s+(?:(?:a|da|de|minha|uma)\s+){0,2}matricul\w*",
     Categoria.SED06: r"declarac\w*\s+(?:escolar|(?:de|da)\s+(?:matricul\w*|frequencia|escolaridade|conclusao))",
     Categoria.SED08: r"(?:matricul\w*\s+(?:na|no|em|para a)\s+)?(?:eja|supletivo|educacao de jovens e adultos)",
-    Categoria.SED02: (r"transferenc\w*|(?:mudar|trocar)\s+(?:(?:meu filho|minha filha)\s+)?de\s+escola"
+    Categoria.SED02: (r"transferenc\w*|(?:mudar|mudo|trocar|troco)\s+(?:(?:meu filho|minha filha)\s+)?de\s+escola"
                       r"|transferir(?:\s+\w+){0,6}\s+escola"),
     Categoria.SED04: (r"historico\s+(?:escolar|de notas|de estudos|da escola)|(?:meu|seu)\s+historico"
                       r"|(?:tirar|pedir|peco|solicitar|pegar)\s+(?:o\s+)?historico"),
