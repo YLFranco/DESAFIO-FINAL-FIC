@@ -360,7 +360,7 @@ class InterfaceComAPITests(ExecucaoInterface, unittest.TestCase):
 
     def test_login_incorreto_mostra_aviso_e_limpa_o_campo(self):
         app = self.login(self.iniciar(), "QA-ATOR-A", "senha-ficticia-errada")
-        self.assertIn("Usuário ou senha inválidos", self.textos(app))
+        self.assertEqual([aviso.value for aviso in app.error], ["Usuário ou senha inválidos."])
         self.assertEqual(app.text_input(key="_login_senha").value, "")
         self.assertNotIn(CHAVE_USUARIO, app.session_state)
         self.assertNotIn(CHAVE_SESSAO_API, app.session_state)
