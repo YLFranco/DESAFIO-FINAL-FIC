@@ -1,10 +1,12 @@
 """UI04 (#21): tela Assistente virtual da area do cidadao."""
 
+import re
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 from pydantic import ValidationError
 
+from app.contracts.v1 import RespostaRAGV1
 from app.contracts.v1.enums import ANO_LETIVO_ATIVO, Situacao
 from app.contracts.v1.portal_seduc import RespostaPortalSeducV1
 from ui import acompanhamento as acp
@@ -13,6 +15,16 @@ from ui.conexao import ClienteAPI, FalhaConexao
 from ui.sessao import usuario_atual
 
 PREFIXO = "chat_"
+MATRICULA_WEB_FAQ = "https://matricula.seduc.mt.gov.br/matweb/hwmatriculaweb.aspx?8="
+PORTARIA_MATRICULA_2027 = "https://iomat.mt.gov.br/legislacao/diario_oficial/detalhes/1019746"
+
+
+def falta_evidencia_documental(pergunta: str, rag: RespostaRAGV1) -> bool:
+    if rag.resultado != "sem_evidencia" or rag.ano_letivo != 2027:
+        return False
+    texto = regras.normalizar(pergunta)
+    return bool(re.search(r"\bmatricul\w*\b", texto)
+                and re.search(r"\b(?:document\w*|papelada|papeis|comprovantes?)\b", texto))
 
 
 def em_simulacao(config, usuario) -> bool:
@@ -38,7 +50,8 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
             return regras.montar_resposta_editais(assistente.consultar_editais(pergunta))
         rag = regras.validar_rag(assistente.orientar(pergunta, classificacao))
         portal = None
-        if not simulacao and rag.resultado == "sem_evidencia" and rag.ano_letivo == ANO_LETIVO_ATIVO:
+        if (not simulacao and rag.resultado == "sem_evidencia" and rag.ano_letivo == ANO_LETIVO_ATIVO
+                and not falta_evidencia_documental(pergunta, rag)):
             try:
                 portal = assistente.consultar_editais(pergunta)
             except (regras.AssistenteIndisponivel, FalhaConexao, ValidationError):
@@ -125,6 +138,14 @@ def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
             mostrar_fontes(resposta.fontes)
         if resposta.portal is not None:
             mostrar_portal(resposta.portal, complementar=resposta.rag is not None)
+        if (not mensagem.simulacao and resposta.rag is not None
+                and falta_evidencia_documental(mensagem.texto, resposta.rag)):
+            st.info("Referência oficial fora do acervo autorizado · Documentos para matrícula de 2027. "
+                    "A Matrícula Web orienta a atualizar os documentos no cadastro do estudante ou levar "
+                    "os originais e as cópias à unidade escolar para conferência. Confira a lista na pergunta 13 "
+                    "da Matrícula Web ou no art. 5º da Portaria nº 663/2026/GS/SEDUC/MT.")
+            st.link_button("Abrir dúvidas frequentes da Matrícula Web", MATRICULA_WEB_FAQ)
+            st.link_button("Consultar a Portaria nº 663/2026", PORTARIA_MATRICULA_2027)
         if resposta.requer_revisao:
             nota = " Na simulação, nada foi encaminhado." if mensagem.simulacao else ""
             st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")
@@ -179,7 +200,8 @@ def pagina_assistente() -> None:
         conversa.clear()
         st.rerun()
 
-    pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
+    with st.container():
+        pergunta = st.chat_input("Escreva sua pergunta", key=PREFIXO + "pergunta", max_chars=1000)
     if pergunta and pergunta.strip():
         processar(pergunta.strip(), usuario, config, cenario, conversa)
         st.rerun()
