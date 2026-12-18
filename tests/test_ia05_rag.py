@@ -36,6 +36,52 @@ class TestOrientacaoRAG(BaseIndice):
         self.assertEqual([("QA-FONTE-01", "qa01-0.1", "p. 1")],
                          [(f.id, f.versao, f.localizador) for f in resposta.fontes])
 
+    def test_pedido_de_vaga_e_solicitacao_de_vagas_citam_a_mesma_fonte(self):
+        texto = ("Comunicado fictício · 16 de outubro de 2026, 15h45 · Ciclo 2027. "
+                 "A secretaria prorrogou o prazo de solicitação de vagas. "
+                 "As inscrições devem ser realizadas até o dia 23 de outubro.")
+        origem = fonte("QA-FONTE-90", texto)
+        incidental = "A lista de vagas pode ser consultada até sexta-feira."
+        outra = fonte("QA-FONTE-91", incidental)
+        self.indice = self.abrir(PoliticaFicticia(origem, outra))
+        self.indice.sincronizar([documento(origem, texto), documento(outra, incidental)])
+        self.rag = OrientacaoRAG(self.indice)
+
+        original = "Até quando posso pedir uma vaga para 2027?"
+        for pergunta in (original, "Até quando posso solicitar vagas para 2027?"):
+            with self.subTest(pergunta=pergunta):
+                resposta = self.perguntar(pergunta)
+                self.assertEqual("fundamentada", resposta.resultado)
+                self.assertIn("23 de outubro de 2026 para o ano letivo de 2027", resposta.texto)
+                self.assertIn(f'“{texto}”', resposta.texto)
+                self.assertEqual([(origem.id, "p. 1", str(origem.url))],
+                                 [(f.id, f.localizador, str(f.url)) for f in resposta.fontes])
+
+        for resposta in (self.perguntar("Até quando posso pedir uma vaga para 2027 com prioridade?"),
+                         self.perguntar(original, ano=2026),
+                         self.perguntar(original, categoria=Categoria.SED04)):
+            self.assertEqual("sem_evidencia", resposta.resultado)
+            self.assertEqual([], resposta.fontes)
+
+        self.indice.revogar(origem.id, *DECISAO)
+        resposta = self.perguntar(original)
+        self.assertEqual("sem_evidencia", resposta.resultado)
+        self.assertEqual([], resposta.fontes)
+
+    def test_nao_infere_o_ano_do_prazo_em_mes_diferente_do_comunicado(self):
+        texto = ("Comunicado fictício · 16 de dezembro de 2026, 15h45 · Ciclo 2027. "
+                 "A secretaria prorrogou o prazo de solicitação de vagas. "
+                 "As inscrições devem ser realizadas até o dia 23 de janeiro.")
+        origem = fonte("QA-FONTE-90", texto)
+        self.indice = self.abrir(PoliticaFicticia(origem))
+        self.indice.sincronizar([documento(origem, texto)])
+        self.rag = OrientacaoRAG(self.indice)
+
+        resposta = self.perguntar("Até quando posso pedir uma vaga para 2027?")
+        self.assertEqual("fundamentada", resposta.resultado)
+        self.assertIn(f'“{texto}”', resposta.texto)
+        self.assertNotIn("23 de janeiro de", resposta.texto)
+
     def test_prazo_do_workflow_chega_ao_provedor_do_indice(self):
         self.preparar(1)
         entrada = SimpleNamespace(pergunta="Qual é o valor de QA-COR em 2027?", categoria=Categoria.SED10,
