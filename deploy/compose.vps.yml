@@ -4,6 +4,7 @@ services:
   api:
     user: "10001:10001"
     environment:
+      EDUORIENTA_CADASTRO_CHAVE_ORIGEM: ${EDUORIENTA_CADASTRO_CHAVE_ORIGEM:-}
       EDUORIENTA_DATABASE_PATH: /app/data/operacional.sqlite3
       EDUORIENTA_PRIVATE_PATH: /app/private
       EDUORIENTA_INDEX_PATH: /app/index
@@ -23,6 +24,7 @@ services:
     restart: unless-stopped
     environment:
       EDUORIENTA_APP_ENV: ${APP_ENV:?ambiente obrigatorio}
+      EDUORIENTA_CADASTRO_CHAVE_ORIGEM: ${EDUORIENTA_CADASTRO_CHAVE_ORIGEM:-}
       EDUORIENTA_API_URL: http://api:8000
       EDUORIENTA_API_TIMEOUT: "5"
       EDUORIENTA_UI_PERFIS_DEMO: "false"
