@@ -83,6 +83,7 @@ class ClassificacaoTests(unittest.TestCase):
             "Como funciona o atendimento educacional especializado?": Categoria.SED09,
             "Até quando posso confirmar a matrícula de 2027?": Categoria.SED10,
             "Até quando posso pedir uma vaga para 2027?": Categoria.SED10,
+            "Qual o periodo de matricula para 2027?": Categoria.SED10,
             "QUAIS PAPÉIS PRECISO LEVAR PARA A MATRÍCULA?": Categoria.SED10,
         }
         for pergunta, servico in casos.items():
@@ -195,6 +196,35 @@ class ProtocoloTests(unittest.TestCase):
                 self.assertIn("Não encontrei entre as suas solicitações", resposta.texto)
                 self.assertNotIn("QA-ENT-09", repr(resposta))
 
+    def test_ultimo_protocolo_detalha_so_o_mais_recente_da_conta(self):
+        usuario = "QA-ATOR-A"
+        simulacao = acp.SimulacaoLocal()
+        antigo, = simulacao.listar(usuario)
+        alheio, = simulacao.listar("QA-ATOR-B")
+        recente = antigo.model_copy(update={"solicitacao": antigo.solicitacao.model_copy(update={
+            "protocolo": "LAB-EDU-0100",
+            "criada_em": alheio.solicitacao.criada_em,
+        })})
+        consulta = mock.Mock()
+        consulta.listar.return_value = [antigo, recente, alheio]
+        consulta.detalhar.return_value = recente
+        assistente = regras.AssistenteAPI(mock.Mock(), consulta)
+
+        pergunta = regras.classificar("Qual o andamento do meu ultimo protocolo?")
+        self.assertEqual(pergunta.tipo, "protocolo")
+        self.assertTrue(pergunta.ultimo_protocolo)
+        itens = assistente.consultar_protocolos(usuario, pergunta.protocolos, ultimo=pergunta.ultimo_protocolo)
+        consulta.detalhar.assert_called_once_with("LAB-EDU-0100", usuario)
+        resposta = regras.montar_resposta_protocolos(itens, pergunta.protocolos, ultimo=True)
+        self.assertEqual([item.protocolo for item in resposta.protocolos], ["LAB-EDU-0100"])
+        self.assertIn("mais recente", resposta.texto)
+
+        consulta.listar.return_value = [alheio]
+        consulta.detalhar.reset_mock()
+        vazia = assistente.consultar_protocolos(usuario, (), ultimo=True)
+        self.assertIn("Nova solicitação", regras.montar_resposta_protocolos(vazia, (), ultimo=True).texto)
+        consulta.detalhar.assert_not_called()
+
     def test_outros_perfis_nao_tem_protocolos(self):
         self.assertEqual(regras.SimulacaoAssistente().consultar_protocolos("QA-ATOR-R", ()), [])
 
@@ -302,15 +332,18 @@ class TelaAssistenteTests(unittest.TestCase):
         comunicado = (
             "https://www3.seduc.mt.gov.br/w/seduc-estende-at%C3%A9-23-de-outubro-o-per%C3%ADodo-de-solicita%C3%A7%C3%A3o-de-vagas-na-rede-estadual"
         )
+        comunicado_vagas = (
+            "https://www3.seduc.mt.gov.br/w/rede-estadual-tem-vagas-para-2027-seduc-orienta-fam%C3%ADlias-que-perderam-prazo-da-matr%C3%ADcula-web"
+        )
         casos = (
             ("Quais os documentos necessários para matricula?", Categoria.SED10, comunicado),
             ("Quais os documentos necessários para matricula em 2027?", Categoria.SED10, comunicado),
             ("Como faço a matrícula do meu filho?", Categoria.SED01, servicos + "solicitar-matricula-web"),
             ("Como faço a matrícula conforme o edital?", Categoria.SED01, servicos + "solicitar-matricula-web"),
-            ("Como mudar meu filho de escola?", Categoria.SED02,
-             servicos + "solicitar-transferencia-de-estudante-entre-escolas-da-rede-estadual"),
-            ("Como mudo meu filho de escola?", Categoria.SED02,
-             servicos + "solicitar-transferencia-de-estudante-entre-escolas-da-rede-estadual"),
+            ("Como mudar meu filho de escola?", Categoria.SED02, comunicado_vagas),
+            ("Como mudo meu filho de escola?", Categoria.SED02, comunicado_vagas),
+            ("Como faço a transferencia escolar?", Categoria.SED02, comunicado_vagas),
+            ("Qual o periodo de matricula para 2027?", Categoria.SED10, comunicado),
             ("Como renovar a matrícula?", Categoria.SED03, servicos + "solicitar-rematricula-escolar"),
             ("Como faço pra tirar o histórico?", Categoria.SED04,
              servicos + "solicitar-historico-escolar-de-escola-estadual"),
@@ -321,8 +354,7 @@ class TelaAssistenteTests(unittest.TestCase):
             ("Como peço declaração de frequência?", Categoria.SED06,
              servicos + "solicitar-atestado-de-frequencia-escolar-de-escola-estadual"),
             ("Como pedir certificado de conclusão?", Categoria.SED05, None),
-            ("Como matricular meu filho se perdi o prazo?", Categoria.SED01,
-             "https://www3.seduc.mt.gov.br/w/rede-estadual-tem-vagas-para-2027-seduc-orienta-fam%C3%ADlias-que-perderam-prazo-da-matr%C3%ADcula-web"),
+            ("Como matricular meu filho se perdi o prazo?", Categoria.SED01, comunicado_vagas),
         )
         for pergunta, categoria, url in casos:
             with self.subTest(pergunta=pergunta):
