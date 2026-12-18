@@ -3,6 +3,7 @@
 import streamlit as st
 
 from app.contracts.v1.enums import Perfil
+from app.core.cadastro_origem import cabecalhos_origem
 from ui.conexao import ClienteAPI, FalhaConexao, IdentidadeAPI
 from ui.sessao import CHAVE_SESSAO_API, SessaoAPI, usuario_atual
 from ui.solicitacao import texto_seguro
@@ -36,9 +37,12 @@ def formulario_cadastro_cidadao(config) -> str | None:
         return None
     try:
         cliente = ClienteAPI(config.api_url, config.api_timeout)
+        chave = config.cadastro_chave_origem
+        origem = cabecalhos_origem(st.context.headers.get("X-Real-IP", ""), chave.get_secret_value()) if chave else {}
         dados = cliente.enviar_json(
             "/api/v1/auth/cadastro-cidadao",
-            {"usuario_id": identificador, "nome": nome, "senha": senha}, status_esperado=201,
+            {"usuario_id": identificador, "nome": nome, "senha": senha},
+            status_esperado=201, cabecalhos_extras=origem,
         )
         conta = IdentidadeAPI.model_validate(dados)
         if conta.id != identificador or conta.perfis != {Perfil.CIDADAO}:
