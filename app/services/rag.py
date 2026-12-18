@@ -23,7 +23,8 @@ class Pergunta(Protocol):
 IGNORAR = frozenset({
     "como", "qual", "quais", "quem", "quando", "onde", "que", "porque", "sobre", "para",
     "dos", "das", "nos", "nas", "pelo", "pela", "por", "uma", "uns", "umas", "sao", "ser",
-    "pode", "podem", "posso", "gostaria", "saber", "preciso", "necessario", "favor", "valor",
+    "pode", "podem", "posso", "gostaria", "saber", "preciso", "necessario", "necessaria", "necessarios",
+    "necessarias", "favor", "valor",
     "marcador", "ano", "letivo", "anos", "ciclo", "fazer", "funciona", "solicitar",
 })
 ANO = re.compile(r"(?<![\w-])(?:19|20|21)[0-9]{2}(?![\w-])")
