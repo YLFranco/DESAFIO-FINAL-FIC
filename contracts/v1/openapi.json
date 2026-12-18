@@ -1,0 +1,5447 @@
+{
+  "components": {
+    "schemas": {
+      "AnexoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "formato": {
+            "$ref": "#/components/schemas/FormatoEntrada"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "nome_original": {
+            "minLength": 1,
+            "title": "Nome Original",
+            "type": "string"
+          },
+          "origem": {
+            "const": "anexo_particular",
+            "default": "anexo_particular",
+            "title": "Origem",
+            "type": "string"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "recebido_em": {
+            "format": "date-time",
+            "title": "Recebido Em",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "tamanho_bytes": {
+            "minimum": 1,
+            "title": "Tamanho Bytes",
+            "type": "integer"
+          },
+          "tipo_mime": {
+            "minLength": 1,
+            "title": "Tipo Mime",
+            "type": "string"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "protocolo",
+          "formato",
+          "nome_original",
+          "tipo_mime",
+          "tamanho_bytes",
+          "sha256",
+          "recebido_em"
+        ],
+        "title": "AnexoV1",
+        "type": "object"
+      },
+      "AtendimentoEncaminhado": {
+        "additionalProperties": false,
+        "properties": {
+          "minuta_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Minuta Id",
+            "type": "string"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao_minuta": {
+            "minimum": 1.0,
+            "title": "Versao Minuta",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "minuta_id",
+          "versao_minuta",
+          "repetida"
+        ],
+        "title": "AtendimentoEncaminhado",
+        "type": "object"
+      },
+      "AtendimentoRegistrado": {
+        "additionalProperties": false,
+        "properties": {
+          "anexos": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Anexos",
+            "type": "array"
+          },
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "pergunta_geral": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pergunta Geral"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "versao_solicitacao": {
+            "minimum": 1.0,
+            "title": "Versao Solicitacao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "versao_solicitacao",
+          "chave_idempotencia"
+        ],
+        "title": "AtendimentoRegistrado",
+        "type": "object"
+      },
+      "CampoExtraidoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "estado": {
+            "$ref": "#/components/schemas/EstadoCampo"
+          },
+          "nome": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Nome",
+            "type": "string"
+          },
+          "origem": {
+            "$ref": "#/components/schemas/OrigemExtracaoV1"
+          },
+          "valor": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "nome",
+          "valor",
+          "estado",
+          "origem"
+        ],
+        "title": "CampoExtraidoV1",
+        "type": "object"
+      },
+      "Categoria": {
+        "enum": [
+          "SED01",
+          "SED02",
+          "SED03",
+          "SED04",
+          "SED05",
+          "SED06",
+          "SED07",
+          "SED08",
+          "SED09",
+          "SED10",
+          "NAO_CLASSIFICADA"
+        ],
+        "title": "Categoria",
+        "type": "string"
+      },
+      "ComandoVersao": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "esperado_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Esperado Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "esperado_sha256",
+          "chave_idempotencia"
+        ],
+        "title": "ComandoVersao",
+        "type": "object"
+      },
+      "ComplementoPendente": {
+        "additionalProperties": false,
+        "properties": {
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "situacao": {
+            "const": "aguardando_complementacao",
+            "default": "aguardando_complementacao",
+            "title": "Situacao",
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocolo",
+          "repetida"
+        ],
+        "title": "ComplementoPendente",
+        "type": "object"
+      },
+      "ConsultaRevisaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "anexos": {
+            "items": {
+              "$ref": "#/components/schemas/AnexoV1"
+            },
+            "title": "Anexos",
+            "type": "array"
+          },
+          "extracoes": {
+            "items": {
+              "$ref": "#/components/schemas/ExtracaoV1"
+            },
+            "title": "Extracoes",
+            "type": "array"
+          },
+          "pendencias": {
+            "items": {
+              "$ref": "#/components/schemas/PendenciaRevisao"
+            },
+            "title": "Pendencias",
+            "type": "array"
+          },
+          "solicitacao": {
+            "$ref": "#/components/schemas/SolicitacaoV1"
+          },
+          "trilha": {
+            "items": {
+              "$ref": "#/components/schemas/EventoRevisao"
+            },
+            "title": "Trilha",
+            "type": "array"
+          },
+          "versoes": {
+            "items": {
+              "$ref": "#/components/schemas/LeituraVersaoIndividual"
+            },
+            "title": "Versoes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "solicitacao",
+          "anexos",
+          "extracoes",
+          "versoes",
+          "pendencias",
+          "trilha"
+        ],
+        "title": "ConsultaRevisaoIndividual",
+        "type": "object"
+      },
+      "Decidir": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "decisao": {
+            "$ref": "#/components/schemas/DecisaoRevisao"
+          },
+          "esperado_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Esperado Sha256",
+            "type": "string"
+          },
+          "justificativa": {
+            "minLength": 1,
+            "title": "Justificativa",
+            "type": "string"
+          }
+        },
+        "required": [
+          "esperado_sha256",
+          "chave_idempotencia",
+          "decisao",
+          "justificativa"
+        ],
+        "title": "Decidir",
+        "type": "object"
+      },
+      "DecisaoContagemV1": {
+        "additionalProperties": false,
+        "properties": {
+          "decisao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisaoRevisao"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantidade": {
+            "minimum": 0,
+            "title": "Quantidade",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decisao",
+          "quantidade"
+        ],
+        "title": "DecisaoContagemV1",
+        "type": "object"
+      },
+      "DecisaoRevisao": {
+        "enum": [
+          "aprovada",
+          "reprovada",
+          "solicitar_correcao",
+          "solicitar_complementacao"
+        ],
+        "title": "DecisaoRevisao",
+        "type": "string"
+      },
+      "DecisoesPendentes": {
+        "additionalProperties": false,
+        "properties": {
+          "eventos": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaDecisao"
+            },
+            "title": "Eventos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "eventos"
+        ],
+        "title": "DecisoesPendentes",
+        "type": "object"
+      },
+      "DespachoAtendimento": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "fluxo": {
+            "const": "atendimentos",
+            "title": "Fluxo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "fluxo"
+        ],
+        "title": "DespachoAtendimento",
+        "type": "object"
+      },
+      "DespachoMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "fluxo": {
+            "const": "minutas-gerenciais",
+            "title": "Fluxo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "fluxo"
+        ],
+        "title": "DespachoMinuta",
+        "type": "object"
+      },
+      "DespachoRetomada": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "minimum": 1.0,
+            "title": "Evento Id",
+            "type": "integer"
+          },
+          "fluxo": {
+            "const": "retomadas",
+            "title": "Fluxo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evento_id",
+          "fluxo"
+        ],
+        "title": "DespachoRetomada",
+        "type": "object"
+      },
+      "DetalheErroV1": {
+        "additionalProperties": false,
+        "properties": {
+          "local": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Local",
+            "type": "array"
+          },
+          "mensagem": {
+            "minLength": 1,
+            "title": "Mensagem",
+            "type": "string"
+          },
+          "tipo": {
+            "minLength": 1,
+            "title": "Tipo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "local",
+          "tipo",
+          "mensagem"
+        ],
+        "title": "DetalheErroV1",
+        "type": "object"
+      },
+      "Editar": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "esperado_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Esperado Sha256",
+            "type": "string"
+          },
+          "texto": {
+            "minLength": 1,
+            "title": "Texto",
+            "type": "string"
+          }
+        },
+        "required": [
+          "esperado_sha256",
+          "chave_idempotencia",
+          "texto"
+        ],
+        "title": "Editar",
+        "type": "object"
+      },
+      "EditarGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "esperado_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Esperado Sha256",
+            "type": "string"
+          },
+          "justificativa": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justificativa"
+          },
+          "texto": {
+            "minLength": 1,
+            "title": "Texto",
+            "type": "string"
+          }
+        },
+        "required": [
+          "esperado_sha256",
+          "chave_idempotencia",
+          "texto"
+        ],
+        "title": "EditarGerencial",
+        "type": "object"
+      },
+      "ErroCodigo": {
+        "enum": [
+          "VALIDACAO_CONTRATO",
+          "JSON_INVALIDO",
+          "CONTRATO_NAO_ENCONTRADO",
+          "ROTA_NAO_ENCONTRADA",
+          "METODO_NAO_PERMITIDO",
+          "ERRO_INTERNO",
+          "ARQUIVO_INVALIDO",
+          "EXTRACAO_INCOMPLETA",
+          "FONTE_INDISPONIVEL",
+          "VERSAO_DIVERGENTE"
+        ],
+        "title": "ErroCodigo",
+        "type": "string"
+      },
+      "ErroV1": {
+        "additionalProperties": false,
+        "properties": {
+          "codigo": {
+            "$ref": "#/components/schemas/ErroCodigo"
+          },
+          "correlacao_id": {
+            "format": "uuid",
+            "title": "Correlacao Id",
+            "type": "string"
+          },
+          "detalhes": {
+            "items": {
+              "$ref": "#/components/schemas/DetalheErroV1"
+            },
+            "title": "Detalhes",
+            "type": "array"
+          },
+          "mensagem": {
+            "minLength": 1,
+            "title": "Mensagem",
+            "type": "string"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "mensagem",
+          "correlacao_id"
+        ],
+        "title": "ErroV1",
+        "type": "object"
+      },
+      "EstadoCampo": {
+        "enum": [
+          "apresentado_legivel",
+          "ausente_no_material",
+          "ilegivel",
+          "nao_aplicavel",
+          "a_confirmar"
+        ],
+        "title": "EstadoCampo",
+        "type": "string"
+      },
+      "EstadoFonte": {
+        "enum": [
+          "PENDENTE_VALIDACAO",
+          "APROVADO",
+          "HISTORICO",
+          "RESTRITO",
+          "EXCLUIDO"
+        ],
+        "title": "EstadoFonte",
+        "type": "string"
+      },
+      "EventoCidadao": {
+        "additionalProperties": false,
+        "properties": {
+          "descricao": {
+            "minLength": 1,
+            "title": "Descricao",
+            "type": "string"
+          },
+          "instante": {
+            "format": "date-time",
+            "title": "Instante",
+            "type": "string"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          }
+        },
+        "required": [
+          "instante",
+          "descricao"
+        ],
+        "title": "EventoCidadao",
+        "type": "object"
+      },
+      "EventoRevisao": {
+        "additionalProperties": false,
+        "properties": {
+          "autor_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autor Id"
+          },
+          "descricao": {
+            "minLength": 1,
+            "title": "Descricao",
+            "type": "string"
+          },
+          "instante": {
+            "format": "date-time",
+            "title": "Instante",
+            "type": "string"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          }
+        },
+        "required": [
+          "instante",
+          "descricao"
+        ],
+        "title": "EventoRevisao",
+        "type": "object"
+      },
+      "ExtracaoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "alertas": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Alertas",
+            "type": "array"
+          },
+          "anexo_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Anexo Id",
+            "type": "string"
+          },
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoExtraidoV1"
+            },
+            "title": "Campos",
+            "type": "array"
+          },
+          "erro": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErroV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estado": {
+            "enum": [
+              "concluida",
+              "parcial",
+              "falha"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "extraida_em": {
+            "format": "date-time",
+            "title": "Extraida Em",
+            "type": "string"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/FormatoEntrada"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "metodo": {
+            "minLength": 1,
+            "title": "Metodo",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "anexo_id",
+          "formato",
+          "versao",
+          "metodo",
+          "extraida_em",
+          "estado",
+          "campos",
+          "alertas",
+          "erro"
+        ],
+        "title": "ExtracaoV1",
+        "type": "object"
+      },
+      "FilaDespachos": {
+        "additionalProperties": false,
+        "properties": {
+          "eventos": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "atendimentos": "#/components/schemas/DespachoAtendimento",
+                  "minutas-gerenciais": "#/components/schemas/DespachoMinuta",
+                  "retomadas": "#/components/schemas/DespachoRetomada"
+                },
+                "propertyName": "fluxo"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DespachoAtendimento"
+                },
+                {
+                  "$ref": "#/components/schemas/DespachoMinuta"
+                },
+                {
+                  "$ref": "#/components/schemas/DespachoRetomada"
+                }
+              ]
+            },
+            "title": "Eventos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "eventos"
+        ],
+        "title": "FilaDespachos",
+        "type": "object"
+      },
+      "FonteV1": {
+        "additionalProperties": false,
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "data_acesso": {
+            "format": "date",
+            "title": "Data Acesso",
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoFonte"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "localizador": {
+            "minLength": 1,
+            "title": "Localizador",
+            "type": "string"
+          },
+          "origem": {
+            "const": "acervo_institucional",
+            "default": "acervo_institucional",
+            "title": "Origem",
+            "type": "string"
+          },
+          "titulo": {
+            "minLength": 1,
+            "title": "Titulo",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "versao": {
+            "minLength": 1,
+            "title": "Versao",
+            "type": "string"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "titulo",
+          "versao",
+          "localizador",
+          "url",
+          "data_acesso",
+          "ano_letivo",
+          "estado"
+        ],
+        "title": "FonteV1",
+        "type": "object"
+      },
+      "FormatoEntrada": {
+        "enum": [
+          "texto",
+          "audio",
+          "pdf_textual",
+          "pdf_digitalizado",
+          "docx",
+          "json",
+          "xlsx",
+          "csv"
+        ],
+        "title": "FormatoEntrada",
+        "type": "string"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthCheck": {
+        "properties": {
+          "ambiente": {
+            "title": "Ambiente",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "servico": {
+            "title": "Servico",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "versao_api": {
+            "title": "Versao Api",
+            "type": "string"
+          },
+          "versao_contratos": {
+            "title": "Versao Contratos",
+            "type": "string"
+          }
+        },
+        "required": [
+          "servico",
+          "versao_api",
+          "versao_contratos",
+          "ambiente",
+          "commit"
+        ],
+        "title": "HealthCheck",
+        "type": "object"
+      },
+      "HistoricoRelatorioGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "versoes": {
+            "items": {
+              "$ref": "#/components/schemas/LeituraVersaoGerencial"
+            },
+            "title": "Versoes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versoes"
+        ],
+        "title": "HistoricoRelatorioGerencial",
+        "type": "object"
+      },
+      "IndicadoresV1": {
+        "additionalProperties": false,
+        "properties": {
+          "decisoes_individuais": {
+            "items": {
+              "$ref": "#/components/schemas/DecisaoContagemV1"
+            },
+            "title": "Decisoes Individuais",
+            "type": "array"
+          },
+          "gerados_em": {
+            "format": "date-time",
+            "title": "Gerados Em",
+            "type": "string"
+          },
+          "pendencias_por_motivo": {
+            "items": {
+              "$ref": "#/components/schemas/PendenciaMotivoV1"
+            },
+            "title": "Pendencias Por Motivo",
+            "type": "array"
+          },
+          "protocolos_distintos": {
+            "minimum": 0,
+            "title": "Protocolos Distintos",
+            "type": "integer"
+          },
+          "protocolos_entregues": {
+            "minimum": 0,
+            "title": "Protocolos Entregues",
+            "type": "integer"
+          },
+          "recebimentos_incluindo_reenvio": {
+            "minimum": 0,
+            "title": "Recebimentos Incluindo Reenvio",
+            "type": "integer"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "reenvios_idempotentes": {
+            "minimum": 0,
+            "title": "Reenvios Idempotentes",
+            "type": "integer"
+          },
+          "servico_por_situacao": {
+            "items": {
+              "$ref": "#/components/schemas/ServicoSituacaoV1"
+            },
+            "title": "Servico Por Situacao",
+            "type": "array"
+          },
+          "taxa_aprovacao_individual": {
+            "$ref": "#/components/schemas/TaxaV1"
+          },
+          "taxa_pendencia_documental_sed10": {
+            "$ref": "#/components/schemas/TaxaV1"
+          },
+          "tempo_ativo": {
+            "$ref": "#/components/schemas/MedianaV1"
+          },
+          "tempo_total": {
+            "$ref": "#/components/schemas/MedianaV1"
+          },
+          "tempos_por_servico": {
+            "items": {
+              "$ref": "#/components/schemas/TempoServicoV1"
+            },
+            "title": "Tempos Por Servico",
+            "type": "array"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          },
+          "versao_dados": {
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          },
+          "volume_por_dia": {
+            "items": {
+              "$ref": "#/components/schemas/VolumeDiaV1"
+            },
+            "title": "Volume Por Dia",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versao_dados",
+          "gerados_em",
+          "recorte",
+          "protocolos_distintos",
+          "recebimentos_incluindo_reenvio",
+          "reenvios_idempotentes",
+          "protocolos_entregues",
+          "taxa_pendencia_documental_sed10",
+          "taxa_aprovacao_individual",
+          "tempo_total",
+          "tempo_ativo",
+          "volume_por_dia",
+          "servico_por_situacao",
+          "pendencias_por_motivo",
+          "decisoes_individuais",
+          "tempos_por_servico"
+        ],
+        "title": "IndicadoresV1",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "LeituraVersaoGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato": {
+            "$ref": "#/components/schemas/RelatorioGerencialV1"
+          },
+          "editor_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editor Id"
+          },
+          "justificativa_edicao": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justificativa Edicao"
+          },
+          "publicada_em": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicada Em"
+          },
+          "publicada_por": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicada Por"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artefato",
+          "sha256"
+        ],
+        "title": "LeituraVersaoGerencial",
+        "type": "object"
+      },
+      "LeituraVersaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato": {
+            "$ref": "#/components/schemas/MinutaIndividualV1"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artefato",
+          "sha256"
+        ],
+        "title": "LeituraVersaoIndividual",
+        "type": "object"
+      },
+      "ListaRelatoriosGerenciais": {
+        "additionalProperties": false,
+        "properties": {
+          "relatorios": {
+            "items": {
+              "$ref": "#/components/schemas/ResumoRelatorioGerencial"
+            },
+            "title": "Relatorios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "relatorios"
+        ],
+        "title": "ListaRelatoriosGerenciais",
+        "type": "object"
+      },
+      "ListaRevisaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ResumoRevisaoIndividual"
+            },
+            "title": "Itens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "itens"
+        ],
+        "title": "ListaRevisaoIndividual",
+        "type": "object"
+      },
+      "MedianaV1": {
+        "additionalProperties": false,
+        "properties": {
+          "quantidade_excluidos": {
+            "minimum": 0,
+            "title": "Quantidade Excluidos",
+            "type": "integer"
+          },
+          "quantidade_validos": {
+            "minimum": 0,
+            "title": "Quantidade Validos",
+            "type": "integer"
+          },
+          "unidade": {
+            "const": "minutos",
+            "default": "minutos",
+            "title": "Unidade",
+            "type": "string"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor"
+          }
+        },
+        "required": [
+          "valor",
+          "quantidade_validos",
+          "quantidade_excluidos"
+        ],
+        "title": "MedianaV1",
+        "type": "object"
+      },
+      "MinutaIndividualV1": {
+        "additionalProperties": false,
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "criada_em": {
+            "format": "date-time",
+            "title": "Criada Em",
+            "type": "string"
+          },
+          "fontes": {
+            "items": {
+              "$ref": "#/components/schemas/FonteV1"
+            },
+            "title": "Fontes",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "pendencias": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Pendencias",
+            "type": "array"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "revisao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisaoIndividualV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "situacao": {
+            "enum": [
+              "aguardando_revisao",
+              "aprovada",
+              "reprovada",
+              "em_correcao"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          },
+          "texto": {
+            "minLength": 1,
+            "title": "Texto",
+            "type": "string"
+          },
+          "verificacoes": {
+            "items": {
+              "$ref": "#/components/schemas/VerificacaoDocumentoV1"
+            },
+            "title": "Verificacoes",
+            "type": "array"
+          },
+          "versao": {
+            "minimum": 1,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "protocolo",
+          "versao",
+          "situacao",
+          "categoria",
+          "ano_letivo",
+          "texto",
+          "fontes",
+          "verificacoes",
+          "pendencias",
+          "criada_em",
+          "revisao"
+        ],
+        "title": "MinutaIndividualV1",
+        "type": "object"
+      },
+      "OrigemExtracaoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "anexo_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Anexo Id",
+            "type": "string"
+          },
+          "caminho_json": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Caminho Json"
+          },
+          "celula": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Celula"
+          },
+          "fim_segundos": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fim Segundos"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/FormatoEntrada"
+          },
+          "inicio_segundos": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Inicio Segundos"
+          },
+          "linha": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Linha"
+          },
+          "localizador": {
+            "minLength": 1,
+            "title": "Localizador",
+            "type": "string"
+          },
+          "pagina": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pagina"
+          },
+          "planilha": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Planilha"
+          }
+        },
+        "required": [
+          "anexo_id",
+          "formato",
+          "localizador"
+        ],
+        "title": "OrigemExtracaoV1",
+        "type": "object"
+      },
+      "PendenciaCidadao": {
+        "additionalProperties": false,
+        "properties": {
+          "anexo_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anexo Id"
+          },
+          "descricao": {
+            "minLength": 1,
+            "title": "Descricao",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "situacao": {
+            "enum": [
+              "aberta",
+              "complemento_enviado",
+              "resolvida"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "descricao",
+          "situacao"
+        ],
+        "title": "PendenciaCidadao",
+        "type": "object"
+      },
+      "PendenciaMotivoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "motivo": {
+            "minLength": 1,
+            "title": "Motivo",
+            "type": "string"
+          },
+          "quantidade": {
+            "minimum": 0,
+            "title": "Quantidade",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "motivo",
+          "quantidade"
+        ],
+        "title": "PendenciaMotivoV1",
+        "type": "object"
+      },
+      "PendenciaRevisao": {
+        "additionalProperties": false,
+        "properties": {
+          "descricao": {
+            "minLength": 1,
+            "title": "Descricao",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "situacao": {
+            "enum": [
+              "aberta",
+              "resolvida"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "descricao",
+          "situacao"
+        ],
+        "title": "PendenciaRevisao",
+        "type": "object"
+      },
+      "PerguntaPortalSeduc": {
+        "additionalProperties": false,
+        "properties": {
+          "pergunta": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Pergunta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pergunta"
+        ],
+        "title": "PerguntaPortalSeduc",
+        "type": "object"
+      },
+      "PerguntaRAG": {
+        "additionalProperties": false,
+        "description": "Pergunta de orientação geral. Não leva protocolo, anexo nem identidade.",
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "pergunta": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Pergunta",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pergunta",
+          "categoria",
+          "ano_letivo"
+        ],
+        "title": "PerguntaRAG",
+        "type": "object"
+      },
+      "ProtocoloCidadao": {
+        "additionalProperties": false,
+        "properties": {
+          "anexos": {
+            "items": {
+              "$ref": "#/components/schemas/AnexoV1"
+            },
+            "title": "Anexos",
+            "type": "array"
+          },
+          "historico": {
+            "items": {
+              "$ref": "#/components/schemas/EventoCidadao"
+            },
+            "title": "Historico",
+            "type": "array"
+          },
+          "pendencias": {
+            "items": {
+              "$ref": "#/components/schemas/PendenciaCidadao"
+            },
+            "title": "Pendencias",
+            "type": "array"
+          },
+          "resposta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RespostaPublicaV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solicitacao": {
+            "$ref": "#/components/schemas/SolicitacaoV1"
+          }
+        },
+        "required": [
+          "solicitacao",
+          "anexos",
+          "historico",
+          "pendencias"
+        ],
+        "title": "ProtocoloCidadao",
+        "type": "object"
+      },
+      "PublicacaoSeduc": {
+        "additionalProperties": false,
+        "properties": {
+          "data_listagem": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Listagem"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "titulo": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Titulo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "titulo",
+          "link"
+        ],
+        "title": "PublicacaoSeduc",
+        "type": "object"
+      },
+      "ReciboMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_dados": {
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "versao_dados",
+          "repetida"
+        ],
+        "title": "ReciboMinuta",
+        "type": "object"
+      },
+      "ReciboMinutaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "minuta": {
+            "$ref": "#/components/schemas/ReciboMinuta"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "minuta"
+        ],
+        "title": "ReciboMinutaWorkflow",
+        "type": "object"
+      },
+      "ReciboRetomada": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "decisao": {
+            "$ref": "#/components/schemas/DecisaoRevisao"
+          },
+          "evento_id": {
+            "title": "Evento Id",
+            "type": "integer"
+          },
+          "execucao_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "protocolo": {
+            "anyOf": [
+              {
+                "pattern": "^LAB-EDU-[0-9]{4,}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocolo"
+          },
+          "repetida": {
+            "title": "Repetida",
+            "type": "boolean"
+          },
+          "situacao": {
+            "minLength": 1,
+            "title": "Situacao",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_vigente": {
+            "title": "Versao Vigente",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "evento_id",
+          "protocolo",
+          "artefato_id",
+          "versao",
+          "decisao",
+          "situacao",
+          "versao_vigente",
+          "repetida"
+        ],
+        "title": "ReciboRetomada",
+        "type": "object"
+      },
+      "ReciboWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "encaminhamento": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AtendimentoEncaminhado"
+              },
+              {
+                "$ref": "#/components/schemas/ComplementoPendente"
+              }
+            ],
+            "title": "Encaminhamento"
+          },
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "encaminhamento"
+        ],
+        "title": "ReciboWorkflow",
+        "type": "object"
+      },
+      "RecorteV1": {
+        "additionalProperties": false,
+        "properties": {
+          "categoria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Categoria"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "corte": {
+            "format": "date-time",
+            "title": "Corte",
+            "type": "string"
+          },
+          "fim": {
+            "format": "date-time",
+            "title": "Fim",
+            "type": "string"
+          },
+          "fuso": {
+            "const": "America/Cuiaba",
+            "default": "America/Cuiaba",
+            "title": "Fuso",
+            "type": "string"
+          },
+          "inicio": {
+            "format": "date-time",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "situacao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Situacao"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "inicio",
+          "fim",
+          "corte",
+          "categoria",
+          "situacao"
+        ],
+        "title": "RecorteV1",
+        "type": "object"
+      },
+      "ReferenciaDecisao": {
+        "additionalProperties": false,
+        "properties": {
+          "evento_id": {
+            "minimum": 1.0,
+            "title": "Evento Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evento_id"
+        ],
+        "title": "ReferenciaDecisao",
+        "type": "object"
+      },
+      "ReferenciaMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaMinuta",
+        "type": "object"
+      },
+      "ReferenciaWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id"
+        ],
+        "title": "ReferenciaWorkflow",
+        "type": "object"
+      },
+      "RelatorioGerencialV1": {
+        "additionalProperties": false,
+        "properties": {
+          "criado_em": {
+            "format": "date-time",
+            "title": "Criado Em",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "indicadores": {
+            "$ref": "#/components/schemas/IndicadoresV1"
+          },
+          "revisao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisaoGerencialV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "situacao": {
+            "enum": [
+              "aguardando_revisao",
+              "aprovada",
+              "reprovada",
+              "em_correcao",
+              "publicada"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          },
+          "texto": {
+            "minLength": 1,
+            "title": "Texto",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "situacao",
+          "criado_em",
+          "indicadores",
+          "texto",
+          "revisao"
+        ],
+        "title": "RelatorioGerencialV1",
+        "type": "object"
+      },
+      "RespostaPortalSeducV1": {
+        "additionalProperties": false,
+        "properties": {
+          "consultado_em": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consultado Em"
+          },
+          "fonte": {
+            "const": "https://www3.seduc.mt.gov.br/editais",
+            "default": "https://www3.seduc.mt.gov.br/editais",
+            "title": "Fonte",
+            "type": "string"
+          },
+          "publicacoes": {
+            "items": {
+              "$ref": "#/components/schemas/PublicacaoSeduc"
+            },
+            "maxItems": 3,
+            "title": "Publicacoes",
+            "type": "array"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consultado_em",
+          "publicacoes"
+        ],
+        "title": "RespostaPortalSeducV1",
+        "type": "object"
+      },
+      "RespostaPublicaV1": {
+        "additionalProperties": false,
+        "properties": {
+          "fontes": {
+            "items": {
+              "$ref": "#/components/schemas/FonteV1"
+            },
+            "title": "Fontes",
+            "type": "array"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "situacao": {
+            "$ref": "#/components/schemas/Situacao"
+          },
+          "texto": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texto"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocolo",
+          "situacao",
+          "texto",
+          "fontes"
+        ],
+        "title": "RespostaPublicaV1",
+        "type": "object"
+      },
+      "RespostaRAGV1": {
+        "additionalProperties": false,
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "fontes": {
+            "items": {
+              "$ref": "#/components/schemas/FonteV1"
+            },
+            "title": "Fontes",
+            "type": "array"
+          },
+          "requer_revisao": {
+            "title": "Requer Revisao",
+            "type": "boolean"
+          },
+          "resultado": {
+            "enum": [
+              "fundamentada",
+              "sem_evidencia",
+              "conflito"
+            ],
+            "title": "Resultado",
+            "type": "string"
+          },
+          "texto": {
+            "minLength": 1,
+            "title": "Texto",
+            "type": "string"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resultado",
+          "texto",
+          "ano_letivo",
+          "fontes",
+          "requer_revisao"
+        ],
+        "title": "RespostaRAGV1",
+        "type": "object"
+      },
+      "ResumoRelatorioGerencial": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "versao",
+          "recorte"
+        ],
+        "title": "ResumoRelatorioGerencial",
+        "type": "object"
+      },
+      "ResumoRevisaoIndividual": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "atualizada_em": {
+            "format": "date-time",
+            "title": "Atualizada Em",
+            "type": "string"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "situacao": {
+            "enum": [
+              "aguardando_revisao",
+              "aprovada",
+              "reprovada",
+              "em_correcao"
+            ],
+            "title": "Situacao",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1.0,
+            "title": "Versao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocolo",
+          "categoria",
+          "artefato_id",
+          "versao",
+          "situacao",
+          "atualizada_em"
+        ],
+        "title": "ResumoRevisaoIndividual",
+        "type": "object"
+      },
+      "RevisaoGerencialV1": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato": {
+            "const": "relatorio_gerencial",
+            "default": "relatorio_gerencial",
+            "title": "Artefato",
+            "type": "string"
+          },
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "decisao": {
+            "$ref": "#/components/schemas/DecisaoRevisao"
+          },
+          "instante": {
+            "format": "date-time",
+            "title": "Instante",
+            "type": "string"
+          },
+          "justificativa": {
+            "minLength": 1,
+            "title": "Justificativa",
+            "type": "string"
+          },
+          "perfil": {
+            "const": "gestor",
+            "default": "gestor",
+            "title": "Perfil",
+            "type": "string"
+          },
+          "revisor_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Revisor Id",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artefato_id",
+          "versao",
+          "decisao",
+          "revisor_id",
+          "instante",
+          "justificativa"
+        ],
+        "title": "RevisaoGerencialV1",
+        "type": "object"
+      },
+      "RevisaoIndividualV1": {
+        "additionalProperties": false,
+        "properties": {
+          "artefato": {
+            "const": "minuta_individual",
+            "default": "minuta_individual",
+            "title": "Artefato",
+            "type": "string"
+          },
+          "artefato_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Artefato Id",
+            "type": "string"
+          },
+          "decisao": {
+            "$ref": "#/components/schemas/DecisaoRevisao"
+          },
+          "instante": {
+            "format": "date-time",
+            "title": "Instante",
+            "type": "string"
+          },
+          "justificativa": {
+            "minLength": 1,
+            "title": "Justificativa",
+            "type": "string"
+          },
+          "perfil": {
+            "const": "revisor_individual",
+            "default": "revisor_individual",
+            "title": "Perfil",
+            "type": "string"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "revisor_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Revisor Id",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artefato_id",
+          "protocolo",
+          "versao",
+          "decisao",
+          "revisor_id",
+          "instante",
+          "justificativa"
+        ],
+        "title": "RevisaoIndividualV1",
+        "type": "object"
+      },
+      "ServicoSituacaoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "quantidade": {
+            "minimum": 0,
+            "title": "Quantidade",
+            "type": "integer"
+          },
+          "situacao": {
+            "$ref": "#/components/schemas/Situacao"
+          }
+        },
+        "required": [
+          "categoria",
+          "situacao",
+          "quantidade"
+        ],
+        "title": "ServicoSituacaoV1",
+        "type": "object"
+      },
+      "Situacao": {
+        "enum": [
+          "recebida",
+          "em_processamento",
+          "aguardando_complementacao",
+          "aguardando_revisao",
+          "aprovada",
+          "reprovada",
+          "em_correcao",
+          "respondida",
+          "erro_processamento"
+        ],
+        "title": "Situacao",
+        "type": "string"
+      },
+      "SituacaoSolicitacaoMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "estado": {
+            "enum": [
+              "pendente",
+              "em_processamento",
+              "aguardando_revisao",
+              "falha"
+            ],
+            "title": "Estado",
+            "type": "string"
+          },
+          "execucao_id": {
+            "format": "uuid",
+            "title": "Execucao Id",
+            "type": "string"
+          },
+          "minuta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReciboMinuta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sessao_encerrada",
+                  "versao_divergente",
+                  "limite_tentativas",
+                  "falha_workflow"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execucao_id",
+          "estado",
+          "versao_dados"
+        ],
+        "title": "SituacaoSolicitacaoMinuta",
+        "type": "object"
+      },
+      "SolicitacaoCriarV1": {
+        "additionalProperties": false,
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "mensagem": {
+            "minLength": 1,
+            "title": "Mensagem",
+            "type": "string"
+          },
+          "solicitante_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Solicitante Id",
+            "type": "string"
+          },
+          "titular_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Titular Id",
+            "type": "string"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          },
+          "vinculo": {
+            "$ref": "#/components/schemas/Vinculo"
+          }
+        },
+        "required": [
+          "titular_id",
+          "solicitante_id",
+          "vinculo",
+          "mensagem",
+          "categoria",
+          "ano_letivo",
+          "chave_idempotencia"
+        ],
+        "title": "SolicitacaoCriarV1",
+        "type": "object"
+      },
+      "SolicitacaoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "ano_letivo": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Letivo"
+          },
+          "atualizada_em": {
+            "format": "date-time",
+            "title": "Atualizada Em",
+            "type": "string"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "criada_em": {
+            "format": "date-time",
+            "title": "Criada Em",
+            "type": "string"
+          },
+          "mensagem": {
+            "minLength": 1,
+            "title": "Mensagem",
+            "type": "string"
+          },
+          "protocolo": {
+            "pattern": "^LAB-EDU-[0-9]{4,}$",
+            "title": "Protocolo",
+            "type": "string"
+          },
+          "situacao": {
+            "$ref": "#/components/schemas/Situacao"
+          },
+          "solicitante_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Solicitante Id",
+            "type": "string"
+          },
+          "titular_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Titular Id",
+            "type": "string"
+          },
+          "versao": {
+            "minimum": 1,
+            "title": "Versao",
+            "type": "integer"
+          },
+          "versao_contrato": {
+            "const": "1.0.0",
+            "default": "1.0.0",
+            "title": "Versao Contrato",
+            "type": "string"
+          },
+          "vinculo": {
+            "$ref": "#/components/schemas/Vinculo"
+          }
+        },
+        "required": [
+          "titular_id",
+          "solicitante_id",
+          "vinculo",
+          "mensagem",
+          "categoria",
+          "ano_letivo",
+          "chave_idempotencia",
+          "protocolo",
+          "situacao",
+          "versao",
+          "criada_em",
+          "atualizada_em"
+        ],
+        "title": "SolicitacaoV1",
+        "type": "object"
+      },
+      "SolicitarMinuta": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "recorte": {
+            "$ref": "#/components/schemas/RecorteV1"
+          },
+          "versao_dados": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Versao Dados",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorte",
+          "versao_dados",
+          "chave_idempotencia"
+        ],
+        "title": "SolicitarMinuta",
+        "type": "object"
+      },
+      "TaxaV1": {
+        "additionalProperties": false,
+        "properties": {
+          "denominador": {
+            "minimum": 0,
+            "title": "Denominador",
+            "type": "integer"
+          },
+          "numerador": {
+            "minimum": 0,
+            "title": "Numerador",
+            "type": "integer"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor"
+          }
+        },
+        "required": [
+          "numerador",
+          "denominador",
+          "valor"
+        ],
+        "title": "TaxaV1",
+        "type": "object"
+      },
+      "TempoServicoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "ativo": {
+            "$ref": "#/components/schemas/MedianaV1"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/Categoria"
+          },
+          "total": {
+            "$ref": "#/components/schemas/MedianaV1"
+          }
+        },
+        "required": [
+          "categoria",
+          "total",
+          "ativo"
+        ],
+        "title": "TempoServicoV1",
+        "type": "object"
+      },
+      "Transicionar": {
+        "additionalProperties": false,
+        "properties": {
+          "chave_idempotencia": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Chave Idempotencia",
+            "type": "string"
+          },
+          "destino": {
+            "$ref": "#/components/schemas/Situacao"
+          },
+          "justificativa": {
+            "minLength": 1,
+            "title": "Justificativa",
+            "type": "string"
+          },
+          "versao_solicitacao": {
+            "minimum": 1.0,
+            "title": "Versao Solicitacao",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "versao_solicitacao",
+          "destino",
+          "justificativa",
+          "chave_idempotencia"
+        ],
+        "title": "Transicionar",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VerificacaoDocumentoV1": {
+        "additionalProperties": false,
+        "properties": {
+          "codigo": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Codigo",
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoCampo"
+          },
+          "justificativa": {
+            "minLength": 1,
+            "title": "Justificativa",
+            "type": "string"
+          },
+          "origens": {
+            "items": {
+              "$ref": "#/components/schemas/OrigemExtracaoV1"
+            },
+            "title": "Origens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "codigo",
+          "estado",
+          "justificativa",
+          "origens"
+        ],
+        "title": "VerificacaoDocumentoV1",
+        "type": "object"
+      },
+      "Vinculo": {
+        "enum": [
+          "estudante_maior",
+          "responsavel_legal",
+          "representante"
+        ],
+        "title": "Vinculo",
+        "type": "string"
+      },
+      "VolumeDiaV1": {
+        "additionalProperties": false,
+        "properties": {
+          "dia": {
+            "format": "date",
+            "title": "Dia",
+            "type": "string"
+          },
+          "quantidade": {
+            "minimum": 0,
+            "title": "Quantidade",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dia",
+          "quantidade"
+        ],
+        "title": "VolumeDiaV1",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-EduOrienta-Workflow-Key",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "Contratos e exemplos ficticios da API01, operacoes autenticadas da API06, revisao humana da API07 e indicadores da API09. RAG, OCR e workflows possuem integracoes e tarefas proprias.",
+    "title": "EduOrienta MT",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/anexos/{anexo_id}": {
+      "get": {
+        "operationId": "obter_anexo_api_v1_anexos__anexo_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "anexo_id",
+            "required": true,
+            "schema": {
+              "title": "Anexo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnexoV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Obter Anexo",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/anexos/{anexo_id}/conteudo": {
+      "get": {
+        "operationId": "baixar_anexo_api_v1_anexos__anexo_id__conteudo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "anexo_id",
+            "required": true,
+            "schema": {
+              "title": "Anexo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Baixar Anexo",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/assistente/editais": {
+      "post": {
+        "operationId": "consultar_editais_api_v1_assistente_editais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerguntaPortalSeduc"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaPortalSeducV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consultar Editais",
+        "tags": [
+          "Assistente virtual"
+        ]
+      }
+    },
+    "/api/v1/assistente/orientacoes": {
+      "post": {
+        "operationId": "orientar_api_v1_assistente_orientacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerguntaRAG"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaRAGV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Orientar",
+        "tags": [
+          "Assistente virtual"
+        ]
+      }
+    },
+    "/api/v1/auditoria/relatorios/{relatorio_id}/{versao}": {
+      "get": {
+        "operationId": "gerencial_api_v1_auditoria_relatorios__relatorio_id___versao__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "relatorio_id",
+            "required": true,
+            "schema": {
+              "title": "Relatorio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "apos_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Apos Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gerencial",
+        "tags": [
+          "Auditoria restrita"
+        ]
+      }
+    },
+    "/api/v1/auditoria/solicitacoes/{protocolo}": {
+      "get": {
+        "operationId": "individual_api_v1_auditoria_solicitacoes__protocolo__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "apos_id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Apos Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Individual",
+        "tags": [
+          "Auditoria restrita"
+        ]
+      }
+    },
+    "/api/v1/auth/cadastro-cidadao": {
+      "post": {
+        "operationId": "cadastrar_cidadao_api_v1_auth_cadastro_cidadao_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "nome": {
+                    "minLength": 1,
+                    "title": "Nome",
+                    "type": "string"
+                  },
+                  "senha": {
+                    "format": "password",
+                    "maxLength": 1024,
+                    "minLength": 12,
+                    "title": "Senha",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "usuario_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Usuario Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "usuario_id",
+                  "nome",
+                  "senha"
+                ],
+                "title": "CadastroCidadao",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cadastrar Cidadao",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "senha": {
+                    "format": "password",
+                    "title": "Senha",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "usuario_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Usuario Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "usuario_id",
+                  "senha"
+                ],
+                "title": "Login",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "minha_identidade_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Minha Identidade",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/contratos": {
+      "get": {
+        "operationId": "list_contracts_api_v1_contratos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Listar contratos versionados",
+        "tags": [
+          "Contratos v1"
+        ]
+      }
+    },
+    "/api/v1/contratos/{nome}/exemplo": {
+      "get": {
+        "operationId": "contract_example_api_v1_contratos__nome__exemplo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "nome",
+            "required": true,
+            "schema": {
+              "title": "Nome",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Consultar exemplo ficticio validado",
+        "tags": [
+          "Contratos v1"
+        ]
+      }
+    },
+    "/api/v1/contratos/{nome}/schema": {
+      "get": {
+        "operationId": "contract_schema_api_v1_contratos__nome__schema_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "nome",
+            "required": true,
+            "schema": {
+              "title": "Nome",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Consultar JSON Schema de um contrato",
+        "tags": [
+          "Contratos v1"
+        ]
+      }
+    },
+    "/api/v1/contratos/{nome}/validar": {
+      "post": {
+        "operationId": "validate_contract_api_v1_contratos__nome__validar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "nome",
+            "required": true,
+            "schema": {
+              "title": "Nome",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroV1"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Validar estrutura sem gravar ou executar a operacao",
+        "tags": [
+          "Contratos v1"
+        ]
+      }
+    },
+    "/api/v1/indicadores": {
+      "get": {
+        "operationId": "indicadores_api_v1_indicadores_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "inicio",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Inicio",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fim",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Fim",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "corte",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Corte",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoria",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Categoria"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categoria"
+            }
+          },
+          {
+            "in": "query",
+            "name": "situacao",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Situacao"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicadoresV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Indicadores",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/indicadores/minutas": {
+      "post": {
+        "operationId": "minutas_api_v1_indicadores_minutas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Minutas",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/indicadores/visoes": {
+      "get": {
+        "operationId": "visoes_api_v1_indicadores_visoes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "inicio",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Inicio",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fim",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Fim",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "corte",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Corte",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoria",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Categoria"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categoria"
+            }
+          },
+          {
+            "in": "query",
+            "name": "situacao",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Situacao"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Situacao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Visoes",
+        "tags": [
+          "Indicadores gerenciais"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/atendimentos": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_atendimentos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaWorkflow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/despachos": {
+      "get": {
+        "operationId": "listar_api_v1_interno_workflows_despachos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilaDespachos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Listar",
+        "tags": [
+          "Despachante n8n"
+        ]
+      },
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_despachos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "atendimentos": "#/components/schemas/DespachoAtendimento",
+                    "minutas-gerenciais": "#/components/schemas/DespachoMinuta",
+                    "retomadas": "#/components/schemas/DespachoRetomada"
+                  },
+                  "propertyName": "fluxo"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DespachoAtendimento"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DespachoMinuta"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DespachoRetomada"
+                  }
+                ],
+                "title": "Referencia"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReciboWorkflow"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReciboMinutaWorkflow"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReciboRetomada"
+                    }
+                  ],
+                  "title": "Response Executar Api V1 Interno Workflows Despachos Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Despachante n8n"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "executar_api_v1_interno_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboMinutaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar",
+        "tags": [
+          "Minuta gerencial por workflow"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/orientacoes": {
+      "post": {
+        "operationId": "orientar_por_workflow_api_v1_interno_workflows_orientacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerguntaRAG"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaRAGV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Orientar Por Workflow",
+        "tags": [
+          "Assistente virtual"
+        ]
+      }
+    },
+    "/api/v1/interno/workflows/retomadas": {
+      "get": {
+        "operationId": "listar_retomadas_api_v1_interno_workflows_retomadas_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisoesPendentes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Listar Retomadas",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      },
+      "post": {
+        "operationId": "executar_retomada_api_v1_interno_workflows_retomadas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenciaDecisao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReciboRetomada"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Executar Retomada",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial": {
+      "get": {
+        "operationId": "listar_gerenciais_api_v1_revisoes_gerencial_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaRelatoriosGerenciais"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Gerenciais",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial/{artefato_id}": {
+      "get": {
+        "operationId": "historico_gerencial_api_v1_revisoes_gerencial__artefato_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoricoRelatorioGerencial"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Historico Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial/{artefato_id}/{versao}": {
+      "get": {
+        "operationId": "consultar_gerencial_api_v1_revisoes_gerencial__artefato_id___versao__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consultar Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial/{artefato_id}/{versao}/decisao": {
+      "post": {
+        "operationId": "decidir_gerencial_api_v1_revisoes_gerencial__artefato_id___versao__decisao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decidir"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decidir Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial/{artefato_id}/{versao}/edicao": {
+      "post": {
+        "operationId": "editar_gerencial_api_v1_revisoes_gerencial__artefato_id___versao__edicao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarGerencial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editar Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/gerencial/{artefato_id}/{versao}/liberacao": {
+      "post": {
+        "operationId": "liberar_gerencial_api_v1_revisoes_gerencial__artefato_id___versao__liberacao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComandoVersao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Liberar Gerencial",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual": {
+      "get": {
+        "operationId": "listar_individuais_api_v1_revisoes_individual_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaRevisaoIndividual"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Listar Individuais",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual/{protocolo}": {
+      "get": {
+        "operationId": "contexto_individual_api_v1_revisoes_individual__protocolo__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultaRevisaoIndividual"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contexto Individual",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual/{protocolo}/{artefato_id}/{versao}": {
+      "get": {
+        "operationId": "consultar_individual_api_v1_revisoes_individual__protocolo___artefato_id___versao__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consultar Individual",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual/{protocolo}/{artefato_id}/{versao}/decisao": {
+      "post": {
+        "operationId": "decidir_individual_api_v1_revisoes_individual__protocolo___artefato_id___versao__decisao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decidir"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decidir Individual",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual/{protocolo}/{artefato_id}/{versao}/edicao": {
+      "post": {
+        "operationId": "editar_individual_api_v1_revisoes_individual__protocolo___artefato_id___versao__edicao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Editar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editar Individual",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/individual/{protocolo}/{artefato_id}/{versao}/liberacao": {
+      "post": {
+        "operationId": "liberar_individual_api_v1_revisoes_individual__protocolo___artefato_id___versao__liberacao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "artefato_id",
+            "required": true,
+            "schema": {
+              "title": "Artefato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versao",
+            "required": true,
+            "schema": {
+              "title": "Versao",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComandoVersao"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Liberar Individual",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/revisoes/solicitacoes/{protocolo}/situacao": {
+      "post": {
+        "operationId": "transicionar_api_v1_revisoes_solicitacoes__protocolo__situacao_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transicionar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transicionar",
+        "tags": [
+          "Revisao humana"
+        ]
+      }
+    },
+    "/api/v1/solicitacoes": {
+      "get": {
+        "operationId": "minhas_solicitacoes_api_v1_solicitacoes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "como_cidadao",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Como Cidadao",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SolicitacaoV1"
+                  },
+                  "title": "Response Minhas Solicitacoes Api V1 Solicitacoes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Minhas Solicitacoes",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      },
+      "post": {
+        "operationId": "criar_solicitacao_api_v1_solicitacoes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$defs": {
+                  "Categoria": {
+                    "enum": [
+                      "SED01",
+                      "SED02",
+                      "SED03",
+                      "SED04",
+                      "SED05",
+                      "SED06",
+                      "SED07",
+                      "SED08",
+                      "SED09",
+                      "SED10",
+                      "NAO_CLASSIFICADA"
+                    ],
+                    "title": "Categoria",
+                    "type": "string"
+                  },
+                  "Vinculo": {
+                    "enum": [
+                      "estudante_maior",
+                      "responsavel_legal",
+                      "representante"
+                    ],
+                    "title": "Vinculo",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "properties": {
+                  "ano_letivo": {
+                    "anyOf": [
+                      {
+                        "maximum": 9999,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Ano Letivo"
+                  },
+                  "categoria": {
+                    "$ref": "#/components/schemas/Categoria"
+                  },
+                  "chave_idempotencia": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Chave Idempotencia",
+                    "type": "string"
+                  },
+                  "mensagem": {
+                    "minLength": 1,
+                    "title": "Mensagem",
+                    "type": "string"
+                  },
+                  "solicitante_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Solicitante Id",
+                    "type": "string"
+                  },
+                  "titular_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Titular Id",
+                    "type": "string"
+                  },
+                  "versao_contrato": {
+                    "const": "1.0.0",
+                    "default": "1.0.0",
+                    "title": "Versao Contrato",
+                    "type": "string"
+                  },
+                  "vinculo": {
+                    "$ref": "#/components/schemas/Vinculo"
+                  }
+                },
+                "required": [
+                  "titular_id",
+                  "solicitante_id",
+                  "vinculo",
+                  "mensagem",
+                  "categoria",
+                  "ano_letivo",
+                  "chave_idempotencia"
+                ],
+                "title": "SolicitacaoCriarV1",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Criar Solicitacao",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/solicitacoes/{protocolo}": {
+      "get": {
+        "operationId": "obter_solicitacao_api_v1_solicitacoes__protocolo__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolicitacaoV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Obter Solicitacao",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/solicitacoes/{protocolo}/andamento": {
+      "get": {
+        "operationId": "obter_andamento_api_v1_solicitacoes__protocolo__andamento_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocoloCidadao"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Obter Andamento",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/solicitacoes/{protocolo}/anexos": {
+      "get": {
+        "operationId": "listar_anexos_api_v1_solicitacoes__protocolo__anexos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AnexoV1"
+                  },
+                  "title": "Response Listar Anexos Api V1 Solicitacoes  Protocolo  Anexos Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Listar Anexos",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      },
+      "post": {
+        "operationId": "upload_anexo_api_v1_solicitacoes__protocolo__anexos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "nome",
+            "required": true,
+            "schema": {
+              "title": "Nome",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "formato",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FormatoEntrada"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-content-sha256",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 64,
+              "title": "X-Content-Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnexoV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Anexo",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/solicitacoes/{protocolo}/resposta": {
+      "get": {
+        "operationId": "obter_resposta_api_v1_solicitacoes__protocolo__resposta_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "protocolo",
+            "required": true,
+            "schema": {
+              "title": "Protocolo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Obter Resposta",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/usuarios": {
+      "post": {
+        "operationId": "cadastrar_usuario_api_v1_usuarios_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "estudante_maior_verificado": {
+                    "default": false,
+                    "title": "Estudante Maior Verificado",
+                    "type": "boolean"
+                  },
+                  "nome": {
+                    "minLength": 1,
+                    "title": "Nome",
+                    "type": "string"
+                  },
+                  "perfil": {
+                    "enum": [
+                      "cidadao",
+                      "revisor_individual"
+                    ],
+                    "title": "Perfil",
+                    "type": "string"
+                  },
+                  "senha": {
+                    "format": "password",
+                    "maxLength": 1024,
+                    "minLength": 12,
+                    "title": "Senha",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "usuario_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "title": "Usuario Id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "usuario_id",
+                  "nome",
+                  "senha",
+                  "perfil"
+                ],
+                "title": "CadastroUsuario",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cadastrar Usuario",
+        "tags": [
+          "Operacoes autenticadas"
+        ]
+      }
+    },
+    "/api/v1/workflows/atendimentos": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_atendimentos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtendimentoRegistrado"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Atendimento por workflow"
+        ]
+      }
+    },
+    "/api/v1/workflows/minutas-gerenciais": {
+      "post": {
+        "operationId": "registrar_api_v1_workflows_minutas_gerenciais_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolicitarMinuta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenciaMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrar",
+        "tags": [
+          "Minuta gerencial por workflow"
+        ]
+      }
+    },
+    "/api/v1/workflows/minutas-gerenciais/{execucao_id}": {
+      "get": {
+        "operationId": "consultar_api_v1_workflows_minutas_gerenciais__execucao_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execucao_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Execucao Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SituacaoSolicitacaoMinuta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Consultar",
+        "tags": [
+          "Minuta gerencial por workflow"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health check da aplicacao",
+        "tags": [
+          "Funcionamento"
+        ]
+      }
+    }
+  }
+}

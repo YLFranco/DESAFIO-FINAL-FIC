@@ -1,0 +1,20 @@
+{
+  "versao_contrato": "1.0.0",
+  "protocolo": "LAB-EDU-0001",
+  "situacao": "respondida",
+  "texto": "DADO FICTÍCIO — SEM VALIDADE. O documento sintético foi encaminhado à conferência. Este texto não confirma matrícula ou vaga.",
+  "fontes": [
+    {
+      "versao_contrato": "1.0.0",
+      "id": "QA-FONTE-01",
+      "titulo": "Fonte sintética QA01 — DADO FICTÍCIO, SEM VALIDADE",
+      "versao": "qa01-0.1",
+      "localizador": "trecho 1",
+      "url": null,
+      "data_acesso": "2026-12-11",
+      "ano_letivo": 2027,
+      "estado": "APROVADO",
+      "origem": "acervo_institucional"
+    }
+  ]
+}

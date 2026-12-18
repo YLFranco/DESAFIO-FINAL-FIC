@@ -1,0 +1,65 @@
+{
+  "versao_contrato": "1.0.0",
+  "id": "QA-EXP-09",
+  "anexo_id": "QA-ENT-09",
+  "formato": "pdf_digitalizado",
+  "versao": 1,
+  "metodo": "fixture_qa01_sem_extracao_real",
+  "extraida_em": "2026-12-11T08:15:00-04:00",
+  "estado": "parcial",
+  "campos": [
+    {
+      "nome": "endereco_simulado",
+      "valor": null,
+      "estado": "ilegivel",
+      "origem": {
+        "anexo_id": "QA-ENT-09",
+        "formato": "pdf_digitalizado",
+        "localizador": "Página 1, campo ENDERECO do cenário fictício QA-EXP-09.",
+        "pagina": 1,
+        "linha": null,
+        "planilha": null,
+        "celula": null,
+        "caminho_json": null,
+        "inicio_segundos": null,
+        "fim_segundos": null
+      }
+    },
+    {
+      "nome": "ano_letivo",
+      "valor": 2027,
+      "estado": "apresentado_legivel",
+      "origem": {
+        "anexo_id": "QA-ENT-09",
+        "formato": "pdf_digitalizado",
+        "localizador": "Página 1, campo ENDERECO do cenário fictício QA-EXP-09.",
+        "pagina": 1,
+        "linha": null,
+        "planilha": null,
+        "celula": null,
+        "caminho_json": null,
+        "inicio_segundos": null,
+        "fim_segundos": null
+      }
+    }
+  ],
+  "alertas": [
+    "DADO FICTÍCIO — SEM VALIDADE. Campo de endereço ilegível."
+  ],
+  "erro": {
+    "versao_contrato": "1.0.0",
+    "codigo": "EXTRACAO_INCOMPLETA",
+    "mensagem": "Um campo fictício não pôde ser lido.",
+    "detalhes": [
+      {
+        "local": [
+          "campos",
+          "endereco_simulado"
+        ],
+        "tipo": "campo_ilegivel",
+        "mensagem": "Valor mantido como null, conforme QA-EXP-09."
+      }
+    ],
+    "correlacao_id": "00000000-0000-4000-8000-000000000009"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "contratos": [
+    "anexo",
+    "erro",
+    "extracao",
+    "fonte",
+    "indicadores",
+    "minuta_individual",
+    "relatorio_gerencial",
+    "resposta_publica",
+    "resposta_rag",
+    "revisao_gerencial",
+    "revisao_individual",
+    "solicitacao",
+    "solicitacao_criar"
+  ],
+  "versao_contratos": "1.0.0"
+}

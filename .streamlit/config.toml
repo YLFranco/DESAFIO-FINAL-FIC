@@ -1,0 +1,43 @@
+# Tema da interface: cores e tipografia da branch prototipo.
+[theme]
+base = "light"
+primaryColor = "#1D357F"
+backgroundColor = "#F5F7FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#14243C"
+linkColor = "#1D357F"
+borderColor = "#DFE5F0"
+showWidgetBorder = true
+font = "Segoe UI, Arial, sans-serif"
+headingFontSizes = ["2.25rem", "1.4375rem", "1.125rem"]
+headingFontWeights = [700, 650, 650]
+baseRadius = "1rem"
+buttonRadius = "0.5625rem"
+blueColor = "#29649E"
+blueBackgroundColor = "#E9F7FF"
+yellowColor = "#925510"
+yellowBackgroundColor = "#FFF4DF"
+redColor = "#B13B45"
+redBackgroundColor = "#FFF0F1"
+greenColor = "#24734D"
+greenBackgroundColor = "#EAF6EE"
+violetColor = "#6F55A0"
+violetBackgroundColor = "#F0EBF8"
+dataframeHeaderBackgroundColor = "#F3F6FD"
+dataframeBorderColor = "#DFE5F0"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EAF0FB"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# Marcas locais em ui/static/identidade, sem carregar imagens de sites externos.
+enableStaticServing = true
+# Mesmo limite por arquivo da tela Nova solicitacao (ui/solicitacao.py).
+maxUploadSize = 10
+
+[client]
+toolbarMode = "minimal"

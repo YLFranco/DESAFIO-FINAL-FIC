@@ -1,0 +1,150 @@
+{
+  "modo": "integral",
+  "servico": "SED10",
+  "ciclo": "2027",
+  "arquivos": 16,
+  "fontes": 15,
+  "arquivos_manifestados": 16,
+  "tipos_copia": {
+    "SOMENTE_LINK": 8,
+    "CAPTURA_HTML_PDF": 4,
+    "REIMPRESSAO": 1,
+    "PDF_ORIGINAL": 2
+  },
+  "originais": 7,
+  "links": 8,
+  "referencias_adicionais_pendentes": 93,
+  "duplicatas": 0,
+  "referencias_relacionadas": 6,
+  "tipos_referencia": {
+    "PORTAL": 28,
+    "BASE_REFERENCIADA": 5,
+    "APRESENTACAO_BASE": 6,
+    "SERVICO": 12,
+    "CONTEXTO": 19,
+    "EDITAL": 3,
+    "PROCEDIMENTO": 5,
+    "NORMA": 8,
+    "COMUNICADO": 7
+  },
+  "classificacoes": {
+    "INSTITUCIONAL": 1,
+    "NORMA": 3,
+    "COMUNICADO": 2,
+    "PORTAL": 2,
+    "HISTORICO": 1,
+    "CARTA": 1,
+    "APRESENTACAO": 1,
+    "LEGISLACAO": 3,
+    "FORA_ESCOPO": 1
+  },
+  "ocorrencias": 12,
+  "ocorrencias_abertas": 6,
+  "erros": [],
+  "alertas": [
+    "C04 Alteração da norma EJA",
+    "C05 Edição da Carta incerta",
+    "L01 Dataset escolar ausente",
+    "L02 Procedimentos sem comprovação local",
+    "C07 Revogação parcial omitida no inventário",
+    "C09 Binário coletado de F06 difere do PDF distribuído pela SEDUC"
+  ],
+  "pendentes": [
+    "F01",
+    "F02",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09",
+    "F10",
+    "F11",
+    "F12",
+    "F13",
+    "F14",
+    "F15"
+  ],
+  "autorizadas": 1,
+  "elegiveis": [
+    "F03"
+  ],
+  "nao_elegiveis": {
+    "F01": [
+      "sem original",
+      "PENDENTE_VALIDACAO"
+    ],
+    "F02": [
+      "PENDENTE_VALIDACAO"
+    ],
+    "F04": [
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ],
+    "F05": [
+      "sem original",
+      "PENDENTE_VALIDACAO"
+    ],
+    "F06": [
+      "classe excluída do recorte",
+      "revogação indicada ou vigência a revisar",
+      "PENDENTE_VALIDACAO",
+      "ciclo incompatível"
+    ],
+    "F07": [
+      "conflito impeditivo",
+      "identificação pendente",
+      "PENDENTE_VALIDACAO",
+      "ciclo incompatível",
+      "serviço incompatível"
+    ],
+    "F08": [
+      "sem original",
+      "conflito impeditivo",
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ],
+    "F09": [
+      "sem original",
+      "conflito impeditivo",
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ],
+    "F10": [
+      "classe excluída do recorte",
+      "conflito impeditivo",
+      "identificação pendente",
+      "PENDENTE_VALIDACAO",
+      "ciclo incompatível",
+      "serviço incompatível"
+    ],
+    "F11": [
+      "conflito impeditivo",
+      "revogação indicada ou vigência a revisar",
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ],
+    "F12": [
+      "sem original",
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ],
+    "F13": [
+      "sem original",
+      "conflito impeditivo",
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ],
+    "F14": [
+      "sem original",
+      "PENDENTE_VALIDACAO"
+    ],
+    "F15": [
+      "classe excluída do recorte",
+      "sem original",
+      "PENDENTE_VALIDACAO",
+      "serviço incompatível"
+    ]
+  },
+  "sha256_zip": "3e09ba8fa053834d411c9b5b7e731e5458fe097e3c5c3262a38dc350b803693a"
+}

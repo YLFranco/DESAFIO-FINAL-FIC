@@ -1,0 +1,81 @@
+{
+  "fixture": "QA-ENT-02",
+  "sha256": "b912377cd155fd500b03fa72f6883cd78a94bf242a4f4f73d3b42ca5562813f0",
+  "observacao": "Duas chamadas únicas, sem repetição automática, sem prompt nem keywords. Tokens do whisper-1 omitidos.",
+  "execucoes": [
+    {
+      "modelo": "whisper-1",
+      "sdk": "3.69.1",
+      "inicio": "2026-12-15T14:09:02-0400",
+      "chamadas": 1,
+      "parametros": {
+        "model": "whisper-1",
+        "response_format": "verbose_json",
+        "language": "pt",
+        "temperature": 0.0,
+        "timestamp_granularities": [
+          "segment"
+        ]
+      },
+      "tempo_s": 3.431,
+      "resposta": {
+        "duration": 7.519999980926514,
+        "language": "portuguese",
+        "text": "Causa de testes, solícito matricula paradoismi vivinci e saci.",
+        "segments": [
+          {
+            "id": 0,
+            "avg_logprob": -0.897065281867981,
+            "compression_ratio": 0.9264705777168274,
+            "end": 7.0,
+            "no_speech_prob": 0.06453106552362442,
+            "seek": 0,
+            "start": 0.0,
+            "temperature": 0.0,
+            "text": " Causa de testes, solícito matricula paradoismi vivinci e saci."
+          }
+        ],
+        "usage": {
+          "seconds": 8.0,
+          "type": "duration"
+        },
+        "words": null,
+        "task": "transcribe"
+      },
+      "conceitos": {
+        "matrícula": true,
+        "2027": false
+      }
+    },
+    {
+      "modelo": "gpt-transcribe",
+      "sdk": "3.69.1",
+      "inicio": "2026-12-15T14:09:15-0400",
+      "chamadas": 1,
+      "parametros": {
+        "model": "gpt-transcribe",
+        "languages": [
+          "pt"
+        ]
+      },
+      "tempo_s": 2.647,
+      "resposta": {
+        "text": "Caso de teste, solicito uma trícula para 2027.",
+        "languages": [
+          {
+            "code": "pt"
+          }
+        ],
+        "logprobs": null,
+        "usage": {
+          "seconds": 8.0,
+          "type": "duration"
+        }
+      },
+      "conceitos": {
+        "matrícula": false,
+        "2027": true
+      }
+    }
+  ]
+}

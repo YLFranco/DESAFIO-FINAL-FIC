@@ -1,0 +1,352 @@
+{
+  "$defs": {
+    "CampoExtraidoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "estado": {
+          "$ref": "#/$defs/EstadoCampo"
+        },
+        "nome": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Nome",
+          "type": "string"
+        },
+        "origem": {
+          "$ref": "#/$defs/OrigemExtracaoV1"
+        },
+        "valor": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "nome",
+        "valor",
+        "estado",
+        "origem"
+      ],
+      "title": "CampoExtraidoV1",
+      "type": "object"
+    },
+    "DetalheErroV1": {
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Local",
+          "type": "array"
+        },
+        "mensagem": {
+          "minLength": 1,
+          "title": "Mensagem",
+          "type": "string"
+        },
+        "tipo": {
+          "minLength": 1,
+          "title": "Tipo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "local",
+        "tipo",
+        "mensagem"
+      ],
+      "title": "DetalheErroV1",
+      "type": "object"
+    },
+    "ErroCodigo": {
+      "enum": [
+        "VALIDACAO_CONTRATO",
+        "JSON_INVALIDO",
+        "CONTRATO_NAO_ENCONTRADO",
+        "ROTA_NAO_ENCONTRADA",
+        "METODO_NAO_PERMITIDO",
+        "ERRO_INTERNO",
+        "ARQUIVO_INVALIDO",
+        "EXTRACAO_INCOMPLETA",
+        "FONTE_INDISPONIVEL",
+        "VERSAO_DIVERGENTE"
+      ],
+      "title": "ErroCodigo",
+      "type": "string"
+    },
+    "ErroV1": {
+      "additionalProperties": false,
+      "properties": {
+        "codigo": {
+          "$ref": "#/$defs/ErroCodigo"
+        },
+        "correlacao_id": {
+          "format": "uuid",
+          "title": "Correlacao Id",
+          "type": "string"
+        },
+        "detalhes": {
+          "items": {
+            "$ref": "#/$defs/DetalheErroV1"
+          },
+          "title": "Detalhes",
+          "type": "array"
+        },
+        "mensagem": {
+          "minLength": 1,
+          "title": "Mensagem",
+          "type": "string"
+        },
+        "versao_contrato": {
+          "const": "1.0.0",
+          "default": "1.0.0",
+          "title": "Versao Contrato",
+          "type": "string"
+        }
+      },
+      "required": [
+        "codigo",
+        "mensagem",
+        "correlacao_id"
+      ],
+      "title": "ErroV1",
+      "type": "object"
+    },
+    "EstadoCampo": {
+      "enum": [
+        "apresentado_legivel",
+        "ausente_no_material",
+        "ilegivel",
+        "nao_aplicavel",
+        "a_confirmar"
+      ],
+      "title": "EstadoCampo",
+      "type": "string"
+    },
+    "FormatoEntrada": {
+      "enum": [
+        "texto",
+        "audio",
+        "pdf_textual",
+        "pdf_digitalizado",
+        "docx",
+        "json",
+        "xlsx",
+        "csv"
+      ],
+      "title": "FormatoEntrada",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "OrigemExtracaoV1": {
+      "additionalProperties": false,
+      "properties": {
+        "anexo_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Anexo Id",
+          "type": "string"
+        },
+        "caminho_json": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caminho Json"
+        },
+        "celula": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Celula"
+        },
+        "fim_segundos": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fim Segundos"
+        },
+        "formato": {
+          "$ref": "#/$defs/FormatoEntrada"
+        },
+        "inicio_segundos": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inicio Segundos"
+        },
+        "linha": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Linha"
+        },
+        "localizador": {
+          "minLength": 1,
+          "title": "Localizador",
+          "type": "string"
+        },
+        "pagina": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pagina"
+        },
+        "planilha": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Planilha"
+        }
+      },
+      "required": [
+        "anexo_id",
+        "formato",
+        "localizador"
+      ],
+      "title": "OrigemExtracaoV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alertas": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Alertas",
+      "type": "array"
+    },
+    "anexo_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Anexo Id",
+      "type": "string"
+    },
+    "campos": {
+      "items": {
+        "$ref": "#/$defs/CampoExtraidoV1"
+      },
+      "title": "Campos",
+      "type": "array"
+    },
+    "erro": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErroV1"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "estado": {
+      "enum": [
+        "concluida",
+        "parcial",
+        "falha"
+      ],
+      "title": "Estado",
+      "type": "string"
+    },
+    "extraida_em": {
+      "format": "date-time",
+      "title": "Extraida Em",
+      "type": "string"
+    },
+    "formato": {
+      "$ref": "#/$defs/FormatoEntrada"
+    },
+    "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "metodo": {
+      "minLength": 1,
+      "title": "Metodo",
+      "type": "string"
+    },
+    "versao": {
+      "minimum": 1,
+      "title": "Versao",
+      "type": "integer"
+    },
+    "versao_contrato": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "title": "Versao Contrato",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "anexo_id",
+    "formato",
+    "versao",
+    "metodo",
+    "extraida_em",
+    "estado",
+    "campos",
+    "alertas",
+    "erro"
+  ],
+  "title": "ExtracaoV1",
+  "type": "object"
+}

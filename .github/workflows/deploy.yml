@@ -1,0 +1,105 @@
+name: CD VPS
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    name: Publicar na VPS
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: ${{ inputs.environment }}
+    env:
+      DEPLOY_COMMIT: ${{ inputs.commit }}
+      DEPLOY_ENV: ${{ inputs.environment }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+    steps:
+      - name: Obter versao validada pelo CI
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Validar destino e configuracao
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_COMMIT" =~ ^[0-9a-f]{40}$ && "$DEPLOY_COMMIT" == "$GITHUB_SHA" ]]
+          case "$GITHUB_REF:$DEPLOY_ENV" in
+            refs/heads/release:homologacao|refs/heads/main:producao) ;;
+            *) echo 'Branch e ambiente incompativeis'; exit 1 ;;
+          esac
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$VPS_PORT" =~ ^[0-9]{1,5}$ ]]
+          (( 10#$VPS_PORT >= 1 && 10#$VPS_PORT <= 65535 ))
+      - name: Conferir se a versao ainda e a atual da branch
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')
+          if [[ "$latest" == "$DEPLOY_COMMIT" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+            echo 'Publicacao ignorada: existe um commit mais recente na branch.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Transferir e publicar composicao validada
+        if: steps.version.outputs.current == 'true'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$SSH_PRIVATE_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/eduorienta-deploy.XXXXXX")
+          trap 'rm -rf -- "$private"' EXIT
+          key="$private/key"
+          hosts="$private/known_hosts"
+          archive="$private/release.tar"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$hosts"
+          options=(-T -i "$key" -o "UserKnownHostsFile=$hosts" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          git archive --format=tar "$DEPLOY_COMMIT" > "$archive"
+          archive_sha=$(sha256sum "$archive" | cut -d ' ' -f 1)
+          request="deploy $DEPLOY_COMMIT $archive_sha $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if ! ssh "${options[@]}" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "$request" \
+            < "$archive" > "$private/result.json" 2> "$private/diagnostic.log"; then
+            echo 'Publicacao nao concluida; consulte o registro privado do operador na VPS.' >&2
+            exit 1
+          fi
+          python - "$private/result.json" <<'PY'
+          import json
+          import os
+          import sys
+          try:
+              with open(sys.argv[1], encoding='utf-8') as stream:
+                  result = json.load(stream)
+              assert result == {'status': 'ok', 'environment': os.environ['DEPLOY_ENV'],
+                                'commit': os.environ['DEPLOY_COMMIT']}
+          except (OSError, ValueError, AssertionError):
+              raise SystemExit('Confirmacao de implantacao invalida; detalhes privados omitidos.')
+          PY
+          printf 'Ambiente: %s\nCommit: %s\nVerificacao: API, Streamlit e n8n saudaveis; volumes preservados.\n' \
+            "$DEPLOY_ENV" "$DEPLOY_COMMIT" >> "$GITHUB_STEP_SUMMARY"

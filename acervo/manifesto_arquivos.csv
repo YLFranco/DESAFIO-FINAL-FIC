@@ -1,0 +1,17 @@
+id_fonte,nome_original,caminho_zip,formato,bytes,sha256,classificacao
+P01,01 Conhecer SEDUC-MT.md,Pesquisa sobre o Orgão/01 Conhecer SEDUC-MT.md,MD,15755,2d38ac6c681a4fba5cb736691804d746f7ec7d378e99789aa2eb32040298f6ce,PESQUISA_EQUIPE
+P02,02 Identificar publico alvo.md,Pesquisa sobre o Orgão/02 Identificar publico alvo.md,MD,24048,cf39a4b5bfe329d956fd3bfa067648bce6bb48e8dcd66292c7900f79f78f8c69,PESQUISA_EQUIPE
+P03,03 Mapear servicos oferecidos.md,Pesquisa sobre o Orgão/03 Mapear servicos oferecidos.md,MD,31309,11fbfbc9db3d32ac7f8f4b3ae44b3ae395b01c68c353084d8f04f489491f1cb5,PESQUISA_EQUIPE
+P04,04 Levantar acervo documental.md,Pesquisa sobre o Orgão/04 Levantar acervo documental.md,MD,44355,9c9ab240ebc70f9887378276aaf2e571a14c9ef45b1a9797bffafd84567c45f5,PESQUISA_EQUIPE
+P05,05 - Levantar as bases de dados publicas.md,Pesquisa sobre o Orgão/05 - Levantar as bases de dados publicas.md,MD,43677,87bd02cef9ed5197e23563dacd857333c7c33298b9857dd588809326a13e8b12,PESQUISA_EQUIPE
+P06,06 - Identificar as regras de negocio.md,Pesquisa sobre o Orgão/06 - Identificar as regras de negocio.md,MD,36751,accabc4c8e0c6d4266d21d8ab501bb75b443f560222a7edd26b117ebedd2f8d8,PESQUISA_EQUIPE
+P07,07 - Mapear os processos de atendimento.md,Pesquisa sobre o Orgão/07 - Mapear os processos de atendimento.md,MD,45822,1c996202da299f00dc6bc4056b5e93a89d3d2124ef32383d5c94664cc58df888,PESQUISA_EQUIPE
+F07,Carta de Serviços ao Usuário da SEDUC.pdf,Pesquisa sobre o Orgão/Carta de Serviços ao Usuário da SEDUC.pdf,PDF,1294808,0604e83172d040ca2437cd10ddd269837b236e49e1eab6e453fd3ec26703d9aa,CARTA
+F10,Catálogo de Escolas — Instituto Nacional de Estudos e Pesquisas Educacionais Anísio Teixeira _ Inep.pdf,Pesquisa sobre o Orgão/Catálogo de Escolas — Instituto Nacional de Estudos e Pesquisas Educacionais Anísio Teixeira _ Inep.pdf,PDF,518486,659c3fb4a33343d74ceaad8d1b737eb20d47f80a8a1c0545d32ee8218fea0724,APRESENTACAO
+X01,Inventario_SEDUC_MT.xlsx,Pesquisa sobre o Orgão/Inventario_SEDUC_MT.xlsx,XLSX,14190,92d2c3bd633b686084ab45b76e80ed4f5ea80b0eee03b392b67df9bbd4371f1b,INVENTARIO
+F02,Legislação.pdf,Pesquisa sobre o Orgão/Legislação.pdf,PDF,522506,a59f5bb57aba4f97f590cb4e2558eb846b1dcdaa0b10feb28237a0291e41dcf1,NORMA
+F06,PORTARIA Nº 755-2025-GS-SEDUC-MT Portaria Matrícula e Rematrícula 2026.pdf,Pesquisa sobre o Orgão/PORTARIA Nº 755-2025-GS-SEDUC-MT Portaria Matrícula e Rematrícula 2026.pdf,PDF,1021738,31a43d78bce4a50bd1958c4f844f608eab997dde36a89897f82e650022d38b63,HISTORICO
+F04,SEDUC.pdf,Pesquisa sobre o Orgão/SEDUC.pdf,PDF,1628968,1faedd34db7308e452e4ced5e652f47f44cb9c573af6a9097eb4c18a8faaf1a7,COMUNICADO
+M01,link ouvedu.md,Pesquisa sobre o Orgão/link ouvedu.md,MD,92,ec6bca607ab1197de57ef98024ce221e4c80ff50ee4eff8e51f40e306fcdaeab,APONTAMENTO
+F11,rceb003_25.pdf,Pesquisa sobre o Orgão/rceb003_25.pdf,PDF,163507,b3927e0a12b048162b0731d8ab5b5bbe6f68e9730e266571ae4338a911e3e804,NORMA
+F03,F03-SED10-2027.pdf,Pesquisa sobre o Orgão/F03-SED10-2027.pdf,PDF,2629,9e7874e9c3e1a552a94746981e7f1871f92eefe58637bb9892b229da68362751,COMUNICADO
