@@ -50,6 +50,9 @@ class FakeDocker:
         self.labels = {}
         self.api_keys = {}
         self.leak = False
+        self.cadastro_commits = set()
+        self.cadastro_key = ""
+        self.active_cadastro = False
 
     def seed(self, commit):
         for service in ("api", "ui"):
@@ -87,6 +90,9 @@ class FakeDocker:
             "n8n": {"TZ": "America/Cuiaba", "GENERIC_TIMEZONE": "America/Cuiaba", "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS": "true",
                     "N8N_LOG_LEVEL": "warn", "N8N_LOG_OUTPUT": "console", "N8N_DIAGNOSTICS_ENABLED": "false"},
         }
+        if env["APP_COMMIT"] in self.cadastro_commits:
+            for name in ("api", "ui"):
+                environments[name][deploy.CADASTRO_KEY] = ""
         for service in deploy.SERVICES:
             config["services"][service] = {
                 "image": env[service.upper() + "_IMAGE"],
@@ -122,7 +128,11 @@ class FakeDocker:
         elif command[:2] == ["docker", "inspect"]:
             matches = [service for service in deploy.SERVICES if command[-1] == hashlib.sha256(service.encode()).hexdigest()]
             if "{{json .Config.Env}}" in command:
-                result = json.dumps([k+"="+v for k, v in self.api_keys.items()] if matches[0] == "api" else [])
+                name = matches[0]
+                values = dict(self.api_keys) if name == "api" else {}
+                if self.active_cadastro and name in ("api", "ui"):
+                    values[deploy.CADASTRO_KEY] = self.cadastro_key
+                result = json.dumps([k + "=" + v for k, v in values.items()])
             else:
                 result = json.dumps(self.active[matches[0]])
         elif command[:2] == ["docker", "pull"]:
@@ -142,9 +152,15 @@ class FakeDocker:
                     config = self.effective_compose(options)
                     if command.count("--env-file") > 1:
                         config["services"]["api"]["environment"].update(self.api_keys)
+                        if commit in self.cadastro_commits:
+                            for name in ("api", "ui"):
+                                config["services"][name]["environment"][deploy.CADASTRO_KEY] = self.cadastro_key
                         if self.leak:
                             config["services"]["ui"]["healthcheck"]["test"].append(SECRET)
                     if "--no-interpolate" in command:
+                        if commit in self.cadastro_commits:
+                            for name in ("api", "ui"):
+                                config["services"][name]["environment"][deploy.CADASTRO_KEY] = "${" + deploy.CADASTRO_KEY + ":-}"
                         if not self.config_mutation:
                             config["services"]["n8n"]["env_file"] = [{"path": "${N8N_ENV_FILE:?required}", "required": True}]
                         if self.source_mutation:
@@ -164,6 +180,7 @@ class FakeDocker:
         elif "run" in command:
             code = 1 if self.fail_schema == commit else 0
         elif "up" in command:
+            self.active_cadastro = commit in self.cadastro_commits
             for service in deploy.SERVICES:
                 self.active[service] = self.images[options["env"][service.upper() + "_IMAGE"]]
                 if self.fail_up == commit:
@@ -428,6 +445,44 @@ class StackDeploymentTests(unittest.TestCase):
         with self.assertRaises(deploy.DeployError):
             self.new_engine().execute(rollback=True)
         self.assert_no_switch()
+
+    def test_cadastro_adota_chave_privada_compartilhada_e_restaura_release_anterior(self):
+        self.install(A)
+        self.docker.cadastro_commits.add(B)
+        key = "SYNTHETIC-cadastro-" + "c" * 32
+        secret = self.root / "secrets" / "cadastro-origem.env"
+        secret.write_text(f"{deploy.CADASTRO_KEY}={key}\n", encoding="ascii")
+        self.docker.cadastro_key = key
+        self.engine = self.new_engine()
+        result = self.install(B)
+        self.assertEqual(result["current"]["commit"], B)
+        self.assertTrue(self.docker.active_cadastro)
+        result = self.engine.execute(rollback=True)
+        self.assertEqual(result["current"]["commit"], A)
+        self.assertFalse(self.docker.active_cadastro)
+        for command, options in self.docker.calls:
+            self.assertNotIn(key, str((command, options["env"])))
+            if "build" in command or "run" in command:
+                self.assertNotIn(str(secret), command)
+
+    def test_cadastro_sem_chave_para_antes_do_build_e_da_troca(self):
+        self.docker.cadastro_commits.add(A)
+        with self.assertRaisesRegex(deploy.DeployError, "cadastro-origem.env"):
+            self.install(A)
+        self.assert_no_switch()
+        self.assertFalse(self.commands("build"))
+
+    def test_cadastro_recusa_declaracao_unilateral_antes_do_build(self):
+        self.docker.cadastro_commits.add(A)
+        key = "SYNTHETIC-cadastro-" + "d" * 32
+        secret = self.root / "secrets" / "cadastro-origem.env"
+        secret.write_text(f"{deploy.CADASTRO_KEY}={key}\n", encoding="ascii")
+        self.docker.source_mutation = lambda model: model["services"]["ui"]["environment"].pop(deploy.CADASTRO_KEY)
+        self.engine = self.new_engine()
+        with self.assertRaises(deploy.DeployError):
+            self.install(A)
+        self.assert_no_switch()
+        self.assertFalse(self.commands("build"))
 
     def test_chat_requires_different_inbound_and_service_credentials(self):
         private = self.root / "secrets"
