@@ -26,7 +26,8 @@ IGNORADOS_HTML = frozenset({"head", "script", "style", "template", "noscript"})
 TERMOS_GENERICOS = frozenset({
     "a", "as", "ao", "aos", "o", "os", "de", "da", "do", "das", "dos", "e", "em", "no", "na", "nos", "nas",
     "para", "por", "um", "uma", "qual", "quais", "que", "onde", "como", "quando", "tem", "algum", "alguma",
-    "existem", "existe", "saiu", "sairam", "publicado", "publicada", "publicados", "publicou", "lancou",
+    "existem", "existe", "saiu", "sairam", "publicado", "publicada", "publicados", "publicadas", "publicou",
+    "lancou", "lancado", "lancada", "lancados", "lancadas", "disponivel", "disponiveis", "estao", "esta",
     "divulgado", "abriu", "abertos", "aberto", "novo", "nova", "novos", "novas", "ultimo", "ultimos",
     "ultima", "ultimas", "recentes", "recente", "edital", "editais", "seduc", "mt", "mato", "grosso", "n",
     "numero", "hoje", "ontem", "ciclo", "ano", "letivo", "mostre", "listar", "liste", "publicacao", "publicacoes",

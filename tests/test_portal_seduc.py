@@ -65,6 +65,16 @@ class LinksEditaisTests(unittest.TestCase):
         self.assertEqual(portal_seduc._selecionar(parser.publicacoes, "edital agrícola", hoje), [])
         self.assertEqual(len(parser.publicacoes), 2)
 
+    def test_perguntas_genericas_sobre_lancamentos_retornam_as_publicacoes_mais_recentes(self):
+        parser = portal_seduc._ListaEditaisHTML()
+        parser.feed(PAGINA)
+        parser.close()
+        hoje = date(2026, 11, 18)
+        for pergunta in ("Qual o novo edital lançado?", "Quais editais estão disponíveis?"):
+            with self.subTest(pergunta=pergunta):
+                resultado = portal_seduc._selecionar(parser.publicacoes, pergunta, hoje)
+                self.assertEqual([item.data_listagem for item in resultado], [hoje, date(2026, 11, 11)])
+
     def test_seleciona_pelo_ano_do_processo_e_mantem_a_data_do_edital(self):
         parser = portal_seduc._ListaEditaisHTML()
         parser.feed(PAGINA_COM_SECOES)

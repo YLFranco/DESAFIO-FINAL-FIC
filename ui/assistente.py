@@ -24,6 +24,7 @@ from app.contracts.v1.portal_seduc import RespostaPortalSeducV1
 from app.contracts.v1.rag_publico import validar_rag
 from ui import acompanhamento as acp
 from ui.conexao import ClienteAPI
+from ui.referencias_seduc import ReferenciaSeduc
 from ui.solicitacao import ROTULO_CATEGORIA
 
 FICTICIO = "DADO FICTÍCIO — SEM VALIDADE."
@@ -84,6 +85,7 @@ class Resposta:
     rag: RespostaRAGV1 | None = None
     protocolos: tuple[ProtocoloResumo, ...] = ()
     portal: RespostaPortalSeducV1 | None = None
+    referencia: ReferenciaSeduc | None = None
 
     @property
     def fontes(self) -> list[FonteV1]:
@@ -112,6 +114,9 @@ PALAVRAS_ESCOLARES = re.compile(
     r"educacao especial|documento|ano letivo|vaga|estudante|aluno|serie|turma|secretaria)\w*"
 )
 PALAVRAS_EDITAIS = re.compile(r"\b(?:edital|editais|processos? seletivos?|chamamentos? publicos?)\b")
+MENCAO_DE_EDITAL = re.compile(
+    r"\b(?:segundo|conforme|de acordo com)\s+(?:(?:o|os|um)\s+)?(?:edital|editais|processos? seletivos?)\b"
+)
 # Expressoes especificas consomem a mencao a matricula antes da regra geral.
 # Mencoes separadas a servicos diferentes pedem esclarecimento.
 TERMOS_SERVICO = {
@@ -127,12 +132,14 @@ TERMOS_SERVICO = {
     Categoria.SED03: r"rematricul\w*|renov\w*\s+(?:(?:a|da|de|minha|uma)\s+){0,2}matricul\w*",
     Categoria.SED06: r"declarac\w*\s+(?:escolar|(?:de|da)\s+(?:matricul\w*|frequencia|escolaridade|conclusao))",
     Categoria.SED08: r"(?:matricul\w*\s+(?:na|no|em|para a)\s+)?(?:eja|supletivo|educacao de jovens e adultos)",
-    Categoria.SED02: r"transferenc\w*|(?:mudar|trocar)\s+de\s+escola|transferir(?:\s+\w+){0,6}\s+escola",
-    Categoria.SED04: r"historico\s+(?:escolar|de notas|de estudos|da escola)|(?:meu|seu)\s+historico",
+    Categoria.SED02: (r"transferenc\w*|(?:mudar|mudo|trocar|troco)\s+(?:(?:meu filho|minha filha)\s+)?de\s+escola"
+                      r"|transferir(?:\s+\w+){0,6}\s+escola"),
+    Categoria.SED04: (r"historico\s+(?:escolar|de notas|de estudos|da escola)|(?:meu|seu)\s+historico"
+                      r"|(?:tirar|pedir|peco|solicitar|pegar)\s+(?:o\s+)?historico"),
     Categoria.SED05: r"certificados?\s+de\s+(?:conclusao|ensino medio|ensino fundamental)|diplomas?",
     Categoria.SED07: (
         r"localizar\s+(?:(?:a|uma|as)\s+)?escolas?|escolas?\s+mais proximas?"
-        r"|onde fica\s+(?:a|uma)\s+escola|endereco da escola"
+        r"|onde fica\s+(?:a|uma)\s+escola|endereco da escola|escolas?\s+(?:estaduais?\s+)?perto"
     ),
     Categoria.SED09: r"educacao especial|aee|atendimento educacional especializado|paede|(?:aluno|estudante) com deficiencia",
     Categoria.SED01: (
@@ -168,7 +175,7 @@ def classificar(pergunta: str) -> Classificacao:
     marcadores = tuple(dict.fromkeys(PADRAO_MARCADOR.findall(maiusculas)))
     anos = tuple(sorted({int(ano) for ano in re.findall(r"\b(20\d\d)\b", pergunta)}))
     pede_protocolo = bool(protocolos or PALAVRAS_PROTOCOLO.search(normal))
-    pede_editais = bool(PALAVRAS_EDITAIS.search(normal))
+    pede_editais = bool(PALAVRAS_EDITAIS.search(MENCAO_DE_EDITAL.sub(" ", normal)))
     escolar = bool(PALAVRAS_ESCOLARES.search(normal))
 
     if pede_protocolo and (marcadores or pede_editais):
@@ -299,8 +306,8 @@ class AssistenteAPI(AssistentePendente):
         return detalhes
 
 
-def montar_resposta_rag(rag: RespostaRAGV1, portal: RespostaPortalSeducV1 | None = None) -> Resposta:
-    return Resposta("orientacao", rag.texto, rag=rag, portal=portal)
+def montar_resposta_rag(rag: RespostaRAGV1, referencia: ReferenciaSeduc | None = None) -> Resposta:
+    return Resposta("orientacao", rag.texto, rag=rag, referencia=referencia)
 
 
 def montar_resposta_editais(portal: RespostaPortalSeducV1) -> Resposta:
