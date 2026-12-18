@@ -52,6 +52,27 @@ class TestOrientacaoRAG(BaseIndice):
                 self.assertEqual("fundamentada", resposta.resultado)
                 self.assertEqual([(origem.id, "p. 1")], [(f.id, f.localizador) for f in resposta.fontes])
 
+    def test_perguntas_simples_recuperam_a_fonte_autorizada_do_servico(self):
+        casos = (
+            (Categoria.SED01, "Como faço a matrícula do meu filho?", "A matrícula estadual fictícia está disponível."),
+            (Categoria.SED04, "Como peço meu histórico escolar?", "O histórico escolar fictício é emitido pela escola."),
+        )
+        documentos = []
+        fontes = []
+        for numero, (categoria, _, texto) in enumerate(casos, 90):
+            origem = fonte(f"QA-FONTE-{numero}", texto, servicos=(categoria.value,))
+            fontes.append(origem)
+            documentos.append(documento(origem, texto))
+        self.indice = self.abrir(PoliticaFicticia(*fontes))
+        self.indice.sincronizar(documentos)
+        self.rag = OrientacaoRAG(self.indice)
+
+        for (categoria, pergunta, _), origem in zip(casos, fontes, strict=True):
+            with self.subTest(pergunta=pergunta):
+                resposta = self.perguntar(pergunta, categoria=categoria)
+                self.assertEqual("fundamentada", resposta.resultado)
+                self.assertEqual([origem.id], [item.id for item in resposta.fontes])
+
     def test_pedido_de_vaga_e_solicitacao_de_vagas_citam_a_mesma_fonte(self):
         texto = ("Comunicado fictício · 16 de outubro de 2026, 15h45 · Ciclo 2027. "
                  "A secretaria prorrogou o prazo de solicitação de vagas. "

@@ -294,41 +294,78 @@ class TelaAssistenteTests(unittest.TestCase):
         self.assertIn("Simulação local", self.textos(app.warning))
         self.assertEqual(len(app.main.get("chat_input")), 1)
 
-    def test_documentos_sem_evidencia_apontam_para_matricula_web_sem_consultar_editais(self):
-        falso = mock.Mock()
-        falso.orientar.return_value = RespostaRAGV1(
+    def test_duvidas_sem_evidencia_mostram_so_a_pagina_oficial_do_assunto(self):
+        sem_evidencia = RespostaRAGV1(
             resultado="sem_evidencia", texto="Sem evidência no acervo.", ano_letivo=2027, fontes=[], requer_revisao=True,
         )
-        with mock.patch.object(regras, "criar_assistente", return_value=falso):
-            app = self.abrir(USUARIO_API)
-            for pergunta in ("Quais os documentos necessários para matricula?",
-                             "Quais os documentos necessários para matricula em 2027?"):
-                app = self.perguntar(app, pergunta)
-        self.assertFalse(app.exception)
-        self.assertEqual(falso.orientar.call_count, 2)
-        falso.consultar_editais.assert_not_called()
-        self.assertIn("Referência oficial fora do acervo autorizado", self.textos(app.info))
-        self.assertIn("https://matricula.seduc.mt.gov.br/matweb/hwmatriculaweb.aspx?8=",
-                      [item.proto.url for item in app.get("link_button")])
+        servicos = "https://portal.mt.gov.br/app/catalog/educacao-e-pesquisa/"
+        comunicado = (
+            "https://www3.seduc.mt.gov.br/w/seduc-estende-at%C3%A9-23-de-outubro-o-per%C3%ADodo-de-solicita%C3%A7%C3%A3o-de-vagas-na-rede-estadual"
+        )
+        casos = (
+            ("Quais os documentos necessários para matricula?", Categoria.SED10, comunicado),
+            ("Quais os documentos necessários para matricula em 2027?", Categoria.SED10, comunicado),
+            ("Como faço a matrícula do meu filho?", Categoria.SED01, servicos + "solicitar-matricula-web"),
+            ("Como faço a matrícula conforme o edital?", Categoria.SED01, servicos + "solicitar-matricula-web"),
+            ("Como mudar meu filho de escola?", Categoria.SED02,
+             servicos + "solicitar-transferencia-de-estudante-entre-escolas-da-rede-estadual"),
+            ("Como renovar a matrícula?", Categoria.SED03, servicos + "solicitar-rematricula-escolar"),
+            ("Como faço pra tirar o histórico?", Categoria.SED04,
+             servicos + "solicitar-historico-escolar-de-escola-estadual"),
+            ("Onde tem escola perto de mim?", Categoria.SED07,
+             "https://matricula.seduc.mt.gov.br/matweb/hwmatriculaweb.aspx?3="),
+            ("Como me matricular na EJA?", Categoria.SED08,
+             servicos + "solicitar-matricula-para-educacao-de-jovens-e-adultos"),
+            ("Como peço declaração de frequência?", Categoria.SED06,
+             servicos + "solicitar-atestado-de-frequencia-escolar-de-escola-estadual"),
+            ("Como pedir certificado de conclusão?", Categoria.SED05, None),
+            ("Como matricular meu filho se perdi o prazo?", Categoria.SED01,
+             "https://www3.seduc.mt.gov.br/w/rede-estadual-tem-vagas-para-2027-seduc-orienta-fam%C3%ADlias-que-perderam-prazo-da-matr%C3%ADcula-web"),
+        )
+        for pergunta, categoria, url in casos:
+            with self.subTest(pergunta=pergunta):
+                falso = mock.Mock()
+                falso.orientar.return_value = sem_evidencia
+                with mock.patch.object(regras, "criar_assistente", return_value=falso):
+                    app = self.perguntar(self.abrir(USUARIO_API), pergunta)
+                self.assertFalse(app.exception)
+                falso.orientar.assert_called_once_with(pergunta, regras.classificar(pergunta))
+                self.assertEqual(falso.orientar.call_args.args[1].categoria, categoria)
+                falso.consultar_editais.assert_not_called()
+                self.assertEqual([item.proto.url for item in app.get("link_button")], [url] if url else [])
+                if url:
+                    self.assertIn("Referência oficial da SEDUC-MT fora do acervo autorizado", self.textos(app.info))
 
-    def test_editais_e_busca_complementar_mostram_a_fonte_externa(self):
+    def test_falta_de_evidencia_com_dados_individuais_ou_outro_ciclo_nao_mostra_links(self):
+        for pergunta, ano in (("Quais documentos da matrícula com CPF 123?", 2027),
+                              ("Quais documentos da matrícula de 2026?", 2026)):
+            with self.subTest(pergunta=pergunta):
+                falso = mock.Mock()
+                falso.orientar.return_value = RespostaRAGV1(
+                    resultado="sem_evidencia", texto="Orientação indisponível.", ano_letivo=ano,
+                    fontes=[], requer_revisao=True,
+                )
+                with mock.patch.object(regras, "criar_assistente", return_value=falso):
+                    app = self.perguntar(self.abrir(USUARIO_API), pergunta)
+                self.assertFalse(app.exception)
+                self.assertEqual(app.get("link_button"), [])
+                falso.consultar_editais.assert_not_called()
+
+    def test_somente_pedido_explicito_consulta_editais(self):
         titulo = "Edital fictício **original**"
         publicacao = PublicacaoSeduc(
             titulo=titulo, link="/documents/d/seduc/edital-ficticio", data_listagem="2026-12-17",
         )
         portal = RespostaPortalSeducV1(consultado_em="2026-12-17T21:00:00Z", publicacoes=[publicacao])
-        pergunta_geral = "Até quando posso pedir uma vaga para 2027?"
-        for pergunta, complementar in [("Saiu algum edital?", False), (pergunta_geral, True)]:
-            with self.subTest(complementar=complementar):
+        for pergunta in ("Saiu algum edital?", "Qual o novo edital lançado?"):
+            with self.subTest(pergunta=pergunta):
                 falso = mock.Mock()
                 falso.consultar_editais.return_value = portal
-                falso.orientar.return_value = orientar(pergunta_geral)
                 with mock.patch.object(regras, "criar_assistente", return_value=falso):
                     app = self.perguntar(self.abrir(USUARIO_API), pergunta)
-                    app = self.perguntar(app, pergunta)
                 self.assertFalse(app.exception)
-                self.assertEqual(falso.consultar_editais.call_count, 2)
-                self.assertEqual(falso.orientar.call_count, 2 if complementar else 0)
+                falso.consultar_editais.assert_called_once_with(pergunta)
+                falso.orientar.assert_not_called()
                 self.assertIn("Consulta externa ao acervo cadastrado", self.textos(app.info))
                 self.assertIn("Portal oficial da SEDUC-MT", self.textos(app.info))
                 self.assertIn("17/12/2026", self.textos(app.caption))
@@ -351,6 +388,7 @@ class TelaAssistenteTests(unittest.TestCase):
         falso.consultar_editais.assert_not_called()
         self.assertEqual(falso.orientar.call_count, 2)
         falso.consultar_protocolos.assert_called_once()
+        self.assertEqual(app.get("link_button"), [])
 
     def test_resposta_com_fonte_mostra_documento_e_trecho(self):
         app = self.perguntar(self.abrir(), PERGUNTA_COR)
