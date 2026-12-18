@@ -28,11 +28,12 @@ TERMOS_GENERICOS = frozenset({
     "para", "por", "um", "uma", "qual", "quais", "que", "onde", "como", "quando", "tem", "algum", "alguma",
     "existem", "existe", "saiu", "sairam", "publicado", "publicada", "publicados", "publicadas", "publicou",
     "lancou", "lancado", "lancada", "lancados", "lancadas", "disponivel", "disponiveis", "estao", "esta",
-    "divulgado", "abriu", "abertos", "aberto", "novo", "nova", "novos", "novas", "ultimo", "ultimos",
+    "divulgado", "divulgada", "divulgados", "divulgadas", "abriu", "abertos", "aberto", "novo", "nova", "novos",
+    "novas", "ultimo", "ultimos",
     "ultima", "ultimas", "recentes", "recente", "edital", "editais", "seduc", "mt", "mato", "grosso", "n",
     "numero", "hoje", "ontem", "ciclo", "ano", "letivo", "mostre", "listar", "liste", "publicacao", "publicacoes",
     "gostaria", "saber", "sobre", "favor", "pode", "posso", "informacao", "informacoes", "mais", "me",
-    "possivel", "consultar", "pesquise", "procure", "buscar", "busque", "encontre", "ver",
+    "possivel", "consultar", "pesquise", "procure", "buscar", "busque", "encontre", "ver", "foi", "foram",
 })
 
 
