@@ -58,7 +58,11 @@ class ClassificacaoTests(unittest.TestCase):
                 self.assertEqual(regras.classificar(pergunta).tipo, tipo)
 
     def test_esclarecimento_e_fora_do_escopo_nao_chamam_integracao(self):
-        for pergunta, tipo in [("matrícula?", "esclarecimento"), ("Me recomende um filme para hoje", "fora_do_escopo")]:
+        for pergunta, tipo in [
+            ("matrícula?", "esclarecimento"),
+            ("Até quando posso pedir uma vaga para 2027 e como tiro meu histórico escolar?", "esclarecimento"),
+            ("Me recomende um filme para hoje", "fora_do_escopo"),
+        ]:
             with self.subTest(pergunta=pergunta):
                 resposta = regras.responder_classificacao(regras.classificar(pergunta))
                 self.assertEqual(resposta.tipo, tipo)

@@ -27,7 +27,14 @@ IGNORAR = frozenset({
     "marcador", "ano", "letivo", "anos", "ciclo", "fazer", "funciona", "solicitar",
 })
 ANO = re.compile(r"(?<![\w-])(?:19|20|21)[0-9]{2}(?![\w-])")
-PEDIR_VAGA = re.compile(r"\bpedir\s+(?:uma\s+)?vagas?\b")
+SOLICITACAO_VAGAS = "solicitacao-de-vagas"
+PEDIDO_DE_VAGAS = re.compile(r"\b(?:(?:pedir|solicitar)\s+(?:(?:a|uma|as)\s+)?|solicitacao\s+de\s+)vagas?\b")
+PRAZO_NO_MES_DO_COMUNICADO = re.compile(
+    r"\b(?P<dia_publicacao>\d{1,2}) de (?P<mes>[a-z]+) de (?P<ano_publicacao>20\d{2}),\s+\d{1,2}h\d{2}\b"
+    r".*?\bciclo (?P<ciclo>20\d{2})\b.*?\bprorrogou\b[^.]*?(?:\(\d{1,2}\.\d{2}\)[^.]*)?"
+    r"\bprazo de solicitacao de vagas\b[^.]*\.\s+"
+    r"as inscricoes devem ser realizadas ate (?:o dia )?(?P<dia_limite>\d{1,2}) de (?P=mes)\."
+)
 CONTEUDO_INDIVIDUAL = re.compile(
     r"lab-edu-\d+|qa-prot-[a-z]|\b(?:cpf|rg|protocolo)\b|\b(?:meu|minha)\s+(?:pedido|matricula|solicitacao)\b|"
     r"[@]|https?://|\d{3}[.-]?\d{3}[.-]?\d{3}[.-]?\d{2}"
@@ -48,8 +55,20 @@ def pergunta_individual(texto: str) -> bool:
 
 def _termos(texto: str, categoria: Categoria) -> set[str]:
     if categoria == Categoria.SED10:
-        texto = PEDIR_VAGA.sub("solicitar vagas", texto)
+        texto = PEDIDO_DE_VAGAS.sub(SOLICITACAO_VAGAS, texto)
     return set(re.findall(r"[a-z0-9]{3,}(?:-[a-z0-9]+)*", ANO.sub(" ", texto))) - IGNORAR
+
+
+def _prazo_explicito(texto: str, ano: int) -> str | None:
+    # Completa o ano quando o próprio trecho vincula o prazo ao mês do comunicado e ao ciclo.
+    prazo = PRAZO_NO_MES_DO_COMUNICADO.search(" ".join(_normalizar(texto).split()))
+    if prazo is None or int(prazo["ciclo"]) != ano:
+        return None
+    dia = int(prazo["dia_limite"])
+    publicacao = int(prazo["ano_publicacao"])
+    if not (1 <= int(prazo["dia_publicacao"]) <= dia <= 31 and publicacao in (ano - 1, ano)):
+        return None
+    return f"O prazo para solicitar vaga é {dia} de {prazo['mes']} de {publicacao} para o ano letivo de {ano}."
 
 
 def _limitacao(ano, mensagem):
@@ -84,7 +103,8 @@ class OrientacaoRAG:
 
         recorte = {"servico": entrada.categoria, "ano_letivo": ano}
         assinatura = self.indice.assinatura_cache(**recorte)
-        trechos = self.indice.buscar(" ".join(sorted(termos)), **recorte, top_k=12, prazo=prazo)
+        consulta = " ".join("solicitação de vagas" if termo == SOLICITACAO_VAGAS else termo for termo in sorted(termos))
+        trechos = self.indice.buscar(consulta, **recorte, top_k=12, prazo=prazo)
         resposta = self._compor(trechos, termos, ano, entrada.categoria)
         atual = self.indice.assinatura_cache(**recorte)
         conferir_prazo(prazo)
@@ -117,6 +137,9 @@ class OrientacaoRAG:
         conflito = len(citacoes) > 1
         prefixo = ("Os trechos aplicáveis divergem ou exigem interpretação conjunta. Solicite revisão humana."
                    if conflito else "O acervo autorizado contém o seguinte trecho sobre a pergunta.")
+        if not conflito and categoria == Categoria.SED10 and {"ate", SOLICITACAO_VAGAS} <= termos:
+            trecho = next(iter(evidencias.values()))[0]
+            prefixo = _prazo_explicito(trecho.texto, ano) or prefixo
         return RespostaRAGV1(resultado="conflito" if conflito else "fundamentada",
                              texto="\n\n".join([prefixo, *citacoes]), ano_letivo=ano,
                              fontes=list(fontes.values()), requer_revisao=conflito)
