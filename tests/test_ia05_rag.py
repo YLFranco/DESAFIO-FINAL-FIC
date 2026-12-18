@@ -85,7 +85,8 @@ class TestOrientacaoRAG(BaseIndice):
         self.rag = OrientacaoRAG(self.indice)
 
         original = "Até quando posso pedir uma vaga para 2027?"
-        for pergunta in (original, "Até quando posso solicitar vagas para 2027?"):
+        for pergunta in (original, "Até quando posso solicitar vagas para 2027?",
+                         "Qual o periodo de matricula para 2027?"):
             with self.subTest(pergunta=pergunta):
                 resposta = self.perguntar(pergunta)
                 self.assertEqual("fundamentada", resposta.resultado)

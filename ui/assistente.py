@@ -109,6 +109,10 @@ PADRAO_MARCADOR = re.compile(r"\bQA-(?!PROT-)[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
 PALAVRAS_PROTOCOLO = re.compile(
     r"\b(protocolos?|andamento|minhas? (solicitac|pedid)\w*|meus? pedidos?|situacao do (meu )?pedido)"
 )
+ULTIMO_PROTOCOLO = re.compile(
+    r"\b(?:ultim[oa]|mais recente)\s+(?:protocolo|pedido|solicitacao)\b"
+    r"|\b(?:protocolo|pedido|solicitacao)\s+mais recente\b"
+)
 PALAVRAS_ESCOLARES = re.compile(
     r"\b(matricul|transferenc|rematricul|renovac|historico|certificad|declarac|escola|escolar|eja|"
     r"educacao especial|documento|ano letivo|vaga|estudante|aluno|serie|turma|secretaria)\w*"
@@ -166,6 +170,7 @@ class Classificacao:
     anos: tuple[int, ...] = ()
     motivo: str = ""
     categoria: Categoria | None = None
+    ultimo_protocolo: bool = False
 
 
 def classificar(pergunta: str) -> Classificacao:
@@ -174,14 +179,15 @@ def classificar(pergunta: str) -> Classificacao:
     protocolos = tuple(dict.fromkeys(PADRAO_PROTOCOLO.findall(maiusculas)))
     marcadores = tuple(dict.fromkeys(PADRAO_MARCADOR.findall(maiusculas)))
     anos = tuple(sorted({int(ano) for ano in re.findall(r"\b(20\d\d)\b", pergunta)}))
-    pede_protocolo = bool(protocolos or PALAVRAS_PROTOCOLO.search(normal))
+    ultimo_protocolo = not protocolos and bool(ULTIMO_PROTOCOLO.search(normal))
+    pede_protocolo = bool(protocolos or ultimo_protocolo or PALAVRAS_PROTOCOLO.search(normal))
     pede_editais = bool(PALAVRAS_EDITAIS.search(MENCAO_DE_EDITAL.sub(" ", normal)))
     escolar = bool(PALAVRAS_ESCOLARES.search(normal))
 
     if pede_protocolo and (marcadores or pede_editais):
         return Classificacao("ambigua", protocolos, marcadores, anos, "mistura")
     if pede_protocolo:
-        return Classificacao("protocolo", protocolos, anos=anos)
+        return Classificacao("protocolo", protocolos, anos=anos, ultimo_protocolo=ultimo_protocolo)
     if pede_editais and not marcadores:
         return Classificacao("editais", anos=anos)
     if len(marcadores) > 1 or len(anos) > 1:
@@ -244,7 +250,9 @@ class Assistente(Protocol):
     def consultar_editais(self, pergunta: str) -> RespostaPortalSeducV1:
         """Consulta publicações externas ao acervo cadastrado."""
 
-    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+    def consultar_protocolos(
+        self, usuario_id: str, protocolos: tuple[str, ...], *, ultimo: bool = False,
+    ) -> list[ProtocoloResumo]:
         """Somente protocolos que o servidor autorizar para o usuario, com dados liberados."""
 
 
@@ -261,7 +269,9 @@ class AssistentePendente:
     def consultar_editais(self, pergunta: str) -> RespostaPortalSeducV1:
         raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para consultar os editais.")
 
-    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+    def consultar_protocolos(
+        self, usuario_id: str, protocolos: tuple[str, ...], *, ultimo: bool = False,
+    ) -> list[ProtocoloResumo]:
         self.cliente.estado()
         raise AssistenteIndisponivel("Entre com uma sessão válida de cidadão para consultar seus protocolos.")
 
@@ -290,8 +300,12 @@ class AssistenteAPI(AssistentePendente):
         )
         return RespostaPortalSeducV1.model_validate(dados)
 
-    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+    def consultar_protocolos(
+        self, usuario_id: str, protocolos: tuple[str, ...], *, ultimo: bool = False,
+    ) -> list[ProtocoloResumo]:
         pedidos = acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)
+        if ultimo and pedidos and not protocolos:
+            protocolos = (mais_recente(pedidos).protocolo,)
         if not protocolos:
             return [resumir_protocolo(item, ficticio=False) for item in pedidos]
         detalhes = []
@@ -320,7 +334,13 @@ def montar_resposta_editais(portal: RespostaPortalSeducV1) -> Resposta:
     return Resposta("editais", texto, portal=portal)
 
 
-def montar_resposta_protocolos(itens: list[ProtocoloResumo], pedidos: tuple[str, ...]) -> Resposta:
+def mais_recente(itens: list[acp.ProtocoloCidadao]) -> acp.ProtocoloCidadao:
+    return max(itens, key=lambda item: (item.solicitacao.criada_em, int(item.protocolo.rsplit("-", 1)[-1])))
+
+
+def montar_resposta_protocolos(
+    itens: list[ProtocoloResumo], pedidos: tuple[str, ...], *, ultimo: bool = False,
+) -> Resposta:
     encontrados = {item.protocolo for item in itens} | {item.referencia_qa for item in itens}
     faltantes = [pedido for pedido in pedidos if pedido not in encontrados]
     if pedidos:
@@ -329,10 +349,12 @@ def montar_resposta_protocolos(itens: list[ProtocoloResumo], pedidos: tuple[str,
     if faltantes:
         # A negativa nao revela se o protocolo existe para outra pessoa.
         partes.append("Não encontrei entre as suas solicitações: " + ", ".join(faltantes) + ".")
-    if itens:
+    if itens and ultimo:
+        partes.append("Situação da sua solicitação mais recente:")
+    elif itens:
         partes.append("Situação das suas solicitações:" if len(itens) > 1 or not pedidos else "Situação da solicitação:")
     elif not faltantes:
-        partes.append("Você ainda não tem solicitações registradas.")
+        partes.append("Você ainda não tem solicitações registradas. Para abrir uma, use Nova solicitação.")
     return Resposta("protocolo", " ".join(partes), protocolos=tuple(itens))
 
 
@@ -398,9 +420,14 @@ class SimulacaoAssistente:
                   "A dúvida precisa de análise humana, sem resposta automática.",
         )
 
-    def consultar_protocolos(self, usuario_id: str, protocolos: tuple[str, ...]) -> list[ProtocoloResumo]:
+    def consultar_protocolos(
+        self, usuario_id: str, protocolos: tuple[str, ...], *, ultimo: bool = False,
+    ) -> list[ProtocoloResumo]:
         # do_cidadao e defesa adicional: descarta o que nao for do usuario, mesmo que chegue.
-        return [resumir_protocolo(item) for item in acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)]
+        pedidos = acp.do_cidadao(self._consulta.listar(usuario_id), usuario_id)
+        if ultimo and pedidos and not protocolos:
+            pedidos = [mais_recente(pedidos)]
+        return [resumir_protocolo(item) for item in pedidos]
 
 
 def criar_assistente(

@@ -11,10 +11,22 @@ from app.services.rag import pergunta_individual
 from ui import acompanhamento as acp
 from ui import assistente as regras
 from ui.conexao import ClienteAPI, FalhaConexao
-from ui.referencias_seduc import referencia_para
+from ui.referencias_seduc import pagina_disponivel, referencia_para
 from ui.sessao import usuario_atual
 
 PREFIXO = "chat_"
+
+
+@st.cache_data(ttl=30, max_entries=128, show_spinner=False)
+def _link_disponivel(url: str) -> bool:
+    return pagina_disponivel(url)
+
+
+def mostrar_link_oficial(titulo: str, url: str) -> None:
+    if _link_disponivel(url):
+        st.link_button(titulo, url)
+    else:
+        st.caption(f"{titulo} · página indisponível no momento.")
 
 
 def em_simulacao(config, usuario) -> bool:
@@ -34,8 +46,12 @@ def responder(pergunta: str, usuario, config, cenario: str) -> regras.Resposta:
     try:
         if classificacao.tipo == "protocolo":
             # Consulta de protocolo: identidade da sessao; o servidor decide o que pode ser mostrado.
-            itens = assistente.consultar_protocolos(usuario.id, classificacao.protocolos)
-            return regras.montar_resposta_protocolos(itens, classificacao.protocolos)
+            itens = assistente.consultar_protocolos(
+                usuario.id, classificacao.protocolos, ultimo=classificacao.ultimo_protocolo,
+            )
+            return regras.montar_resposta_protocolos(
+                itens, classificacao.protocolos, ultimo=classificacao.ultimo_protocolo,
+            )
         if classificacao.tipo == "editais":
             return regras.montar_resposta_editais(assistente.consultar_editais(pergunta))
         rag = regras.validar_rag(assistente.orientar(pergunta, classificacao))
@@ -100,8 +116,8 @@ def mostrar_portal(portal: RespostaPortalSeducV1) -> None:
             st.text(item.titulo)
             if item.data_listagem:
                 st.caption(f"Data na listagem da SEDUC-MT · {item.data_listagem:%d/%m/%Y}")
-            st.link_button(f"Abrir publicação original {numero}", item.link)
-    st.link_button("Ver página oficial de Editais da SEDUC-MT", portal.fonte)
+            mostrar_link_oficial(f"Abrir publicação original {numero}", item.link)
+    mostrar_link_oficial("Ver página oficial de Editais da SEDUC-MT", portal.fonte)
 
 
 def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
@@ -127,7 +143,7 @@ def mostrar_mensagem(mensagem: regras.Mensagem) -> None:
             st.info("Referência oficial da SEDUC-MT fora do acervo autorizado")
             if referencia.resumo:
                 st.write(referencia.resumo)
-            st.link_button(referencia.titulo, referencia.url)
+            mostrar_link_oficial(referencia.titulo, referencia.url)
         if resposta.requer_revisao:
             nota = " Na simulação, nada foi encaminhado." if mensagem.simulacao else ""
             st.info("Sem resposta automática: a dúvida precisa de análise humana." + nota, icon=":material/support_agent:")

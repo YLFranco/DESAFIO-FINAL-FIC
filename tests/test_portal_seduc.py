@@ -70,7 +70,8 @@ class LinksEditaisTests(unittest.TestCase):
         parser.feed(PAGINA)
         parser.close()
         hoje = date(2026, 11, 18)
-        for pergunta in ("Qual o novo edital lançado?", "Quais editais estão disponíveis?"):
+        for pergunta in ("Qual o novo edital lançado?", "Quais editais estão disponíveis?",
+                         "Qual foi o edital mais recente?", "Quais editais foram divulgados?"):
             with self.subTest(pergunta=pergunta):
                 resultado = portal_seduc._selecionar(parser.publicacoes, pergunta, hoje)
                 self.assertEqual([item.data_listagem for item in resultado], [hoje, date(2026, 11, 11)])
